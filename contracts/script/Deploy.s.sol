@@ -26,6 +26,6 @@ contract Deploy is Script {
         console2.log("Next steps:");
         console2.log("  1. Record this address in services/identity (.env REGISTRY_ADDRESS)");
         console2.log("  2. Verify on https://amoy.polygonscan.com/address/%s", address(registry));
-        console2.log("  3. The deployer key can now be discarded — the contract has no admin.");
+        console2.log(unicode"  3. The deployer key can now be discarded — the contract has no admin.");
     }
 }
