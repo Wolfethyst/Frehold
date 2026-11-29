@@ -1,0 +1,13 @@
+{
+  "name": "@frehold/identity-service",
+  "version": "0.1.0",
+  "description": "SIWE verification + profile ops relay. A cache in front of chain truth.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "test": "vitest run"
+  },
+  "dependencies": { "hono": "^4.6.0", "viem": "^2.21.0" },
+  "devDependencies": { "tsx": "^4.19.0", "typescript": "^5.6.0", "vitest": "^2.1.0" },
+  "license": "MIT"
+}
