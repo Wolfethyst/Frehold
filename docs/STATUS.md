@@ -31,3 +31,12 @@ rebuilt against the same tests. Lesson: commit to a remote.*
 - No admin entrypoints, no proxy, no pause.
 - Key export always available, prominently.
 - Points are ordinary save data, never tokens.
+
+## Settled decisions
+
+- **Payments (Nov 2026):** price-in model adopted. List price INCLUDES card
+  processing; creator net = list x (1 - frehold fee) - processing, with the
+  frehold fee defined as % of LIST PRICE in the contract. Optional crypto
+  (USDC/Polygon) checkout may be priced slightly lower (zero processing cost).
+  No customer surcharges at checkout. Card costs live in the merchant layer,
+  never in the audited fee contract.
