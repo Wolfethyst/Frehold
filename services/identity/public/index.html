@@ -111,16 +111,22 @@ async function signIn() {
   ].join("\n");
   $("siwe-preview").textContent = message;
 
+  // personal_sign convention: the message param is HEX-ENCODED bytes.
+  // Wallets that follow the convention hex-decode it; sending raw UTF-8
+  // breaks wallets whose decoder falls back to guessing (observed with
+  // Tangem: it signed garbage bytes, recovering to phantom addresses).
+  const hexMessage = "0x" + Array.from(new TextEncoder().encode(message))
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
   setStatus("Waiting for signature…");
   let signature;
   try {
     signature = await provider.request({
-      method: "personal_sign", params: [message, address] });
+      method: "personal_sign", params: [hexMessage, address] });
   } catch { setStatus("Signature rejected."); return; }
 
   const res = await fetch("/auth/siwe/verify", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ message, signature }),
+    body: JSON.stringify({ message, signature, encoding: "hex" }),
   });
   const data = await res.json();
   if (!res.ok || !data.ok) {

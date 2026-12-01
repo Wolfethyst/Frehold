@@ -50,10 +50,21 @@ app.get("/profile/:wallet", async (c) => {
 
 // Verify a SIWE login: message + signature -> profile session info.
 app.post("/auth/siwe/verify", async (c) => {
-  const { message, signature } = await c.req.json<{ message: string; signature: `0x${string}` }>();
+  const { message, signature, encoding } = await c.req.json<{
+    message: string; signature: `0x${string}`; encoding?: "hex" | "utf8";
+  }>();
   try {
+    // Wire form: when encoding=hex, `message` is the hex-encoded payload;
+    // decode to plaintext for the SIWE-format check, and recover over the
+    // decoded raw bytes (what the wallet actually signed).
+    let plaintext = message;
+    if (encoding === "hex" && /^0x[0-9a-fA-F]+$/.test(message)) {
+      plaintext = new TextDecoder().decode(
+        new Uint8Array((message.slice(2).match(/.{2}/g) ?? []).map((h) => parseInt(h, 16)))
+      );
+    }
     // Require the message to be a SIWE-format login.
-    if (!message.includes("wants you to sign in with your Ethereum account")) {
+    if (!plaintext.includes("wants you to sign in with your Ethereum account")) {
       return c.json({ ok: false, error: "not a SIWE message" }, 400);
     }
     // The recovered signer IS the authenticated identity — the signature
@@ -62,8 +73,19 @@ app.post("/auth/siwe/verify", async (c) => {
     // from the session-advertised one; we accept the signature and treat
     // the RECOVERED address as canonical. It is the address that provably
     // holds the key, and it is the address the registry will bind.
-    const recovered = await recoverMessageAddress({ message, signature });
-    const declared = message.split("\n")[1]?.trim() as `0x${string}` | undefined;
+    // Verify against the bytes the wallet ACTUALLY signed. If the dApp sent
+    // hex (the personal_sign convention), recover against the raw decoded
+    // bytes; also try the literal string for wallets that signed the hex
+    // text itself. Recovered signer is canonical either way.
+    let recovered: `0x${string}`;
+    try {
+      recovered = encoding === "hex" && /^0x[0-9a-fA-F]+$/.test(message)
+        ? await recoverMessageAddress({ message: { raw: message as `0x${string}` }, signature })
+        : await recoverMessageAddress({ message, signature });
+    } catch {
+      recovered = await recoverMessageAddress({ message: { raw: message as `0x${string}` }, signature });
+    }
+    const declared = plaintext.split("\n")[1]?.trim() as `0x${string}` | undefined;
     if (!/^0x[0-9a-fA-F]{40}$/.test(recovered)) {
       return c.json({ ok: false, error: "invalid signature" }, 401);
     }
