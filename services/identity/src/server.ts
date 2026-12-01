@@ -28,7 +28,8 @@ const ZERO_PROFILE = ("0x" + "0".repeat(64)) as `0x${string}`;
 // Serve the sign-in page
 app.get("/", async (c) => {
   const html = await readFile(new URL("../public/index.html", import.meta.url));
-  return c.html(html.toString());
+  return c.html(html.toString().replaceAll(
+    "{{WC_PROJECT_ID}}", process.env.WC_PROJECT_ID ?? ""));
 });
 
 // Health: includes which registry we're a cache OF.
