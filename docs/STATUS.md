@@ -18,7 +18,7 @@ rebuilt against the same tests. Lesson: commit to a remote.*
 
 ## Remaining before dogfooding
 
-- [ ] Deploy ProfileRegistry to Amoy (forge script + TEST-ONLY burner key)
+- [x] Deploy ProfileRegistry to Amoy — LIVE at 0x579F6a25F9b8EdE8077E25CE32c25d6E535eFeAe (block 54338102, Dec 1 2026)
 - [ ] Point REGISTRY_ADDRESS at deployment; re-run service against fork
 - [ ] Relayer stub submitting encoded calldata (encoders exist in RegistryClient)
 - [ ] Dogfood: Tangem SIWE sign-in → link → export → wallet change → verify
