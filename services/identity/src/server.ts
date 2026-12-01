@@ -15,7 +15,7 @@ import { verifyMessage, recoverMessageAddress } from "viem";
 
 const app = new Hono();
 
-const rpcUrl = process.env.RPC_URL ?? "https://rpc-amoy.polygon.technology";
+const rpcUrl = process.env.RPC_URL ?? "https://polygon-amoy-bor-rpc.publicnode.com";
 const registryAddress =
   (process.env.REGISTRY_ADDRESS as `0x${string}`) ??
   ("0x0000000000000000000000000000000000000001" as `0x${string}`);
