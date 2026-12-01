@@ -31,6 +31,7 @@
 
   <button id="btn-browser" class="primary">Sign in with browser wallet</button>
   <button id="btn-create" class="primary hidden">Create my profile on-chain</button>
+  <button id="btn-link" class="primary hidden">Link this wallet to my existing profile</button>
 
   <div id="status"></div>
 
@@ -131,12 +132,31 @@ async function signIn() {
 
   window.__frehold = data;
   if (data.isNewProfile) {
-    setStatus(`Verified: ${data.wallet}\nNo profile yet — the next button creates yours on-chain.`);
+    setStatus(`Verified: ${data.wallet}\nNo profile for THIS wallet yet.`);
     $("btn-create").classList.remove("hidden");
+    $("btn-link").classList.remove("hidden");
   } else {
     setStatus(`Verified: ${data.wallet}\nProfile: ${data.profileId}`);
   }
 }
+
+// ---- linkWallet: bind this signing wallet to an existing profile ----
+$("btn-link").onclick = async () => {
+  const pid = prompt("Paste your existing profileId (0x...):\n(you saved it, or read it from your other wallet's sign-in)");
+  if (!pid || !/^0x[0-9a-fA-F]{64}$/.test(pid.trim())) { setStatus("Invalid profileId."); return; }
+  const pidHex = pid.trim().slice(2).toLowerCase();
+  const data = "0x78cdf5d6" + pidHex;
+  setStatus("Sending linkWallet… approve in your wallet (tiny gas).");
+  try {
+    const hash = await provider.request({
+      method: "eth_sendTransaction",
+      params: [{ from: address, to: REGISTRY, data }],
+    });
+    setStatus(`Linked! tx: ${hash}\nReload and sign in again — this wallet now resolves to your profile.`);
+  } catch (e) {
+    setStatus("Link failed: " + (e.shortMessage ?? e.message ?? e));
+  }
+};
 
 // ---- createProfile on-chain (caller = first wallet) ----
 // createProfile(bytes32 profileId, address firstWallet)
