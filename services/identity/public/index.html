@@ -39,14 +39,14 @@
     <div id="siwe-preview" style="white-space:pre-wrap;font-family:monospace;font-size:.7rem"></div>
   </details>
 
-  <details>
-    <summary>Tangem / mobile wallets (coming next)</summary>
-    <div>WalletConnect pairing for the Tangem ring needs a free project ID from
-    cloud.walletconnect.com — one-time setup. Browser wallet sign-in works today;
-    ring-based sign-in is the immediate next step after dogfooding the flow.</div>
-  </details>
+  <button id="btn-tangem" class="secondary">Sign in with Tangem / mobile wallet</button>
+  <div id="wc-box" class="hidden" style="margin-top:.8rem">
+    <div style="font-size:.8rem;color:#889">Open the Tangem app → WalletConnect → paste this code:</div>
+    <code id="wc-uri" style="display:block;background:#12121c;padding:.6rem;border-radius:6px"></code>
+  </div>
 </div>
 
+<script>window.WC_PROJECT_ID = "{{WC_PROJECT_ID}}";</script>
 <script type="module">
 const REGISTRY = "0x579F6a25F9b8EdE8077E25CE32c25d6E535eFeAe";
 const CHAIN_ID = 80002;
@@ -150,6 +150,46 @@ $("btn-create").onclick = async () => {
     setStatus(`Transaction sent: ${hash}\nOnce confirmed, reload and sign in again — your profile will show.`);
   } catch (e) {
     setStatus("Transaction failed: " + (e.shortMessage ?? e.message ?? e));
+  }
+};
+
+// ---- WalletConnect (Tangem ring / mobile wallets) ----
+$("btn-tangem").onclick = async () => {
+  if (!window.WC_PROJECT_ID || window.WC_PROJECT_ID.includes("{{")) {
+    setStatus("WC_PROJECT_ID missing — add it to services/identity/.env");
+    return;
+  }
+  setStatus("Opening WalletConnect session…");
+  try {
+    const { SignClient } = await import("https://esm.sh/@walletconnect/sign-client@2.17.0");
+    const client = await SignClient.init({
+      projectId: window.WC_PROJECT_ID,
+      metadata: { name: "Frehold", description: "You bought it. You should own it.",
+                  url: "http://" + DOMAIN, icons: [] },
+    });
+    const { uri, approval } = await client.connect({
+      requiredNamespaces: { eip155: { methods: ["personal_sign", "eth_sendTransaction"],
+        chains: ["eip155:80002"], events: ["chainChanged", "accountsChanged"] } },
+    });
+    $("wc-uri").textContent = uri;
+    $("wc-box").classList.remove("hidden");
+    setStatus("Pairing code ready — approve in the Tangem app…");
+
+    const session = await approval(); // resolves when wallet approves
+    $("wc-box").classList.add("hidden");
+    const topic = session.topic;
+    const wcAddress = session.namespaces.eip155.accounts[0].split(":")[2];
+    address = wcAddress;
+    provider = {
+      request: async ({ method, params }) => {
+        if (method === "eth_requestAccounts") return [wcAddress];
+        return client.request({ topic, chainId: "eip155:80002", request: { method, params } });
+      },
+    };
+    setStatus("Ring connected: " + wcAddress);
+    signIn();
+  } catch (e) {
+    setStatus("WalletConnect failed: " + (e.message ?? e));
   }
 };
 </script>
