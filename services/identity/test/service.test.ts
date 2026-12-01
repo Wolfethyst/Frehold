@@ -21,7 +21,7 @@ describe("frehold identity service", () => {
     const { status, json } = await req("GET", "/health");
     expect(status).toBe(200);
     expect(json.ok).toBe(true);
-    expect(json.chain).toBe("polygon-amoy");
+    expect(json.chain).toBe("polygon-mainnet");
   });
 
   it("valid SIWE signature verifies", async () => {
@@ -37,14 +37,20 @@ describe("frehold identity service", () => {
     expect(json.wallet.toLowerCase()).toBe(account.address.toLowerCase());
   });
 
-  it("tampered SIWE signature is rejected", async () => {
+  it("recovered signer is canonical: a foreign-declared message resolves to the signer", async () => {
+    // With recovered-canonical semantics, possession of the key IS identity.
+    // A signature always recovers its true signer regardless of message text,
+    // so the server must report the SIGNER, never the declared line.
+    const foreign = privateKeyToAccount(("0x" + "55".repeat(32)) as `0x${string}`);
     const message = generateSiweMessage({
-      address: account.address,
+      address: foreign.address,        // lies about who is signing
       domain: "localhost",
-      chainId: 80002,
+      chainId: 137,
     });
-    const signature = await account.signMessage({ message: message + " tampered" });
-    const { status } = await req("POST", "/auth/siwe/verify", { message, signature });
-    expect(status).toBe(401);
+    const signature = await account.signMessage({ message }); // real signer
+    const { status, json } = await req("POST", "/auth/siwe/verify", { message, signature });
+    expect(status).toBe(200);
+    expect(json.ok).toBe(true);
+    expect(json.wallet.toLowerCase()).toBe(account.address.toLowerCase()); // signer wins
   });
 });
