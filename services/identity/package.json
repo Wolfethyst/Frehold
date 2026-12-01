@@ -10,10 +10,11 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.19.19",
-    "hono": "^4.6.0",
-    "viem": "^2.21.0",
     "@walletconnect/modal": "^2.6.0",
-    "@walletconnect/sign-client": "^2.0.0"
+    "@walletconnect/sign-client": "^2.0.0",
+    "hono": "^4.6.0",
+    "qrcode": "^1.5.4",
+    "viem": "^2.21.0"
   },
   "devDependencies": {
     "tsx": "^4.19.0",

@@ -42,7 +42,9 @@
   <button id="btn-tangem" class="secondary">Sign in with Tangem / mobile wallet</button>
   <div id="wc-box" class="hidden" style="margin-top:.8rem">
     <div style="font-size:.8rem;color:#889">Open the Tangem app → WalletConnect → paste this code:</div>
-    <code id="wc-uri" style="display:block;background:#12121c;padding:.6rem;border-radius:6px"></code>
+    <canvas id="wc-qr" style="display:block;margin:.6rem auto;background:#fff;border-radius:8px;padding:8px;width:220px;height:220px"></canvas>
+    <details style="font-size:.7rem"><summary>show raw pairing code</summary>
+    <code id="wc-uri" style="display:block;word-break:break-all;color:#7f7"></code></details>
   </div>
 </div>
 
@@ -173,6 +175,8 @@ $("btn-tangem").onclick = async () => {
     });
     $("wc-uri").textContent = uri;
     $("wc-box").classList.remove("hidden");
+    const { default: QRCode } = await import("https://esm.sh/qrcode@1.5.4");
+    QRCode.toCanvas($("wc-qr"), uri, { width: 220, margin: 1 });
     setStatus("Pairing code ready — approve in the Tangem app…");
 
     const session = await approval(); // resolves when wallet approves
