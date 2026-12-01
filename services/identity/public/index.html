@@ -50,8 +50,8 @@
 
 <script>window.WC_PROJECT_ID = "{{WC_PROJECT_ID}}";</script>
 <script type="module">
-const REGISTRY = "0x579F6a25F9b8EdE8077E25CE32c25d6E535eFeAe";
-const CHAIN_ID = 80002;
+const REGISTRY = "0x435A80783E6a5C09DACb1b3746Aa913FE9DcF1D0";
+const CHAIN_ID = 137;
 const DOMAIN = "localhost:8787";
 const ZERO_PROFILE = "0x" + "0".repeat(64);
 const statusEl = document.getElementById("status");
@@ -80,16 +80,16 @@ $("btn-browser").onclick = async () => {
   // ensure the wallet is on Amoy (switch or add)
   try {
     await provider.request({ method: "wallet_switchEthereumChain",
-      params: [{ chainId: "0x13882" }] });
+      params: [{ chainId: "0x89" }] });
   } catch (e) {
     try {
       await provider.request({ method: "wallet_addEthereumChain", params: [{
-        chainId: "0x13882", chainName: "Polygon Amoy",
+        chainId: "0x89", chainName: "Polygon",
         nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
         rpcUrls: ["https://polygon-amoy-bor-rpc.publicnode.com"],
         blockExplorerUrls: ["https://amoy.polygonscan.com"],
       }]});
-    } catch { setStatus("Please add/switch to Polygon Amoy (chain 80002) in your wallet."); return; }
+    } catch { setStatus("Please add/switch to Polygon Amoy (chain 137) in your wallet."); return; }
   }
   signIn();
 };
@@ -171,7 +171,7 @@ $("btn-tangem").onclick = async () => {
     });
     const { uri, approval } = await client.connect({
       requiredNamespaces: { eip155: { methods: ["personal_sign", "eth_sendTransaction"],
-        chains: ["eip155:80002"], events: ["chainChanged", "accountsChanged"] } },
+        chains: ["eip155:137"], events: ["chainChanged", "accountsChanged"] } },
     });
     $("wc-uri").textContent = uri;
     $("wc-box").classList.remove("hidden");
@@ -187,7 +187,7 @@ $("btn-tangem").onclick = async () => {
     provider = {
       request: async ({ method, params }) => {
         if (method === "eth_requestAccounts") return [wcAddress];
-        return client.request({ topic, chainId: "eip155:80002", request: { method, params } });
+        return client.request({ topic, chainId: "eip155:137", request: { method, params } });
       },
     };
     setStatus("Ring connected: " + wcAddress);

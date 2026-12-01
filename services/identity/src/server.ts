@@ -34,7 +34,7 @@ app.get("/", async (c) => {
 
 // Health: includes which registry we're a cache OF.
 app.get("/health", (c) =>
-  c.json({ ok: true, registry: registryAddress, chain: "polygon-amoy" })
+  c.json({ ok: true, registry: registryAddress, chain: "polygon-mainnet" })
 );
 
 // Resolve wallet -> profile (straight from chain truth)
@@ -84,7 +84,7 @@ if (process.env.NODE_ENV === "test") {
 } else
 serve({ fetch: app.fetch, port }, () => {
   console.log(`frehold identity service listening on :${port}`);
-  console.log(`cache of registry: ${registryAddress} on polygon-amoy`);
+  console.log(`cache of registry: ${registryAddress} on polygon-mainnet`);
 });
 
 

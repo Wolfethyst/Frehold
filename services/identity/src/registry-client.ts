@@ -5,7 +5,7 @@
  * cache and can be rebuilt from events alone.
  */
 import { createPublicClient, http, encodeFunctionData, keccak256, toHex } from "viem";
-import { polygonAmoy } from "viem/chains";
+import { polygon } from "viem/chains";
 
 export const REGISTRY_ABI = [
   {
@@ -63,7 +63,7 @@ export class RegistryClient {
   constructor(config: RegistryConfig) {
     this.config = config;
     this.publicClient = createPublicClient({
-      chain: polygonAmoy,
+      chain: polygon,
       transport: http(config.rpcUrl),
     });
   }

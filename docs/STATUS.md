@@ -19,7 +19,7 @@ rebuilt against the same tests. Lesson: commit to a remote.*
 ## Remaining before dogfooding
 
 - [x] Deploy ProfileRegistry to Amoy — LIVE at 0x579F6a25F9b8EdE8077E25CE32c25d6E535eFeAe (block 54338102, Dec 1 2026)
-- [ ] Point REGISTRY_ADDRESS at deployment; re-run service against fork
+- [x] MAINNET DEPLOYED: ProfileRegistry at 0x435A80783E6a5C09DACb1b3746Aa913FE9DcF1D0 (Polygon 137, Dec 1 2026). Amoy copy at 0x579F6a... remains as sandbox.
 - [ ] Relayer stub submitting encoded calldata (encoders exist in RegistryClient)
 - [ ] Dogfood: Tangem SIWE sign-in → link → export → wallet change → verify
 - [ ] Minimal reader app consuming license-verifier
