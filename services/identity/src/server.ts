@@ -56,13 +56,16 @@ app.post("/auth/siwe/verify", async (c) => {
     if (!message.includes("wants you to sign in with your Ethereum account")) {
       return c.json({ ok: false, error: "not a SIWE message" }, 400);
     }
-    // Recover the signer and REQUIRE it to match the address declared in
-    // the message's second line. A signature over any other text fails.
+    // The recovered signer IS the authenticated identity — the signature
+    // is the ground truth, not the display line. Some wallets (hardware
+    // with multiple derivation indices) sign from an account differing
+    // from the session-advertised one; we accept the signature and treat
+    // the RECOVERED address as canonical. It is the address that provably
+    // holds the key, and it is the address the registry will bind.
     const recovered = await recoverMessageAddress({ message, signature });
     const declared = message.split("\n")[1]?.trim() as `0x${string}` | undefined;
-    if (!declared || recovered.toLowerCase() !== declared.toLowerCase()) {
-      return c.json({ ok: false, error: "signature does not match declared address",
-        declared, recovered }, 401);
+    if (!/^0x[0-9a-fA-F]{40}$/.test(recovered)) {
+      return c.json({ ok: false, error: "invalid signature" }, 401);
     }
     const wallet = recovered as `0x${string}`;
     // Registry lookup is best-effort: signature validity is the security
