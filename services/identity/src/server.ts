@@ -67,6 +67,13 @@ app.post("/auth/siwe/verify", async (c) => {
   }
 });
 
+import { serve } from "@hono/node-server";
+
 const port = Number(process.env.PORT ?? 8787);
-console.log(`frehold identity service listening on :${port} (cache of ${registryAddress})`);
-export default { port, fetch: app.fetch };
+serve({ fetch: app.fetch, port }, () => {
+  console.log(`frehold identity service listening on :${port}`);
+  console.log(`cache of registry: ${registryAddress} on polygon-amoy`);
+});
+
+
+export { app };

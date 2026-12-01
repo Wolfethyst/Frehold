@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { privateKeyToAccount } from "viem/accounts";
 import { generateSiweMessage } from "./helpers.js";
 
-const app = (await import("../src/server.js")).default;
+const { app } = (await import("../src/server.js"));
 const account = privateKeyToAccount(("0x" + "44".repeat(32)) as `0x${string}`);
 
 async function req(method: string, path: string, body?: unknown) {
