@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Frehold — Sign in</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, sans-serif; background: #12121c; color: #eee;
+         display: flex; justify-content: center; padding-top: 8vh; margin: 0; }
+  .card { background: #1c1c2b; border-radius: 14px; padding: 2.2rem; width: 400px;
+          box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+  h1 { font-size: 1.4rem; margin: 0 0 .3rem; }
+  .motto { color: #8888aa; font-size: .85rem; margin-bottom: 1.6rem; }
+  button { width: 100%; padding: .8rem; border: none; border-radius: 8px; cursor: pointer;
+           font-size: .95rem; margin-top: .6rem; }
+  .primary { background: #6d4aff; color: white; }
+  .secondary { background: #2a2a40; color: #ccc; }
+  .hidden { display: none; }
+  #status { margin-top: 1rem; font-size: .85rem; color: #9aa; min-height: 2.5rem;
+            word-break: break-all; white-space: pre-wrap; }
+  details { margin-top 1rem; font-size: .8rem; color: #7788aa; }
+  summary { cursor: pointer; margin-top: 1rem; }
+  code { color: #9f9fdf; word-break: break-all; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Frehold</h1>
+  <div class="motto">You bought it. You should own it.</div>
+
+  <button id="btn-browser" class="primary">Sign in with browser wallet</button>
+  <button id="btn-create" class="primary hidden">Create my profile on-chain</button>
+
+  <div id="status"></div>
+
+  <details>
+    <summary>What am I signing?</summary>
+    <div id="siwe-preview" style="white-space:pre-wrap;font-family:monospace;font-size:.7rem"></div>
+  </details>
+
+  <details>
+    <summary>Tangem / mobile wallets (coming next)</summary>
+    <div>WalletConnect pairing for the Tangem ring needs a free project ID from
+    cloud.walletconnect.com — one-time setup. Browser wallet sign-in works today;
+    ring-based sign-in is the immediate next step after dogfooding the flow.</div>
+  </details>
+</div>
+
+<script type="module">
+const REGISTRY = "0x579F6a25F9b8EdE8077E25CE32c25d6E535eFeAe";
+const CHAIN_ID = 80002;
+const DOMAIN = "localhost:8787";
+const ZERO_PROFILE = "0x" + "0".repeat(64);
+const statusEl = document.getElementById("status");
+const setStatus = (t) => { statusEl.textContent = t; };
+let provider, address;
+const $ = (id) => document.getElementById(id);
+
+// ---- EIP-6963: discover injected browser wallets (MetaMask, Rabby, ...) ----
+const announced = new Map();
+window.addEventListener("eip6963:announceProvider", (e) =>
+  announced.set(e.detail.info.uuid, e.detail));
+window.dispatchEvent(new Event("eip6963:requestProvider"));
+
+$("btn-browser").onclick = async () => {
+  if (announced.size === 0) {
+    setStatus("No browser wallet detected.\nInstall MetaMask/Rabby or use a wallet that injects.");
+    return;
+  }
+  // prefer a provider announcing eip155:80002 support; else take the first
+  const entries = [...announced.values()];
+  provider = entries[0].provider;
+  try {
+    [address] = await provider.request({ method: "eth_requestAccounts" });
+  } catch { setStatus("Connection rejected."); return; }
+  setStatus("Connected: " + address);
+  // ensure the wallet is on Amoy (switch or add)
+  try {
+    await provider.request({ method: "wallet_switchEthereumChain",
+      params: [{ chainId: "0x13882" }] });
+  } catch (e) {
+    try {
+      await provider.request({ method: "wallet_addEthereumChain", params: [{
+        chainId: "0x13882", chainName: "Polygon Amoy",
+        nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
+        rpcUrls: ["https://polygon-amoy-bor-rpc.publicnode.com"],
+        blockExplorerUrls: ["https://amoy.polygonscan.com"],
+      }]});
+    } catch { setStatus("Please add/switch to Polygon Amoy (chain 80002) in your wallet."); return; }
+  }
+  signIn();
+};
+
+// ---- SIWE ----
+async function signIn() {
+  const message = [
+    `${DOMAIN} wants you to sign in with your Ethereum account:`,
+    address,
+    "",
+    "Sign in with Ethereum to Frehold.",
+    "",
+    `URI: http://${DOMAIN}`,
+    "Version: 1",
+    `Chain ID: ${CHAIN_ID}`,
+    `Nonce: ${crypto.randomUUID().replace(/-/g, "")}`,
+    `Issued At: ${new Date().toISOString()}`,
+  ].join("\n");
+  $("siwe-preview").textContent = message;
+
+  setStatus("Waiting for signature…");
+  let signature;
+  try {
+    signature = await provider.request({
+      method: "personal_sign", params: [message, address] });
+  } catch { setStatus("Signature rejected."); return; }
+
+  const res = await fetch("/auth/siwe/verify", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ message, signature }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) { setStatus("Verification failed: " + (data.error ?? res.status)); return; }
+
+  window.__frehold = data;
+  if (data.isNewProfile) {
+    setStatus(`Verified: ${data.wallet}\nNo profile yet — the next button creates yours on-chain.`);
+    $("btn-create").classList.remove("hidden");
+  } else {
+    setStatus(`Verified: ${data.wallet}\nProfile: ${data.profileId}`);
+  }
+}
+
+// ---- createProfile on-chain (caller = first wallet) ----
+// createProfile(bytes32 profileId, address firstWallet)
+// NOTE: in this MVP the signer IS the firstWallet and the sender, satisfying
+// the contract semantics (linking binds the actual sender).
+$("btn-create").onclick = async () => {
+  // client-random profileId (opaque; derivation scheme is a parked decision)
+  const profileId = "0x" + crypto.randomUUID().replace(/-/g, "");  // 32 hex chars -> pad
+  const pidHex = profileId.slice(2).padEnd(64, "0");
+  const addrHex = address.slice(2).toLowerCase().padStart(64, "0");
+  const data = "0xd32b2dd7" + pidHex + addrHex;
+  setStatus("Sending createProfile… approve it in your wallet (testnet POL fee).");
+  try {
+    const hash = await provider.request({
+      method: "eth_sendTransaction",
+      params: [{ from: address, to: REGISTRY, data }],
+    });
+    setStatus(`Transaction sent: ${hash}\nOnce confirmed, reload and sign in again — your profile will show.`);
+  } catch (e) {
+    setStatus("Transaction failed: " + (e.shortMessage ?? e.message ?? e));
+  }
+};
+</script>
+</body>
+</html>

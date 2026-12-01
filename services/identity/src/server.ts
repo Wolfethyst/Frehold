@@ -10,6 +10,8 @@
  * anywhere and rebuilt from events.
  */
 import { Hono } from "hono";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { readFile } from "node:fs/promises";
 import { RegistryClient } from "./registry-client.js";
 import { verifyMessage, recoverMessageAddress } from "viem";
 
@@ -22,6 +24,12 @@ const registryAddress =
 
 const registry = new RegistryClient({ rpcUrl, registryAddress });
 const ZERO_PROFILE = ("0x" + "0".repeat(64)) as `0x${string}`;
+
+// Serve the sign-in page
+app.get("/", async (c) => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url));
+  return c.html(html.toString());
+});
 
 // Health: includes which registry we're a cache OF.
 app.get("/health", (c) =>
