@@ -122,7 +122,12 @@ async function signIn() {
     body: JSON.stringify({ message, signature }),
   });
   const data = await res.json();
-  if (!res.ok || !data.ok) { setStatus("Verification failed: " + (data.error ?? res.status)); return; }
+  if (!res.ok || !data.ok) {
+    setStatus("Verification failed: " + (data.error ?? res.status)
+      + (data.declared ? "\ndeclared: " + data.declared : "")
+      + (data.recovered ? "\nsigned-by: " + data.recovered : ""));
+    return;
+  }
 
   window.__frehold = data;
   if (data.isNewProfile) {

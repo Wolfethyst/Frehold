@@ -61,7 +61,8 @@ app.post("/auth/siwe/verify", async (c) => {
     const recovered = await recoverMessageAddress({ message, signature });
     const declared = message.split("\n")[1]?.trim() as `0x${string}` | undefined;
     if (!declared || recovered.toLowerCase() !== declared.toLowerCase()) {
-      return c.json({ ok: false, error: "signature does not match declared address" }, 401);
+      return c.json({ ok: false, error: "signature does not match declared address",
+        declared, recovered }, 401);
     }
     const wallet = recovered as `0x${string}`;
     // Registry lookup is best-effort: signature validity is the security
