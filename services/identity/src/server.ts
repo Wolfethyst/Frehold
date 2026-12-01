@@ -78,6 +78,9 @@ app.post("/auth/siwe/verify", async (c) => {
 import { serve } from "@hono/node-server";
 
 const port = Number(process.env.PORT ?? 8787);
+if (process.env.NODE_ENV === "test") {
+  // under vitest, tests drive app.fetch in-process; no listener
+} else
 serve({ fetch: app.fetch, port }, () => {
   console.log(`frehold identity service listening on :${port}`);
   console.log(`cache of registry: ${registryAddress} on polygon-amoy`);
