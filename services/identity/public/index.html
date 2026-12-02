@@ -90,16 +90,16 @@ async function connectWallet() {
   throw new Error("No browser wallet found — connect a wallet (e.g. MetaMask) to buy.");
 }
 
-// lazy-load the verifier (bundled build will inline later; dev: unpkg CDN)
-const verifierUrl = "https://esm.sh/@frehold/license-verifier";
+// Verifier: LOCAL pre-bundled module — the page is fully self-contained
+// (no CDN, no external deps; mirrors the "company is a cache" ethos).
 let V = null;
 async function verifier() {
-  if (!V) V = await import(verifierUrl);
+  if (!V) V = await import("/noble-x25519.js").then(() => import("/frehold-verifier.js"));
   return V;
 }
-// noble x25519 in browser
+// noble x25519 in browser (pre-bundled alongside)
 async function x25519() {
-  const m = await import("https://esm.sh/@noble/curves/ed25519.js");
+  const m = await import("/noble-x25519.js");
   return m.x25519;
 }
 
@@ -183,8 +183,10 @@ window.read = async function (idx) {
     msg("Fetching envelope…");
     // Phase 1: fetch the envelope from the catalog's mirror/operator path.
     const cat = await (await fetch("/api/catalog")).json();
-    const title = cat.titles.find((t) => t.id === receipt.titleId ?? t.title === receipt.title);
-    const envResp = await fetch(title.envelopeUrl);
+    const tid = receipt.titleId ?? receipt.title;
+  const title = cat.titles.find((t) => t.id === tid || t.title === tid);
+    const envUrl = title.envelopeUrl ?? ("/api/envelope/" + title.id);
+    const envResp = await fetch(envUrl);
     const envJson = await envResp.json();
     msg("Verifying ownership locally… (sign with your wallet when prompted)");
     const addr = await connectWallet();

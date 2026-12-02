@@ -42,6 +42,19 @@ async function catalog() {
   } catch { return { titles: [] }; }
 }
 app.get("/api/catalog", async (c) => c.json(await catalog()));
+// ---- Envelope serving: ciphertext is PUBLIC — anyone may fetch it; only
+// ---- wrapped-key holders can decrypt. Serving it here is a convenience
+// ---- mirror; Arweave is the permanent copy (catalog lists both).
+app.get("/api/envelope/:titleId", async (c) => {
+  const cat = await catalog();
+  const t = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
+  if (!t || !t.envelopePath) return c.json({ error: "no envelope" }, 404);
+  try {
+    const env = await rf(new URL(t.envelopePath, import.meta.url), "utf8");
+    return c.body(env, 200, { "content-type": "application/json" });
+  } catch { return c.json({ error: "envelope unavailable" }, 503); }
+});
+
 
 // ---- Purchase wrap: the server holds NOTHING between steps. It receives
 // ---- the buyer's public key + wallet, loads the operator's vault for the
@@ -66,6 +79,7 @@ app.post("/api/purchase/:titleId", async (c) => {
     b64(buyerPublicKeyBase64));
   return c.json({
     v: 1,
+    titleId: title.id,
     title: vault.title,
     license,
     arweaveTxId: title.arweaveTxId ?? null,
