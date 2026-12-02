@@ -64,3 +64,33 @@ frehold publish book.pdf            # → envelope.json (→ Arweave) + vault.js
 frehold sell title.vault.json --to buyer-keys.json --buyer-address 0x… → receipt.json
 # buyer: frehold read receipt.json envelope.json --keys keys.json --sig <wallet sig over challenge>
 ```
+
+## Planned: invisible wallets & creator dashboard (Dec 2026, pre-beta)
+
+### Buyer embedded wallets ("dual doors" — frictionless)
+- Door 1 (default): email login → service provisions an invisible embedded wallet
+  (MPC pattern, e.g. Web3Auth/Privy-style) bound to the profile; buyer never
+  sees "wallet" unless they want to.
+- Door 2 (opt-in): bring your own wallet — Tangem/MetaMask — linkable to the
+  same profileId via linkWallet (already built + battle-tested with the ring).
+- Key export ALWAYS available, prominent (rule). Embedded wallet is a
+  convenience layer, never custody of identity.
+- Purchase keys wrap to the PROFILE's buyer keypair (localStorage X25519),
+  which already exists and works — the embedded wallet is for identity +
+  ownership signing, not a new crypto model.
+
+### Creator dashboard
+- Creator sign-in = same wallet doors (creator is just another profile).
+- Needs: list title → publish flow (encrypt → envelope → Arweave upload →
+  catalog entry), sales view, payout address config.
+- Arweave wallet: creator needs AR for permanent storage. Frehold pays the
+  Arweave fee at publish time and folds it into the price (Phase 1: operator
+  runs upload through operator's ArDrive/Irys wallet; creator never touches
+  crypto). KEY DECISION TO SETTLE: operator-pays-storage vs creator-pays.
+  Lean: operator pays at publish (frictionless), fee folded into list price.
+
+### Sequencing (unchanged core path)
+1. Storefront polish
+2. Payment/split contract (treasury = dedicated Tangem card set)
+3. BBA publish real + sale #001
+4. THEN embedded wallets + creator dashboard (post-first-sale UX layer)
