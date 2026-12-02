@@ -1,0 +1,31 @@
+// Shared small utilities: toast, cover gradients, b64, escapeHtml.
+let toastTimer = null;
+export function msg(m, sticky) {
+  const t = document.getElementById("toast");
+  t.textContent = m; t.classList.add("show");
+  clearTimeout(toastTimer);
+  if (!sticky) toastTimer = setTimeout(() => t.classList.remove("show"), 5000);
+}
+
+// Deterministic pleasant cover gradient from a title string
+export function coverStyle(title) {
+  let h = 0; for (const ch of title) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `background:linear-gradient(135deg,hsl(${h},62%,46%),hsl(${(h+48)%360},68%,32%))`;
+}
+export const initial = (t) => (t.trim()[0] || "?").toUpperCase();
+export const b64e = (u8) => btoa(String.fromCharCode(...u8));
+export const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+export function escapeHtml(t) {
+  return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+// Lazy module loaders (bundled locally — no CDN, self-contained)
+let V = null, X = null;
+export async function verifier() {
+  if (!V) V = await import("/frehold-verifier.js");
+  return V;
+}
+export async function x25519() {
+  if (!X) X = (await import("/noble-x25519.js")).x25519;
+  return X;
+}

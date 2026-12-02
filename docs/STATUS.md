@@ -165,3 +165,25 @@ Resale collides with "verify locally, no phone-home." Sketch:
   "knows-the-email" enumeration gap; key EXPORT button on Account page
   (the standing rule); move invisible-wallet creators into creators.json
   workflow docs.
+
+## Storefront ES-module refactor (Dec 2 2026)
+- index.html's 674-line inline script split into public/modules/:
+  state.js (shared mutable state + session proof), helpers.js (toast/b64/
+  verifier loaders), keys.js (X25519 keypair + EXPORT/IMPORT backup),
+  wallet.js (EIP-6963 + WC + invisible email door), lock.js, buy.js,
+  read.js, publish.js, views.js, main.js (window wiring + boot).
+- Verified: esbuild bundle-resolves all imports; server smoke-boots and
+  serves every module; WC_PROJECT_ID substituted for /modules/main.js too.
+- KEY EXPORT SHIPPED (the standing rule): Account page now exports a
+  frehold-backup-*.json containing the X25519 keypair + library receipts,
+  and imports it back on any device. Locked libraries must unlock first.
+- Identity service tests now run against an ISOLATED temp data dir
+  (mkdtemp) with their own creators.json + test publisher key — the real
+  operator data/ is never touched by tests.
+
+## Multi-media roadmap note (Dec 2 2026)
+Direction confirmed: Frehold sells media, not just books. Near-term wording
+changed from "bookstore" to medium-neutral ("titles/shelves"); reader app
+must grow per-medium rendering (books first; audio/video players later;
+games far-future per the scaling/architecture notes above). Protocol is
+already medium-neutral (bytes + wrapped keys); only reader UX changes.

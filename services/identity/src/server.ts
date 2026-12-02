@@ -26,12 +26,18 @@ const registryAddress =
 const registry = new RegistryClient({ rpcUrl, registryAddress });
 const ZERO_PROFILE = ("0x" + "0".repeat(64)) as `0x${string}`;
 
-// Serve the storefront (multi-view SPA)
-app.get("/", async (c) => {
-  const html = await readFile(new URL("../public/index.html", import.meta.url));
-  return c.html(html.toString().replaceAll(
-    "{{WC_PROJECT_ID}}", process.env.WC_PROJECT_ID ?? ""));
-});
+// Serve the storefront (multi-view SPA). WC_PROJECT_ID is substituted in BOTH
+// the html shell and the module entrypoint (modules/main.js) at serve time.
+async function withProjectId(pathUrl: URL) {
+  const file = await readFile(pathUrl);
+  return file.toString().replaceAll(
+    "{{WC_PROJECT_ID}}", process.env.WC_PROJECT_ID ?? "");
+}
+app.get("/", async (c) =>
+  c.html(await withProjectId(new URL("../public/index.html", import.meta.url))));
+app.get("/modules/main.js", async (c) =>
+  c.body(await withProjectId(new URL("../public/modules/main.js", import.meta.url)),
+    200, { "content-type": "text/javascript" }));
 
 // Static assets (verifier bundle, x25519, future images) from public/.
 // Everything the storefront needs to run fully client-side.
@@ -40,6 +46,54 @@ app.get("/", async (c) => {
 app.use("*", serveStatic({
   root: relative(process.cwd(), new URL("../public/", import.meta.url).pathname),
 }));
+
+// ---- Arweave permanent storage (operator-pays ArDrive model) --------------
+// The ENVELOPE (encrypted file) is uploaded to Arweave at publish time by the
+// operator's account. Content-addressed immutable storage: buyers verify
+// bytes against the TXID. Vault (content key) NEVER leaves the server disk.
+//
+// Fee model (settled): operator-pays-storage. The Arweave fee folds into the
+// list price at publish time; creators never touch AR. Requires
+// FREHOLD_ARDRIVE_TOKEN (ArDrive Turbo API token) in .env; without it,
+// publishing stores local-only and catalog entries are marked "local".
+const ARDRIVE_TOKEN = process.env.FREHOLD_ARDRIVE_TOKEN ?? "";
+
+interface ArweaveResult {
+  arweaveTx: string | null; storageMode: "arweave" | "local";
+}
+
+async function uploadEnvelopeToArweave(envBytes: Uint8Array, _titleId: string): Promise<ArweaveResult> {
+  // Phase 1: ArDrive Turbo async upload endpoint (token-authed, fiat-priced
+  // credits in the operator ArDrive account — no AR in any wallet). Inert
+  // until FREHOLD_ARDRIVE_TOKEN is set so dev/tests run fully offline.
+  if (!ARDRIVE_TOKEN) return { arweaveTx: null, storageMode: "local" };
+  try {
+    const boundary = "----frehold" + Math.random().toString(16).slice(2);
+    const head =
+      `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="data"; filename="envelope.json"\r\n` +
+      `Content-Type: application/json\r\n\r\n`;
+    const tail = `\r\n--${boundary}--\r\n`;
+    const body = Buffer.concat([
+      Buffer.from(head, "utf8"),
+      Buffer.from(envBytes),
+      Buffer.from(tail, "utf8"),
+    ]);
+    const res = await fetch("https://api.ardrive.io/v1/async/upload", {
+      method: "POST",
+      headers: { "content-type": `multipart/form-data; boundary=${boundary}`,
+                 authorization: `Bearer ${ARDRIVE_TOKEN}` },
+      body,
+    });
+    const j: any = await res.json();
+    const tx = j?.data?.data?.txId ?? j?.txId ?? null;
+    if (!tx) throw new Error("no txId in ArDrive response: " + JSON.stringify(j).slice(0, 200));
+    return { arweaveTx: tx, storageMode: "arweave" };
+  } catch (e) {
+    console.error("ArDrive upload failed (staying local):", (e as Error)?.message);
+    return { arweaveTx: null, storageMode: "local" };
+  }
+}
 
 // ---- Catalog (Phase 1: a catalog.json the operator maintains; later this
 // ---- becomes on-chain queries. Listed titles are public metadata; nothing
@@ -286,16 +340,31 @@ app.post("/api/creator/upload", async (c) => {
     v: 1, nonce: Buffer.from(envelope.nonce).toString("base64"),
     salt: Buffer.from(envelope.salt).toString("base64"),
     ciphertext: Buffer.from(envelope.ciphertext).toString("base64") }, null, 2));
+
+  // Permanent storage: envelope -> Arweave (operator-pays ArDrive model).
+  // Uploaded bytes = the exact envelope.json file, so any party can re-verify
+  // the download byte-for-byte against the TXID. Falls back to local-only if
+  // ArDrive isn't configured — publishing must never hard-fail on storage.
+  let arweaveTx: string | null = null, storageMode: "arweave" | "local" = "local";
+  try {
+    const envFile = await rf(resolvePath(dir, "envelope.json"));
+    const up = await uploadEnvelopeToArweave(new Uint8Array(Buffer.from(envFile)), id);
+    arweaveTx = up.arweaveTx; storageMode = up.storageMode;
+  } catch (e) { console.error("Arweave upload failed, staying local:", (e as Error)?.message); }
+
   await wf(resolvePath(dir, "vault.json"), JSON.stringify({
     v: 1, title, blurb, priceUsd, creatorAddress, license,
-    contentKeyBase64: Buffer.from(contentKey).toString("base64") }, null, 2));
+    contentKeyBase64: Buffer.from(contentKey).toString("base64"),
+    arweaveTx, storageMode }, null, 2));
 
   const cat = await catalog();
   cat.titles = cat.titles.filter((t: any) => t.id !== id);
   cat.titles.push({ id, title, blurb, priceUsd,
-    envelopePath: `titles/${id}/envelope.json`, vaultPath: `titles/${id}/vault.json` });
+    envelopePath: `titles/${id}/envelope.json`, vaultPath: `titles/${id}/vault.json`,
+    arweaveTx, storageMode });
   await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
-  return c.json({ ok: true, id, contentHashSha256: digest });
+  return c.json({ ok: true, id, contentHashSha256: digest,
+    arweaveTx, storageMode });
 });
 
 app.get("/api/creator/titles/:wallet", async (c) => {

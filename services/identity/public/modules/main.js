@@ -1,0 +1,40 @@
+// Entrypoint: wire everything to window (inline onclicks need these), restore
+// the previous session, and land on the store.
+import { state } from "./state.js";
+import { msg } from "./helpers.js";
+import { show } from "./views.js";
+import {
+  openWalletModal, closeWalletModal, connectWC, restoreWallet,
+  showEmailDoor, emailDoorGo,
+} from "./wallet.js";
+import { buy } from "./buy.js";
+import { read, renderLibraryAsync } from "./read.js";
+import { lockLibrary, unlockLibrary } from "./lock.js";
+import { exportKeys, importKeys } from "./keys.js";
+import { publishTitle } from "./publish.js";
+import { downloadReceipt } from "./views.js";
+
+// WalletConnect project id — substituted at serve time by the identity service
+window.WC_PROJECT_ID = "{{WC_PROJECT_ID}}";
+
+// legacy inline onclick compatibility
+window.show = show;
+window.openWalletModal = openWalletModal;
+window.closeWalletModal = closeWalletModal;
+window.connectWC = connectWC;
+window.showEmailDoor = showEmailDoor;
+window.emailDoorGo = emailDoorGo;
+window.buy = buy;
+window.read = read;
+window.renderLibraryAsync = renderLibraryAsync;
+window.lockLibrary = lockLibrary;
+window.unlockLibrary = unlockLibrary;
+window.exportKeys = exportKeys;
+window.importKeys = importKeys;
+window.publishTitle = publishTitle;
+window.PENDING_FILE = null;
+window.downloadReceipt = (i) =>
+  downloadReceipt(JSON.parse(localStorage.getItem("frehold.library"))[i]);
+
+restoreWallet();
+show("store");

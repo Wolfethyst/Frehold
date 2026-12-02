@@ -1,0 +1,46 @@
+// Creator publish flow: sign ownership proof with the creator wallet, then
+// upload to the identity service, which encrypts and stores permanently.
+import { msg } from "./helpers.js";
+import { state } from "./state.js";
+import { connectWallet, requestWithTimeout } from "./wallet.js";
+import { renderDashboard } from "./views.js";
+
+export async function publishTitle() {
+  const statusEl = document.getElementById("pub-status");
+  const say = (m) => statusEl.textContent = m;
+  try {
+    const file = window.PENDING_FILE;
+    const title = document.getElementById("pub-title").value.trim();
+    const blurb = document.getElementById("pub-blurb").value.trim();
+    const priceUsd = parseFloat(document.getElementById("pub-price").value || "0");
+    if (!file) return say("Choose a file first.");
+    if (!title) return say("Give it a title.");
+    if (!state.provider) { connectWallet(); return say("Connect a wallet first."); }
+    say("Hashing your file…");
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const digestBuf = await crypto.subtle.digest("SHA-256", buf);
+    const digest = [...new Uint8Array(digestBuf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+    say("Signing ownership proof with your wallet…");
+    const toSign = "0x" + digest; // sign(sha256(file))
+    const sig = await requestWithTimeout(state.provider, "personal_sign", [toSign, state.walletAddr], 60000,
+      "signature");
+    say("Encrypting & uploading…");
+    const form = new FormData();
+    form.append("file", new Blob([buf]), file.name);
+    form.append("title", title);
+    form.append("blurb", blurb);
+    form.append("priceUsd", String(priceUsd));
+    form.append("creatorAddress", state.walletAddr);
+    form.append("creatorSig", sig);
+    const r = await fetch("/api/creator/upload", { method: "POST", body: form });
+    const j = await r.json();
+    if (!r.ok) return say("Publish failed: " + (j.error ?? r.status));
+    say("");
+    if (j.storageMode === "arweave") {
+      msg(`Published ✓ — "${title}" is live and permanent (Arweave ${j.arweaveTx.slice(0, 10)}…).`);
+    } else {
+      msg(`Published ✓ — "${title}" is live on the store (permanent storage uploads once ArDrive is configured).`);
+    }
+    renderDashboard();
+  } catch (e) { say("Failed: " + (e.message ?? e)); }
+}
