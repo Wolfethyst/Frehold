@@ -109,3 +109,17 @@ frehold sell title.vault.json --to buyer-keys.json --buyer-address 0x… → rec
   Previous broken copy was an IIFE with no exports → `x is undefined`.
 - Regression rule: after ANY bundle change, verify with
   `node -e "import(...).then(m=>Object.keys(m))"` before pushing.
+
+## MILESTONE (Dec 2 2026)
+First fully-GUI, hardware-wallet-verified purchase loop COMPLETED by Caiden:
+buy in browser (Tangem ring via WalletConnect) → key-wrap → receipt →
+library → local ownership proof (personal_sign) → decrypt → read.
+Every layer exercised and fixed. The thesis works end to end.
+
+## Go-live plan (post-beta)
+- Local beta first: dashboard + payments + embedded wallets, polished.
+- THEN public: Arweave Permapages for the static shell (on-brand permanence),
+  Cloudflare as fast mirror; identity service runs wherever the operator runs it.
+- Remaining pre-beta: creator dashboard (Arweave wallet integration,
+  operator-pays-storage model), payment/split contract, embedded wallets
+  (invisible crypto for non-crypto users), Tangem WC resilience.
