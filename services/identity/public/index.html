@@ -517,6 +517,15 @@ async function renderLibrary() {
 window.downloadReceipt = (i) =>
   downloadReceipt(JSON.parse(localStorage.getItem("frehold.library"))[i]);
 
+// ---------- session verification cache ----------
+// ONE signature per browser session: the first read proves wallet control;
+// every subsequent read reuses the proof. Re-verify on wallet change only.
+let SESSION_PROOF = null; // { wallet, sig, ts }
+function sessionProofValid(addr) {
+  return SESSION_PROOF && SESSION_PROOF.wallet === addr &&
+    Date.now() - SESSION_PROOF.ts < 12 * 60 * 60 * 1000; // 12h session cap
+}
+
 window.read = async function (idx) {
   const lib = JSON.parse(localStorage.getItem("frehold.library"));
   const receipt = lib[idx];
@@ -526,7 +535,6 @@ window.read = async function (idx) {
     msg("Fetching your copy…", true);
     const tid = receipt.titleId ?? receipt.title;
     const envJson = await (await fetch("/api/envelope/" + encodeURIComponent(tid))).json();
-    msg("Proving ownership — sign with your wallet when prompted…", true);
     const addr = await connectWallet();
     const V = await verifier();
     const challenge = V.ownershipChallenge(receipt.license);
@@ -534,8 +542,15 @@ window.read = async function (idx) {
     // (Double-encoding here signs the hex string's characters; verification
     // correctly rejects that. Regression from the SIWE hex-fix era.)
     if (!PROVIDER) { connectWallet(); throw new Error("Connect a wallet to prove ownership."); }
-    const sig = await requestWithTimeout(PROVIDER, "personal_sign", [challenge, addr], 60000,
-      "signature");
+    let sig;
+    if (sessionProofValid(addr)) {
+      sig = SESSION_PROOF.sig; // verified this session already — no re-prompt
+    } else {
+      msg("Proving ownership — one signature unlocks your whole library this session…", true);
+      sig = await requestWithTimeout(PROVIDER, "personal_sign", [challenge, addr], 60000,
+        "signature");
+      SESSION_PROOF = { wallet: addr, sig, ts: Date.now() };
+    }
     msg("Signature verified — decrypting locally…", true);
     const plaintext = await V.verifyAndDecrypt({
       license: receipt.license, buyerSignature: sig, decryptionSecret: KEYPAIR.secret,
@@ -569,6 +584,10 @@ async function renderAccount() {
     <div class="card"><h2>Wallet policy</h2>
       <p>Any wallet works here — extensions, mobile apps, or hardware like the Tangem ring —
       as long as it speaks the standard protocols and supports Polygon.</p></div>
+    <div class="card"><h2>Session verification</h2>
+      <p>${SESSION_PROOF && sessionProofValid(WALLET_ADDR)
+        ? "Library unlocked for this session — reads verify without re-signing."
+        : "Not yet verified — your first read this session asks for one signature."}</p></div>
     <div class="card"><h2>Decryption keys (this device)</h2>
       <p>Generated locally, never sent anywhere except as a public key at purchase.
       <b>Export &amp; back them up</b> — they're coming to this page soon.</p></div>`;

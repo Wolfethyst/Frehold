@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "title": "test",
+  "blurb": "test",
+  "priceUsd": 0,
+  "creatorAddress": "0x91BfE5b4F37b0E4084B1911D192e0D94b8F43cD6",
+  "license": {
+    "contentHashSha256": "0x9d63c3b5b7623d1fa3dc7fd1547313b9546c6d0fbbb6773a420613b7a17995c8",
+    "publisherSignature": "0x17d10a3d6d3c1add428f2c171c2595f2bc6539eacb2134ffdbb3f1f0828e38f7619b9ca98ed6feae7c6ef84daff1dd87a9b8d9c4e6fc326bc4eb9e25ab251df41c",
+    "publisherAddress": "0x5400E4EFc7D9caBF810437C3a20723704876B42D",
+    "chainId": 137,
+    "licenseContract": "0x0000000000000000000000000000000000000000",
+    "ownerAddress": "0x0000000000000000000000000000000000000000"
+  },
+  "contentKeyBase64": "iszupC1rQUPWL+JiaHCFr8qCK/2iOnzBxvn4jg6RjIM="
+}

@@ -16,6 +16,14 @@
       "priceUsd": 4.99,
       "envelopePath": "titles/the-ember-archive/envelope.json",
       "vaultPath": "titles/the-ember-archive/vault.json"
+    },
+    {
+      "id": "test",
+      "title": "test",
+      "blurb": "test",
+      "priceUsd": 0,
+      "envelopePath": "titles/test/envelope.json",
+      "vaultPath": "titles/test/vault.json"
     }
   ]
 }
