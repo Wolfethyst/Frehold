@@ -83,11 +83,21 @@ frehold sell title.vault.json --to buyer-keys.json --buyer-address 0x… → rec
 - Creator sign-in = same wallet doors (creator is just another profile).
 - Needs: list title → publish flow (encrypt → envelope → Arweave upload →
   catalog entry), sales view, payout address config.
-- Arweave wallet: creator needs AR for permanent storage. Frehold pays the
-  Arweave fee at publish time and folds it into the price (Phase 1: operator
-  runs upload through operator's ArDrive/Irys wallet; creator never touches
-  crypto). KEY DECISION TO SETTLE: operator-pays-storage vs creator-pays.
-  Lean: operator pays at publish (frictionless), fee folded into list price.
+  SETTLED + AFFIRMED (Dec 2 2026): OPERATOR-PAYS-STORAGE. Implemented: the
+  publish flow uploads envelopes to Arweave via ArDrive Turbo (token-authed,
+  fiat credits, one Frehold account) at publish time. Fee folds into list
+  price like card fees; creator share deduction begins once the payment
+  contract exists. Creators never touch AR — no crypto at onboarding, ever.
+  Cost-risk analysis: storage is pay-once (no recurring rent) and pennies
+  for book-class files; cost scales with PUBLISHES not sales, but the floor
+  is trivially covered once profitable. Escalation ladder if unsold
+  publishes ever outrun revenue: (1) price floor for auto-Arweave publish,
+  (2) prepaid creator deposit balance at payment-contract era, (3) allowlist
+  caps (already in place). EXCEPTION: large media (games, far-future) may
+  require the deposit model + CDN bandwidth passed through — an
+  operations-layer slider, no protocol change. Unconfigured token ->
+  storageMode "local", publish still succeeds; vaults/catalog record
+  arweaveTx + storageMode for later backfill.
 
 ### Sequencing (REVISED Dec 2026 — Caiden's call)
 1. Storefront polish (visual + flow completeness)
