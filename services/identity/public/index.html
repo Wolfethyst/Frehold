@@ -306,10 +306,22 @@ async function initWC() {
   });
   return WC_CLIENT;
 }
+
 function wcProvider(client, topic, addr) {
   return { request: ({ method, params }) =>
     method === "eth_requestAccounts" ? Promise.resolve([addr]) :
     client.request({ topic, chainId: "eip155:137", request: { method, params } }) };
+}
+
+// Wallet requests can die silently (wedged WC relay, app killed, session dropped)
+// leaving the UI awaiting forever. Timeout with a clear message instead.
+function requestWithTimeout(provider, method, params, ms = 60000, what = "wallet") {
+  return Promise.race([
+    provider.request({ method, params }),
+    new Promise((_, rej) =>
+      setTimeout(() => rej(new Error(
+        what + " request timed out — the connection may be stale. Refresh the page and reconnect.")), ms)),
+  ]);
 }
 async function resumeWC() {
   // any settled session in the client's cache = still-valid pairing
@@ -522,7 +534,8 @@ window.read = async function (idx) {
     // (Double-encoding here signs the hex string's characters; verification
     // correctly rejects that. Regression from the SIWE hex-fix era.)
     if (!PROVIDER) { connectWallet(); throw new Error("Connect a wallet to prove ownership."); }
-    const sig = await PROVIDER.request({ method: "personal_sign", params: [challenge, addr] });
+    const sig = await requestWithTimeout(PROVIDER, "personal_sign", [challenge, addr], 60000,
+      "signature");
     msg("Signature verified — decrypting locally…", true);
     const plaintext = await V.verifyAndDecrypt({
       license: receipt.license, buyerSignature: sig, decryptionSecret: KEYPAIR.secret,
@@ -651,7 +664,8 @@ window.publishTitle = async function () {
     const digest = [...new Uint8Array(digestBuf)].map(b=>b.toString(16).padStart(2,"0")).join("");
     say("Signing ownership proof with your wallet…");
     const toSign = "0x" + digest; // sign(sha256(file))
-    const sig = await PROVIDER.request({ method: "personal_sign", params: [toSign, WALLET_ADDR] });
+    const sig = await requestWithTimeout(PROVIDER, "personal_sign", [toSign, WALLET_ADDR], 60000,
+      "signature");
     say("Encrypting & uploading…");
     const form = new FormData();
     form.append("file", new Blob([buf]), file.name);
