@@ -287,8 +287,41 @@ window.closeWalletModal = () => document.getElementById("wallet-modal").classLis
 async function connectInjected(provider) {
   const accts = await provider.request({ method: "eth_requestAccounts" });
   PROVIDER = provider;
+  localStorage.setItem("frehold.wallet", JSON.stringify({ type: "injected" }));
   markConnected(accts[0]);
   msg("Wallet connected ✓");
+}
+
+// ---- WalletConnect with SESSION PERSISTENCE ----
+// On reload: re-init the same SignClient (its localStorage cache restores the
+// topic), find the live session, and resume WITHOUT a new QR pairing.
+let WC_CLIENT = null;
+async function initWC() {
+  if (WC_CLIENT) return WC_CLIENT;
+  const { SignClient } = await import("https://esm.sh/@walletconnect/sign-client@2.17.0");
+  WC_CLIENT = await SignClient.init({
+    projectId: window.WC_PROJECT_ID,
+    metadata: { name: "Frehold", description: "You bought it. You should own it.",
+      url: "http://" + location.host, icons: [] },
+  });
+  return WC_CLIENT;
+}
+function wcProvider(client, topic, addr) {
+  return { request: ({ method, params }) =>
+    method === "eth_requestAccounts" ? Promise.resolve([addr]) :
+    client.request({ topic, chainId: "eip155:137", request: { method, params } }) };
+}
+async function resumeWC() {
+  // any settled session in the client's cache = still-valid pairing
+  const client = await initWC();
+  const sessions = client.session.getAll();
+  if (!sessions.length) return false;
+  const s = sessions[sessions.length - 1];
+  const addr = s.namespaces.eip155.accounts[0].split(":")[2];
+  PROVIDER = wcProvider(client, s.topic, addr);
+  localStorage.setItem("frehold.wallet", JSON.stringify({ type: "wc" }));
+  markConnected(addr);
+  return true;
 }
 async function connectWC() {
   try {
@@ -297,12 +330,7 @@ async function connectWC() {
       return;
     }
     document.getElementById("wcbox").style.display = "block";
-    const { SignClient } = await import("https://esm.sh/@walletconnect/sign-client@2.17.0");
-    const client = await SignClient.init({
-      projectId: window.WC_PROJECT_ID,
-      metadata: { name: "Frehold", description: "You bought it. You should own it.",
-        url: "http://" + location.host, icons: [] },
-    });
+    const client = await initWC();
     const { uri, approval } = await client.connect({
       requiredNamespaces: { eip155: { methods: ["personal_sign", "eth_sendTransaction"],
         chains: ["eip155:137"], events: ["chainChanged", "accountsChanged"] } },
@@ -311,17 +339,48 @@ async function connectWC() {
     QRCode.toCanvas(document.getElementById("wc-qr"), uri, { width: 220, margin: 1 });
     msg("Pairing ready — approve in your wallet app…");
     const session = await approval();
-    const topic = session.topic;
-    const wcAddress = session.namespaces.eip155.accounts[0].split(":")[2];
-    PROVIDER = { request: ({ method, params }) =>
-      method === "eth_requestAccounts" ? Promise.resolve([wcAddress]) :
-      client.request({ topic, chainId: "eip155:137", request: { method, params } }) };
-    markConnected(wcAddress);
+    const addr = session.namespaces.eip155.accounts[0].split(":")[2];
+    PROVIDER = wcProvider(client, session.topic, addr);
+    localStorage.setItem("frehold.wallet", JSON.stringify({ type: "wc" }));
+    markConnected(addr);
     document.getElementById("wcbox").style.display = "none";
     msg("Hardware/mobile wallet connected ✓");
   } catch (e) { msg("WalletConnect failed: " + (e.message ?? e)); }
 }
 window.connectWC = connectWC;
+
+// ---- session restore on every page load ----
+// Order: injected first (instant, no relay round-trip), then WC resume.
+// Also subscribe to WC session expiry so a dead session degrades gracefully
+// (pill falls back to "Connect" instead of failing on next sign request).
+async function restoreWallet() {
+  const saved = localStorage.getItem("frehold.wallet");
+  if (!saved) return;
+  const { type } = JSON.parse(saved);
+  try {
+    if (type === "wc") {
+      const ok = await resumeWC();
+      if (ok) {
+        const client = await initWC();
+        client.core.events.on("session_delete", () => {
+          PROVIDER = null; WALLET_ADDR = null;
+          localStorage.removeItem("frehold.wallet");
+          const btn = document.getElementById("btn-connect");
+          btn.classList.remove("connected"); btn.textContent = "Connect";
+          msg("Wallet disconnected — reconnect when ready.");
+        });
+        return;
+      }
+    } else if (type === "injected" && window.ethereum) {
+      // note: window.ethereum works for the common case; full EIP-6963 restore
+      // re-binds to whichever extension was chosen after it announces itself
+      const accts = await window.ethereum.request({ method: "eth_accounts" });
+      if (accts.length) { PROVIDER = window.ethereum; markConnected(accts[0]); return; }
+    }
+  } catch { /* fall through to not-connected */ }
+  localStorage.removeItem("frehold.wallet");
+}
+restoreWallet();
 
 async function connectWallet() {
   if (WALLET_ADDR) return WALLET_ADDR;
