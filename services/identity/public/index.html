@@ -141,6 +141,22 @@ footer a { color:var(--purple); text-decoration:none; }
 .wcbox .hint { margin-top:.5rem; }
 #wc-qr { width:220px; height:220px; }
 
+
+/* ---------- creator dashboard ---------- */
+.dash-form { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
+  padding:1.6rem; box-shadow:var(--shadow); max-width:44rem; }
+.dash-form label { display:block; font-size:.82rem; font-weight:600; margin:1rem 0 .3rem; }
+.dash-form label:first-of-type { margin-top:0; }
+.dash-form input[type=text], .dash-form input[type=number], .dash-form textarea {
+  width:100%; border:1px solid var(--border); border-radius:10px; padding:.65rem .8rem;
+  font:inherit; font-size:.95rem; background:var(--paper); color:var(--ink); }
+.dash-form textarea { resize:vertical; min-height:4rem; }
+.dash-form input:focus, .dash-form textarea:focus { outline:2px solid var(--purple); outline-offset:1px; }
+.filebox { border:2px dashed var(--border); border-radius:12px; padding:1.4rem; text-align:center;
+  color:var(--soft); font-size:.88rem; cursor:pointer; transition:all .15s; margin-top:.4rem; }
+.filebox:hover { border-color:var(--purple); background:var(--lav); }
+.filebox.has { border-style:solid; border-color:var(--purple); color:var(--purple-deep); background:var(--lav); }
+.pricehint { font-size:.75rem; color:var(--soft); margin-top:.3rem; }
 </style>
 </head>
 <body>
@@ -155,6 +171,7 @@ footer a { color:var(--purple); text-decoration:none; }
       <button id="nav-store" class="on" onclick="show('store')">Store</button>
       <button id="nav-library" onclick="show('library')">My Library</button>
       <button id="nav-account" onclick="show('account')">Account</button>
+      <button id="nav-dashboard" onclick="show('dashboard')">Dashboard</button>
       <button id="btn-connect" class="connect-pill" onclick="openWalletModal()">Connect</button>
     </nav>
   </div>
@@ -164,6 +181,7 @@ footer a { color:var(--purple); text-decoration:none; }
   <section id="view-store" class="view active"><div id="catalog"></div></section>
   <section id="view-library" class="view"><div id="library"></div></section>
   <section id="view-account" class="view"><div id="account"></div></section>
+  <section id="view-dashboard" class="view"><div id="dashboard"></div></section>
 </main>
 
 <footer>
@@ -332,6 +350,7 @@ function show(name) {
   if (name === "store") renderCatalog();
   if (name === "library") renderLibrary();
   if (name === "account") renderAccount();
+  if (name === "dashboard") renderDashboard();
 }
 window.show = show;
 
@@ -492,6 +511,104 @@ async function renderAccount() {
     document.getElementById("acct-profile").textContent = e.message;
   }
 }
+
+
+// ---------- creator dashboard ----------
+window.PENDING_FILE = null;
+async function renderDashboard() {
+  const el = document.getElementById("dashboard");
+  if (!WALLET_ADDR) {
+    el.innerHTML = `<h1>Creator Dashboard</h1>
+      <p class="sub">Connect a wallet to publish. (Phase 1: publishing is open to
+      creator allowlist members — you're on it if the operator added your address.)</p>`;
+    return;
+  }
+  el.innerHTML = `<h1>Creator Dashboard</h1>
+    <p class="sub" style="margin-bottom:1.5rem">Publishing as <b>${WALLET_ADDR.slice(0,10)}…${WALLET_ADDR.slice(-4)}</b>.
+    Frehold handles encryption and permanent storage — you just upload and price.</p>
+    <div class="dash-form">
+      <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">Publish a title</h2>
+        <span style="font-size:.75rem;color:var(--soft)">encrypted · permanent · non-revocable</span></div>
+      <label for="pub-title">Title</label>
+      <input type="text" id="pub-title" maxlength="80" placeholder="The Ember Archive">
+      <label for="pub-blurb">Blurb (shown on the store)</label>
+      <textarea id="pub-blurb" maxlength="280" placeholder="One sentence about the work."></textarea>
+      <label for="pub-price">Price (USD)</label>
+      <input type="number" id="pub-price" min="0" step="0.01" value="0.00">
+      <div class="pricehint">List price includes processing — you keep the list price minus the platform fee. One payment, buyer owns forever.</div>
+      <label>Your manuscript</label>
+      <div class="filebox" id="pub-filebox" onclick="document.getElementById('pub-file').click()">
+        Drop a file here or click to choose<br><small>.pdf, .txt, .epub, .zip — encrypted on upload</small>
+      </div>
+      <input type="file" id="pub-file" style="display:none"
+        accept=".pdf,.txt,.epub,.zip,.md,.html">
+      <div style="margin-top:1.2rem;display:flex;gap:.7rem;align-items:center">
+        <button class="buy" id="pub-submit" onclick="publishTitle()">Publish</button>
+        <span id="pub-status" style="font-size:.82rem;color:var(--soft)"></span>
+      </div>
+    </div>
+    <h2 style="margin-top:2rem;font-size:1.1rem">Your titles</h2>
+    <div id="dash-titles"><p class="sub">Loading…</p></div>`;
+  document.getElementById("pub-file").addEventListener("change", (e) => {
+    window.PENDING_FILE = e.target.files[0] ?? null;
+    const box = document.getElementById("pub-filebox");
+    box.classList.toggle("has", !!window.PENDING_FILE);
+    box.innerHTML = window.PENDING_FILE
+      ? `<b>${escapeHtml(window.PENDING_FILE.name)}</b><br><small>${(window.PENDING_FILE.size/1024).toFixed(1)} KB — click to change</small>`
+      : `Drop a file here or click to choose`;
+  });
+  // load my titles
+  try {
+    const r = await fetch("/api/creator/titles/" + WALLET_ADDR);
+    const j = await r.json();
+    const box = document.getElementById("dash-titles");
+    if (!j.titles?.length) { box.innerHTML = `<p class="sub">Nothing published yet.</p>`; return; }
+    box.innerHTML = j.titles.map((t) => `
+      <div class="librow">
+        <div class="thumb" style="${coverStyle(t.title)}">${initial(t.title)}</div>
+        <div class="meta"><b>${escapeHtml(t.title)}</b><span>$${t.priceUsd.toFixed(2)} · live on the store</span></div>
+        <div class="rowbtns"><button class="ghost" onclick="show('store')">View</button></div>
+      </div>`).join("");
+  } catch (e) {
+    document.getElementById("dash-titles").innerHTML = `<p class="sub">Couldn't load titles: ${escapeHtml(e.message)}</p>`;
+  }
+}
+
+window.publishTitle = async function () {
+  const statusEl = document.getElementById("pub-status");
+  const say = (m) => statusEl.textContent = m;
+  try {
+    const file = window.PENDING_FILE;
+    const title = document.getElementById("pub-title").value.trim();
+    const blurb = document.getElementById("pub-blurb").value.trim();
+    const priceUsd = parseFloat(document.getElementById("pub-price").value || "0");
+    if (!file) return say("Choose a file first.");
+    if (!title) return say("Give it a title.");
+    if (!PROVIDER) { connectWallet(); return say("Connect a wallet first."); }
+    say("Hashing your file…");
+    const buf = new Uint8Array(await file.arrayBuffer());
+    // real digest via WebCrypto
+    const digestBuf = await crypto.subtle.digest("SHA-256", buf);
+    const digest = [...new Uint8Array(digestBuf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+    say("Signing ownership proof with your wallet…");
+    const toSign = "0x" + digest; // sign(sha256(file))
+    const sig = await PROVIDER.request({ method: "personal_sign", params: [toSign, WALLET_ADDR] });
+    say("Encrypting & uploading…");
+    const form = new FormData();
+    form.append("file", new Blob([buf]), file.name);
+    form.append("title", title);
+    form.append("blurb", blurb);
+    form.append("priceUsd", String(priceUsd));
+    form.append("creatorAddress", WALLET_ADDR);
+    form.append("creatorSig", sig);
+    const r = await fetch("/api/creator/upload", { method: "POST", body: form });
+    const j = await r.json();
+    if (!r.ok) return say("Publish failed: " + (j.error ?? r.status));
+    say("");
+    msg(`Published ✓ — "${title}" is live on the store.`);
+    renderDashboard();
+  } catch (e) { say("Failed: " + (e.message ?? e)); }
+};
 
 function escapeHtml(t) {
   return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
