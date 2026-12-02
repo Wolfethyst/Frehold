@@ -47,50 +47,61 @@ app.use("*", serveStatic({
   root: relative(process.cwd(), new URL("../public/", import.meta.url).pathname),
 }));
 
-// ---- Arweave permanent storage (operator-pays ArDrive model) --------------
-// The ENVELOPE (encrypted file) is uploaded to Arweave at publish time by the
-// operator's account. Content-addressed immutable storage: buyers verify
+// ---- Arweave permanent storage (Turbo SDK, wallet-signed) -----------------
+// The ENVELOPE (encrypted file) is uploaded to Arweave at publish time,
+// SIGNED by the operator's Wander wallet via the official @ardrive/turbo-sdk
+// (no API key exists — Turbo authenticates by wallet signature and spends
+// prepaid credits). Content-addressed immutable storage: buyers verify
 // bytes against the TXID. Vault (content key) NEVER leaves the server disk.
 //
-// Fee model (settled): operator-pays-storage. The Arweave fee folds into the
-// list price at publish time; creators never touch AR. Requires
-// FREHOLD_ARDRIVE_TOKEN (ArDrive Turbo API token) in .env; without it,
-// publishing stores local-only and catalog entries are marked "local".
-const ARDRIVE_TOKEN = process.env.FREHOLD_ARDRIVE_TOKEN ?? "";
+// Fee model (settled): CREATOR-PAYS per-size upload fee (see STATUS.md
+// pricing stack); the operator wallet is the invisible implementation
+// detail that executes uploads. Configure via .env:
+//   FREHOLD_ARWEAVE_KEYFILE=/path/to/wallet.json   (Wander JWK export)
+// Without it, publishing stores local-only (storageMode "local") and the
+// catalog records the slot for later backfill — publishing never hard-fails.
+import { TurboFactory, ArweaveSigner } from "@ardrive/turbo-sdk";
+import { readFileSync } from "node:fs";
+
+const ARWEAVE_KEYFILE = process.env.FREHOLD_ARWEAVE_KEYFILE ?? "";
 
 interface ArweaveResult {
   arweaveTx: string | null; storageMode: "arweave" | "local";
 }
 
+let turboClient: ReturnType<typeof TurboFactory.authenticated> | null = null;
+function getTurboClient() {
+  if (turboClient) return turboClient;
+  if (!ARWEAVE_KEYFILE) return null;
+  const jwk = JSON.parse(readFileSync(ARWEAVE_KEYFILE, "utf8"));
+  turboClient = TurboFactory.authenticated({ signer: new ArweaveSigner(jwk) });
+  return turboClient;
+}
+
 async function uploadEnvelopeToArweave(envBytes: Uint8Array, _titleId: string): Promise<ArweaveResult> {
-  // Phase 1: ArDrive Turbo async upload endpoint (token-authed, fiat-priced
-  // credits in the operator ArDrive account — no AR in any wallet). Inert
-  // until FREHOLD_ARDRIVE_TOKEN is set so dev/tests run fully offline.
-  if (!ARDRIVE_TOKEN) return { arweaveTx: null, storageMode: "local" };
+  // Official SDK path: uploadFile signs the data item with the operator
+  // wallet and posts via Turbo (credits spent automatically). Tags make the
+  // operator address's upload history an auditable Frehold storage ledger.
+  const turbo = getTurboClient();
+  if (!turbo) return { arweaveTx: null, storageMode: "local" };
   try {
-    const boundary = "----frehold" + Math.random().toString(16).slice(2);
-    const head =
-      `--${boundary}\r\n` +
-      `Content-Disposition: form-data; name="data"; filename="envelope.json"\r\n` +
-      `Content-Type: application/json\r\n\r\n`;
-    const tail = `\r\n--${boundary}--\r\n`;
-    const body = Buffer.concat([
-      Buffer.from(head, "utf8"),
-      Buffer.from(envBytes),
-      Buffer.from(tail, "utf8"),
-    ]);
-    const res = await fetch("https://api.ardrive.io/v1/async/upload", {
-      method: "POST",
-      headers: { "content-type": `multipart/form-data; boundary=${boundary}`,
-                 authorization: `Bearer ${ARDRIVE_TOKEN}` },
-      body,
+    const buf = Buffer.from(envBytes);
+    const result = await turbo.uploadFile({
+      // stream-factory variant: pure in-memory upload, no temp files
+      fileStreamFactory: () => buf,
+      fileSizeFactory: () => buf.byteLength,
+      dataItemOpts: { tags: [
+        { name: "Content-Type", value: "application/json" },
+        { name: "App-Name", value: "Frehold" },
+        { name: "Frehold-Type", value: "envelope" },
+        { name: "Frehold-Title-Id", value: _titleId },
+      ] },
     });
-    const j: any = await res.json();
-    const tx = j?.data?.data?.txId ?? j?.txId ?? null;
-    if (!tx) throw new Error("no txId in ArDrive response: " + JSON.stringify(j).slice(0, 200));
+    const tx = result?.id ?? null;
+    if (!tx) throw new Error("no txId from Turbo upload: " + JSON.stringify(result ?? {}).slice(0, 200));
     return { arweaveTx: tx, storageMode: "arweave" };
   } catch (e) {
-    console.error("ArDrive upload failed (staying local):", (e as Error)?.message);
+    console.error("Turbo upload failed (staying local):", (e as Error)?.message);
     return { arweaveTx: null, storageMode: "local" };
   }
 }

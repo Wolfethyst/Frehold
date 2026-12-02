@@ -9,13 +9,14 @@
     "dev": "tsx --env-file=.env --watch src/server.ts"
   },
   "dependencies": {
+    "@ardrive/turbo-sdk": "^2.2.0",
+    "@frehold/license-verifier": "file:../../packages/license-verifier",
     "@hono/node-server": "^1.19.19",
     "@walletconnect/modal": "^2.6.0",
     "@walletconnect/sign-client": "^2.0.0",
     "hono": "^4.6.0",
     "qrcode": "^1.5.4",
-    "viem": "^2.21.0",
-    "@frehold/license-verifier": "file:../../packages/license-verifier"
+    "viem": "^2.21.0"
   },
   "devDependencies": {
     "tsx": "^4.19.0",
