@@ -90,12 +90,15 @@ app.post("/auth/siwe/verify", async (c) => {
       return c.json({ ok: false, error: "invalid signature" }, 401);
     }
     const wallet = recovered as `0x${string}`;
-    // Registry lookup is best-effort: signature validity is the security
-    // boundary; the registry read is not.
-    let profileId: `0x${string}` = ZERO_PROFILE;
+    // Registry lookup MUST NOT silently default to "new profile" on failure:
+    // a failed read is a failure, not an absence. (A silent fallback caused a
+    // false "no profile" and nearly prompted a redundant createProfile.)
+    let profileId: `0x${string}`;
     try {
       profileId = await registry.profileOf(wallet);
-    } catch {}
+    } catch {
+      return c.json({ ok: false, error: "registry unreachable — try again" }, 503);
+    }
     return c.json({ ok: true, wallet, profileId, isNewProfile: profileId === ZERO_PROFILE });
   } catch (e: any) {
     return c.json({ ok: false, error: "verification failed" }, 401);
