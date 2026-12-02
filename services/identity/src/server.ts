@@ -32,6 +32,14 @@ app.get("/", async (c) => {
     "{{WC_PROJECT_ID}}", process.env.WC_PROJECT_ID ?? ""));
 });
 
+// Static assets (verifier bundle, x25519, future images) from public/.
+// Everything the storefront needs to run fully client-side.
+// serveStatic resolves `root` against process.cwd(); make it bulletproof by
+// computing the absolute path from this module's location.
+app.use("*", serveStatic({
+  root: relative(process.cwd(), new URL("../public/", import.meta.url).pathname),
+}));
+
 // ---- Catalog (Phase 1: a catalog.json the operator maintains; later this
 // ---- becomes on-chain queries. Listed titles are public metadata; nothing
 // ---- here is load-bearing — the chain + Arweave are).
@@ -40,7 +48,7 @@ import { readFile as rf } from "node:fs/promises";
 // FREHOLD_DATA_DIR (default: service data/), NOT in src/ — runtime artifacts
 // never belong to source tree. Cargo-culted import.meta.path urls broke both
 // the catalog (empty) and vault reads (path resolves outside the service).
-import { resolve as resolvePath } from "node:path";
+import { resolve as resolvePath, relative } from "node:path";
 const DATA_ROOT = resolvePath(process.env.FREHOLD_DATA_DIR ?? new URL("../data/", import.meta.url).pathname);
 async function catalog() {
   try {
