@@ -36,10 +36,16 @@ app.get("/", async (c) => {
 // ---- becomes on-chain queries. Listed titles are public metadata; nothing
 // ---- here is load-bearing — the chain + Arweave are).
 import { readFile as rf } from "node:fs/promises";
+// data-root resolver: operator data (catalog, vaults, envelopes) lives under
+// FREHOLD_DATA_DIR (default: service data/), NOT in src/ — runtime artifacts
+// never belong to source tree. Cargo-culted import.meta.path urls broke both
+// the catalog (empty) and vault reads (path resolves outside the service).
+import { resolve as resolvePath } from "node:path";
+const DATA_ROOT = resolvePath(process.env.FREHOLD_DATA_DIR ?? new URL("../data/", import.meta.url).pathname);
 async function catalog() {
   try {
-    return JSON.parse(await rf(new URL("../../catalog.json", import.meta.url), "utf8"));
-  } catch { return { titles: [] }; }
+    return JSON.parse(await rf(resolvePath(DATA_ROOT, "catalog.json"), "utf8"));
+  } catch (e) { console.error("catalog read failed:", e?.message, "DATA_ROOT:", DATA_ROOT); return { titles: [] }; }
 }
 app.get("/api/catalog", async (c) => c.json(await catalog()));
 // ---- Envelope serving: ciphertext is PUBLIC — anyone may fetch it; only
@@ -50,7 +56,7 @@ app.get("/api/envelope/:titleId", async (c) => {
   const t = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
   if (!t || !t.envelopePath) return c.json({ error: "no envelope" }, 404);
   try {
-    const env = await rf(new URL(t.envelopePath, import.meta.url), "utf8");
+    const env = await rf(resolvePath(DATA_ROOT, t.envelopePath), "utf8");
     return c.body(env, 200, { "content-type": "application/json" });
   } catch { return c.json({ error: "envelope unavailable" }, 503); }
 });
@@ -62,6 +68,7 @@ app.get("/api/envelope/:titleId", async (c) => {
 // ---- confirms payment happened out-of-band (Phase 1: manual).
 import { wrapContentKeyFor } from "@frehold/license-verifier";
 import { b64 } from "./util.js";
+function bufToB64(u: Uint8Array): string { return Buffer.from(u).toString("base64"); }
 app.post("/api/purchase/:titleId", async (c) => {
   const { buyerPublicKeyBase64, buyerAddress } = await c.req.json<{
     buyerPublicKeyBase64: string; buyerAddress: `0x${string}`;
@@ -71,7 +78,7 @@ app.post("/api/purchase/:titleId", async (c) => {
   if (!title || !title.vaultPath) return c.json({ error: "no such title" }, 404);
   let vault: any;
   try {
-    vault = JSON.parse(await rf(new URL(title.vaultPath, import.meta.url), "utf8"));
+    vault = JSON.parse(await rf(resolvePath(DATA_ROOT, title.vaultPath), "utf8"));
   } catch { return c.json({ error: "operator vault unavailable" }, 503); }
   const license = { ...vault.license, ownerAddress: buyerAddress };
   const wrapped = wrapContentKeyFor(
@@ -92,8 +99,7 @@ app.post("/api/purchase/:titleId", async (c) => {
   });
 });
 
-function b64(s: string): Uint8Array { return new Uint8Array(Buffer.from(s, "base64")); }
-function bufToB64(u: Uint8Array): string { return Buffer.from(u).toString("base64"); }
+
 
 // Health: includes which registry we're a cache OF.
 app.get("/health", (c) =>

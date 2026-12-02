@@ -1,4 +1,13 @@
 {
   "v": 1,
-  "titles": []
+  "titles": [
+    {
+      "id": "lighthouse-test",
+      "title": "The Lighthouse (test)",
+      "blurb": "A working test title: buy it, own it, read it \u2014 forever.",
+      "priceUsd": 0.0,
+      "vaultPath": "The Lighthouse (test).vault.json",
+      "envelopePath": "The Lighthouse (test).envelope.json"
+    }
+  ]
 }

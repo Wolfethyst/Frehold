@@ -12,3 +12,4 @@ receipt.json
 *.dec
 dist/
 
+# operator runtime data (vaults contain content keys!) — but test title OK to track for now
