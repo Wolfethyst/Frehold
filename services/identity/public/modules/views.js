@@ -3,18 +3,6 @@
 import { escapeHtml, coverStyle, initial } from "./helpers.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
-import { keypairLocked } from "./lock.js";
-import { exportKeys, importKeys } from "./keys.js";
-import { keypairLocked } from "./lock.js";
-import { exportKeys, importKeys } from "./keys.js";
-import { keypairLocked } from "./lock.js";
-import { exportKeys, importKeys } from "./keys.js";
-import { keypairLocked } from "./lock.js";
-import { exportKeys, importKeys } from "./keys.js";
-import { keypairLocked } from "./lock.js";
-import { exportKeys, importKeys } from "./keys.js";
-import { keypairLocked } from "./lock.js";
-import { exportKeys, importKeys } from "./keys.js";
 import { state, SESSION_PROOF, sessionProofValid } from "./state.js";
 import { connectWallet } from "./wallet.js";
 
