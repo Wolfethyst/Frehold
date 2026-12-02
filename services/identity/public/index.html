@@ -5,202 +5,327 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Frehold — you bought it, you own it</title>
 <style>
-:root { --purple:#6d4aff; --ink:#17131f; --paper:#faf9fd; --soft:#a89fc4; }
-* { box-sizing:border-box; margin:0; font-family:Georgia,'Times New Roman',serif; }
-body { background:var(--paper); color:var(--ink); }
-header { display:flex; justify-content:space-between; align-items:center;
-  padding:1rem 1.5rem; border-bottom:1px solid #e6e0f4; }
-.brand { font-weight:bold; font-size:1.25rem; color:var(--purple); letter-spacing:.02em; }
-.tagline { font-size:.8rem; color:var(--soft); font-family:ui-sans-serif,sans-serif; }
-nav button { border:none; background:none; cursor:pointer; color:var(--ink);
-  font:inherit; font-size:.95rem; padding:.4rem .8rem; border-radius:6px; }
-nav button:hover { background:#efeaf9; }
-main { max-width:720px; margin:2rem auto; padding:0 1.5rem; }
-.view { display:none; } .view.active { display:block; }
-h1 { font-size:1.8rem; margin-bottom:.5rem; }
-h2 { font-size:1.15rem; margin:1.4rem 0 .6rem; }
-p.blurb { color:#443a5e; line-height:1.6; }
-.price { font-size:1.4rem; margin:1rem 0; color:var(--ink); }
-.price small { font-size:.85rem; color:var(--soft); }
-button.big { display:inline-block; background:var(--purple); color:#fff; border:none;
-  cursor:pointer; padding:.85rem 1.6rem; border-radius:8px; font-size:1.05rem; }
-button.big:disabled { background:#c9c0e0; cursor:default; }
-.steps { font-family:ui-sans-serif,sans-serif; font-size:.85rem; color:var(--soft); margin-top:.8rem; }
-.note { background:#f1ecfc; border-radius:8px; padding:1rem; margin-top:1rem;
-  font-family:ui-sans-serif,sans-serif; font-size:.85rem; line-height:1.5; }
-.book { max-width:520px; margin:0 auto; background:#fff; border:1px solid #e6e0f4;
-  border-radius:12px; padding:2rem; box-shadow:0 2px 12px rgba(109,74,255,.06); }
-.reader { background:#fff; border:1px solid #e6e0f4; border-radius:12px; padding:2.5rem;
-  line-height:1.8; white-space:pre-wrap; }
-.linklike { color:var(--purple); cursor:pointer; text-decoration:underline; font-family:inherit; font-size:1.25rem; font-weight:bold; background:none; border:none; padding:0; }
-code { font-family:ui-monospace,monospace; font-size:.8rem; background:#f1ecfc; padding:2px 5px; border-radius:4px; word-break:break-all; }
-#msg { font-family:ui-sans-serif,sans-serif; font-size:.85rem; color:var(--soft); margin-top:1rem; min-height:1.2em; }
-a { color:var(--purple); }
+:root {
+  --purple:#6d4aff; --purple-deep:#4c2fd6; --ink:#17131f; --paper:#faf9f7;
+  --surface:#ffffff; --border:#e9e5f2; --soft:#7a7290; --lav:#f3f0fc;
+  --radius:14px; --shadow:0 1px 2px rgba(23,19,31,.04),0 8px 24px rgba(23,19,31,.06);
+  --font:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;
+}
+* { box-sizing:border-box; margin:0; }
+html { scroll-behavior:smooth; }
+body { background:var(--paper); color:var(--ink); font-family:var(--font);
+  -webkit-font-smoothing:antialiased; min-height:100vh; }
+
+/* ---------- header ---------- */
+header { position:sticky; top:0; z-index:50; backdrop-filter:blur(12px);
+  background:rgba(250,249,247,.85); border-bottom:1px solid var(--border); }
+.hwrap { max-width:1060px; margin:0 auto; padding:.8rem 1.5rem;
+  display:flex; justify-content:space-between; align-items:center; }
+.brand { display:flex; align-items:center; gap:.6rem; cursor:pointer; }
+.logo { width:34px; height:34px; border-radius:9px; display:grid; place-items:center;
+  background:linear-gradient(135deg,var(--purple),var(--purple-deep)); color:#fff;
+  font-weight:800; font-size:1.05rem; box-shadow:0 2px 8px rgba(109,74,255,.35); }
+.wordmark { font-weight:700; font-size:1.15rem; letter-spacing:-.01em; }
+.wordmark small { display:block; font-weight:400; font-size:.68rem; color:var(--soft);
+  letter-spacing:.02em; }
+nav { display:flex; gap:.25rem; }
+nav button { border:none; background:none; cursor:pointer; font:inherit; font-size:.92rem;
+  color:var(--ink); padding:.5rem .95rem; border-radius:999px; transition:background .15s; }
+nav button:hover { background:var(--lav); }
+nav button.on { background:var(--ink); color:#fff; }
+
+/* ---------- layout ---------- */
+main { max-width:1060px; margin:0 auto; padding:2.5rem 1.5rem 6rem; }
+.view { display:none; animation:fadein .25s ease; }
+.view.active { display:block; }
+@keyframes fadein { from { opacity:0; transform:translateY(6px);} to { opacity:1; transform:none;} }
+
+h1 { font-size:2rem; letter-spacing:-.02em; margin-bottom:.4rem; }
+.sub { color:var(--soft); font-size:1rem; max-width:46rem; line-height:1.6; }
+
+/* ---------- hero (store) ---------- */
+.hero { margin-bottom:2.5rem; }
+.hero .crest { display:inline-flex; align-items:center; gap:.5rem; font-size:.78rem;
+  color:var(--purple-deep); background:var(--lav); padding:.35rem .8rem;
+  border-radius:999px; font-weight:600; margin-bottom:1rem; }
+.crest .dot { width:7px; height:7px; border-radius:50%; background:var(--purple); }
+
+/* ---------- book cards ---------- */
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:1.25rem; }
+.book { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
+  overflow:hidden; box-shadow:var(--shadow); display:flex; flex-direction:column;
+  transition:transform .18s ease, box-shadow .18s ease; }
+.book:hover { transform:translateY(-3px); box-shadow:0 4px 8px rgba(23,19,31,.05),0 16px 40px rgba(23,19,31,.10); }
+.cover { height:170px; display:grid; place-items:center; position:relative; }
+.cover .initial { font-size:4.2rem; font-weight:800; color:rgba(255,255,255,.92);
+  font-family:Georgia,serif; text-shadow:0 2px 12px rgba(0,0,0,.18); }
+.badge { position:absolute; top:.8rem; right:.8rem; font-size:.68rem; font-weight:700;
+  letter-spacing:.06em; background:rgba(255,255,255,.9); color:var(--ink);
+  padding:.25rem .6rem; border-radius:999px; }
+.book .body { padding:1.1rem 1.25rem 1.25rem; display:flex; flex-direction:column; gap:.7rem; flex:1; }
+.book h2 { font-size:1.08rem; letter-spacing:-.01em; }
+.blurb { color:var(--soft); font-size:.88rem; line-height:1.55; flex:1; }
+.pricerow { display:flex; justify-content:space-between; align-items:center; }
+.price { font-weight:700; font-size:1.05rem; }
+.price small { font-weight:400; color:var(--soft); font-size:.72rem; display:block; }
+button.buy { background:var(--purple); color:#fff; border:none; cursor:pointer;
+  padding:.6rem 1.3rem; border-radius:10px; font:inherit; font-size:.9rem; font-weight:600;
+  transition:background .15s; }
+button.buy:hover { background:var(--purple-deep); }
+.empty { text-align:center; padding:4rem 1rem; color:var(--soft); }
+.empty .big { font-size:2.4rem; margin-bottom:.8rem; }
+
+/* ---------- library ---------- */
+.librow { display:flex; align-items:center; gap:1.1rem; background:var(--surface);
+  border:1px solid var(--border); border-radius:var(--radius); padding:1rem 1.25rem;
+  box-shadow:var(--shadow); margin-bottom:.9rem; }
+.librow .thumb { width:52px; height:72px; border-radius:8px; flex:none;
+  display:grid; place-items:center; color:#fff; font-weight:800; font-family:Georgia,serif; font-size:1.3rem; }
+.librow .meta { flex:1; min-width:0; }
+.librow .meta b { display:block; font-size:.98rem; }
+.librow .meta span { color:var(--soft); font-size:.76rem; }
+.rowbtns { display:flex; gap:.5rem; }
+button.ghost { background:none; border:1px solid var(--border); cursor:pointer; color:var(--ink);
+  padding:.5rem 1rem; border-radius:10px; font:inherit; font-size:.85rem; transition:all .15s; }
+button.ghost:hover { border-color:var(--purple); color:var(--purple); background:var(--lav); }
+
+/* ---------- reader ---------- */
+.readerwrap { max-width:44rem; margin:0 auto; }
+.readertop { display:flex; justify-content:space-between; align-items:center; margin-bottom:1.2rem; }
+.reader { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
+  padding:3rem; line-height:1.85; white-space:pre-wrap; font-family:Georgia,serif;
+  font-size:1.06rem; color:#241f30; box-shadow:var(--shadow); }
+
+/* ---------- account ---------- */
+.card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
+  padding:1.6rem; box-shadow:var(--shadow); max-width:44rem; margin-bottom:1.1rem; }
+.card h2 { font-size:1rem; margin-bottom:.5rem; }
+.card p { color:var(--soft); font-size:.9rem; line-height:1.6; }
+.kv { font-family:ui-monospace,monospace; font-size:.82rem; background:var(--lav);
+  padding:.7rem .9rem; border-radius:10px; word-break:break-all; color:var(--purple-deep); margin-top:.6rem; }
+
+/* ---------- footer & toast ---------- */
+footer { border-top:1px solid var(--border); padding:2rem 1.5rem; text-align:center;
+  color:var(--soft); font-size:.8rem; line-height:1.7; }
+footer a { color:var(--purple); text-decoration:none; }
+#toast { position:fixed; bottom:1.4rem; left:50%; transform:translateX(-50%) translateY(8px);
+  background:var(--ink); color:#fff; font-size:.88rem; padding:.7rem 1.3rem;
+  border-radius:12px; opacity:0; pointer-events:none; transition:all .25s; z-index:100;
+  max-width:min(90vw,34rem); box-shadow:0 8px 30px rgba(0,0,0,.25); }
+#toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+@media (max-width:640px){ main{padding:1.5rem 1rem 5rem} h1{font-size:1.6rem} .reader{padding:1.6rem} }
 </style>
 </head>
 <body>
+
 <header>
-  <div><span class="brand">Frehold</span><div class="tagline">you bought it, you should own it</div></div>
-  <nav>
-    <button onclick="show('store')">Store</button>
-    <button onclick="show('library')">My Library</button>
-    <button onclick="show('account')">Account</button>
-  </nav>
+  <div class="hwrap">
+    <div class="brand" onclick="show('store')">
+      <div class="logo">F</div>
+      <div class="wordmark">Frehold<small>you bought it, you should own it</small></div>
+    </div>
+    <nav>
+      <button id="nav-store" class="on" onclick="show('store')">Store</button>
+      <button id="nav-library" onclick="show('library')">My Library</button>
+      <button id="nav-account" onclick="show('account')">Account</button>
+    </nav>
+  </div>
 </header>
+
 <main>
   <section id="view-store" class="view active"><div id="catalog"></div></section>
   <section id="view-library" class="view"><div id="library"></div></section>
   <section id="view-account" class="view"><div id="account"></div></section>
 </main>
-<div id="msg"></div>
+
+<footer>
+  <b>You bought it. You should own it.</b><br>
+  Every purchase is permanent: encrypted content lives on permanent decentralized storage,
+  ownership is recorded on a public chain, and reading verifies locally — no phone-home, ever.<br>
+  Identity registry: <a href="https://polygonscan.com/address/0x435A80783E6a5C09DACb1b3746Aa913FE9DcF1D0">Polygon&nbsp;mainnet</a>
+</footer>
+
+<div id="toast"></div>
 
 <script type="module">
-// ---------- shared client state ----------
-const msg = (m) => { document.getElementById("msg").textContent = m; };
+// ---------- tiny helpers ----------
+let toastTimer = null;
+function msg(m, sticky) {
+  const t = document.getElementById("toast");
+  t.textContent = m; t.classList.add("show");
+  clearTimeout(toastTimer);
+  if (!sticky) toastTimer = setTimeout(() => t.classList.remove("show"), 5000);
+}
 
-// Browser X25519 keypair: secret in localStorage. This is the buyer's
-// decryption identity. Receipts are also saved to localStorage + downloadable.
+// Deterministic pleasant cover gradient from a title string
+function coverStyle(title) {
+  let h = 0; for (const ch of title) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `background:linear-gradient(135deg,hsl(${h},62%,46%),hsl(${(h+48)%360},68%,32%))`;
+}
+const initial = (t) => (t.trim()[0] || "?").toUpperCase();
+
+// ---------- buyer X25519 keypair (invisible, localStorage) ----------
 let KEYPAIR = null;
-function loadKeyPair() {
-  const raw = localStorage.getItem("frehold.keypair");
-  if (raw) { KEYPAIR = JSON.parse(raw); return; }
-  const secret = new Uint8Array(32); crypto.getRandomValues(secret);
-  KEYPAIR = { secret, publicKey: null };
-  return x25519().then((x) => {
-    KEYPAIR.publicKey = x.getPublicKey(KEYPAIR.secret);
-    localStorage.setItem("frehold.keypair",
-      JSON.stringify({ secret: b64e(KEYPAIR.secret), publicKey: b64e(KEYPAIR.publicKey) }));
-  });
-}
-function loadKeyPairFromStorage() {
-  const raw = JSON.parse(localStorage.getItem("frehold.keypair"));
-  if (raw) { KEYPAIR = { secret: b64d(raw.secret), publicKey: b64d(raw.publicKey) }; }
-}
 const b64e = (u8) => btoa(String.fromCharCode(...u8));
 const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-
-// wallet (EIP-1193 injected; WC/Tangem can be layered on later)
-let WALLET = null;
-async function connectWallet() {
-  if (window.ethereum) {
-    WALLET = window.ethereum;
-    const accts = await WALLET.request({ method: "eth_requestAccounts" });
-    return accts[0];
-  }
-  throw new Error("No browser wallet found — connect a wallet (e.g. MetaMask) to buy.");
+async function ensureKeyPair() {
+  const raw = localStorage.getItem("frehold.keypair");
+  if (raw) { const o = JSON.parse(raw);
+    KEYPAIR = { secret: b64d(o.secret), publicKey: b64d(o.publicKey) };
+    return; }
+  const secret = new Uint8Array(32); crypto.getRandomValues(secret);
+  const x = await x25519();
+  const publicKey = x.getPublicKey(secret);
+  KEYPAIR = { secret, publicKey };
+  localStorage.setItem("frehold.keypair",
+    JSON.stringify({ secret: b64e(secret), publicKey: b64e(publicKey) }));
 }
 
-// Verifier: LOCAL pre-bundled module — the page is fully self-contained
-// (no CDN, no external deps; mirrors the "company is a cache" ethos).
+// ---------- wallet (browser-injected; Tangem/WC button lands here next) ----------
+let WALLET_ADDR = null;
+async function connectWallet() {
+  if (WALLET_ADDR) return WALLET_ADDR;
+  if (!window.ethereum) throw new Error("No browser wallet found — install MetaMask or Rabby to buy.");
+  const accts = await window.ethereum.request({ method: "eth_requestAccounts" });
+  WALLET_ADDR = accts[0];
+  return WALLET_ADDR;
+}
+
+// ---------- local verifier + x25519 (no CDN — self-contained) ----------
 let V = null;
 async function verifier() {
-  if (!V) V = await import("/noble-x25519.js").then(() => import("/frehold-verifier.js"));
+  if (!V) V = await import("/frehold-verifier.js");
   return V;
 }
-// noble x25519 in browser (pre-bundled alongside)
+let X = null;
 async function x25519() {
-  const m = await import("/noble-x25519.js");
-  return m.x25519;
+  if (!X) X = (await import("/noble-x25519.js")).x25519;
+  return X;
 }
 
 // ---------- views ----------
 function show(name) {
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
   document.getElementById("view-" + name).classList.add("active");
+  document.querySelectorAll("nav button").forEach((b) => b.classList.remove("on"));
+  const nb = document.getElementById("nav-" + name); if (nb) nb.classList.add("on");
   if (name === "store") renderCatalog();
   if (name === "library") renderLibrary();
   if (name === "account") renderAccount();
 }
+window.show = show;
 
+// ---------- store ----------
 async function renderCatalog() {
   const el = document.getElementById("catalog");
-  el.innerHTML = "<p class=\"blurb\">Loading…</p>";
-  const cat = await (await fetch("/api/catalog")).json();
+  el.innerHTML = `
+    <div class="hero">
+      <div class="crest"><span class="dot"></span> permanent · non-revocable · yours</div>
+      <h1>The shelves</h1>
+      <p class="sub">Every purchase here is a permanent copy. Not a license we can revoke,
+      not a stream we can switch off — a book that lives on your device, decryptable forever,
+      verified locally. One payment. Yours for keeps.</p>
+    </div>`;
+  let cat;
+  try { cat = await (await fetch("/api/catalog")).json(); }
+  catch { el.innerHTML += `<div class="empty"><div class="big">📡</div>Couldn't reach the store. Try refreshing.</div>`; return; }
   if (!cat.titles.length) {
-    el.innerHTML = "<h1>Store</h1><p class=\"blurb\">No titles yet — the shelves await.</p>";
+    el.innerHTML += `<div class="empty"><div class="big">🕯️</div>The shelves await their first title.</div>`;
     return;
   }
-  el.innerHTML = cat.titles.map((t) => `
+  const grid = document.createElement("div"); grid.className = "grid";
+  grid.innerHTML = cat.titles.map((t) => `
     <div class="book">
-      <h1>${t.title}</h1>
-      <p class="blurb">${t.blurb}</p>
-      <p class="price">$${t.priceUsd.toFixed(2)} <small>one payment. yours forever.</small></p>
-      <button class="big" onclick="buy('${t.id}')">Buy</button>
-      <div class="steps">2 steps: pay the seller, then confirm with your wallet.</div>
+      <div class="cover" style="${coverStyle(t.title)}">
+        <div class="initial">${initial(t.title)}</div>
+        <div class="badge">${t.priceUsd > 0 ? "$" + t.priceUsd.toFixed(2) : "FREE"}</div>
+      </div>
+      <div class="body">
+        <h2>${escapeHtml(t.title)}</h2>
+        <p class="blurb">${escapeHtml(t.blurb ?? "")}</p>
+        <div class="pricerow">
+          <div class="price">$${t.priceUsd.toFixed(2)}<small>one payment · yours forever</small></div>
+          <button class="buy" onclick="buy('${t.id}')">Buy</button>
+        </div>
+      </div>
     </div>`).join("");
+  el.appendChild(grid);
 }
 
 window.buy = async function (titleId) {
   try {
-    msg("");
-    await loadKeyPair();
-    loadKeyPairFromStorage();
+    msg("Preparing your key…", true);
+    await ensureKeyPair();
     const addr = await connectWallet();
-    msg("Wallet connected: " + addr + ". Wrapping your key…");
+    msg("Wrapping your copy to " + addr.slice(0, 10) + "…", true);
     const r = await fetch("/api/purchase/" + titleId, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        buyerPublicKeyBase64: b64e(KEYPAIR.publicKey),
-        buyerAddress: addr }),
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ buyerPublicKeyBase64: b64e(KEYPAIR.publicKey), buyerAddress: addr }),
     });
     if (!r.ok) { msg("Purchase failed: " + (await r.text())); return; }
     const receipt = await r.json();
+    receipt.titleId = titleId;
     saveReceipt(receipt);
-    msg("Receipt saved. Download it — it's your permanent copy.");
-    const blob = new Blob([JSON.stringify(receipt, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "receipt-" + titleId + ".json";
-    a.click();
+    downloadReceipt(receipt);
+    msg("Purchased ✓ — receipt downloaded. It never expires.");
     show("library");
   } catch (e) { msg(e.message); }
 };
 
+// ---------- library ----------
 function saveReceipt(r) {
   const lib = JSON.parse(localStorage.getItem("frehold.library") ?? "[]");
   lib.push(r);
   localStorage.setItem("frehold.library", JSON.stringify(lib));
 }
-
+function downloadReceipt(r) {
+  const blob = new Blob([JSON.stringify(r, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "frehold-receipt-" + (r.titleId ?? r.title).replace(/\W+/g, "-") + ".json";
+  a.click();
+}
 async function renderLibrary() {
   const el = document.getElementById("library");
   const lib = JSON.parse(localStorage.getItem("frehold.library") ?? "[]");
   if (!lib.length) {
-    el.innerHTML = "<h1>My Library</h1><p class=\"blurb\">Nothing here yet. Buy something — it never leaves.</p>";
+    el.innerHTML = `<h1>My Library</h1><p class="sub">Nothing here yet — buy something, and it never leaves.</p>`;
     return;
   }
-  el.innerHTML = "<h1>My Library</h1>" + lib.map((r, i) => `
-    <p><button class="linklike" onclick="read(${i})">${r.title}</button></p>`).join("");
+  el.innerHTML = `<h1>My Library</h1>
+    <p class="sub" style="margin-bottom:1.5rem">${lib.length} title${lib.length>1?"s":""}, owned permanently. Receipts are saved on your device — keep them.</p>` +
+    lib.map((r, i) => `
+    <div class="librow">
+      <div class="thumb" style="${coverStyle(r.title)}">${initial(r.title)}</div>
+      <div class="meta"><b>${escapeHtml(r.title)}</b><span>purchased · yours forever</span></div>
+      <div class="rowbtns">
+        <button class="ghost" onclick="downloadReceipt(${i})">Receipt</button>
+        <button class="buy" onclick="read(${i})">Read</button>
+      </div>
+    </div>`).join("");
 }
+window.downloadReceipt = (i) =>
+  downloadReceipt(JSON.parse(localStorage.getItem("frehold.library"))[i]);
 
 window.read = async function (idx) {
   const lib = JSON.parse(localStorage.getItem("frehold.library"));
   const receipt = lib[idx];
-  const el = document.getElementById("library");
+  const el = document.getElementById("view-library");
   try {
-    loadKeyPairFromStorage();
-    msg("Fetching envelope…");
-    // Phase 1: fetch the envelope from the catalog's mirror/operator path.
-    const cat = await (await fetch("/api/catalog")).json();
+    await ensureKeyPair();
+    msg("Fetching your copy…", true);
     const tid = receipt.titleId ?? receipt.title;
-  const title = cat.titles.find((t) => t.id === tid || t.title === tid);
-    const envUrl = title.envelopeUrl ?? ("/api/envelope/" + title.id);
-    const envResp = await fetch(envUrl);
-    const envJson = await envResp.json();
-    msg("Verifying ownership locally… (sign with your wallet when prompted)");
+    const envJson = await (await fetch("/api/envelope/" + encodeURIComponent(tid))).json();
+    msg("Proving ownership — sign with your wallet when prompted…", true);
     const addr = await connectWallet();
     const V = await verifier();
     const challenge = V.ownershipChallenge(receipt.license);
     const hexMsg = "0x" + Array.from(new TextEncoder().encode(challenge))
       .map((b) => b.toString(16).padStart(2, "0")).join("");
-    const sig = await window.ethereum.request({
-      method: "personal_sign", params: [hexMsg, addr] });
-    msg("Signature ok — decrypting…");
+    const sig = await window.ethereum.request({ method: "personal_sign", params: [hexMsg, addr] });
+    msg("Signature verified — decrypting locally…", true);
     const plaintext = await V.verifyAndDecrypt({
-      license: receipt.license,
-      buyerSignature: sig,
-      decryptionSecret: KEYPAIR.secret,
+      license: receipt.license, buyerSignature: sig, decryptionSecret: KEYPAIR.secret,
       wrappedContentKey: {
         ephemeralPublicKey: b64d(receipt.wrappedContentKey.ephemeralPublicKey),
         nonce: b64d(receipt.wrappedContentKey.nonce),
@@ -209,29 +334,42 @@ window.read = async function (idx) {
         nonce: b64d(envJson.nonce), salt: b64d(envJson.salt),
         ciphertext: b64d(envJson.ciphertext) },
     });
-    el.innerHTML = `<h1>${receipt.title}</h1><div class="reader">${escapeHtml(new TextDecoder().decode(plaintext))}</div>`;
+    el.innerHTML = `<div class="readerwrap">
+      <div class="readertop"><h1 style="margin:0">${escapeHtml(receipt.title)}</h1>
+        <button class="ghost" onclick="renderLibraryAsync()">← Library</button></div>
+      <div class="reader">${escapeHtml(new TextDecoder().decode(plaintext))}</div>
+    </div>`;
     msg("");
   } catch (e) { msg("Could not read: " + e.message); }
 };
+window.renderLibraryAsync = () => show("library");
 
-function escapeHtml(t) {
-  return t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-}
-
+// ---------- account ----------
 async function renderAccount() {
   const el = document.getElementById("account");
-  el.innerHTML = "<h1>Account</h1>" +
-    "<p class=\"blurb\">Frehold accounts are your wallets, not our database. " +
-    "Your keys live only on this device; your purchases live on-chain and on Arweave.</p>" +
-    "<div class=\"note\" id=\"acct-note\"></div>";
-  const note = document.getElementById("acct-note");
+  el.innerHTML = `
+    <h1>Account</h1>
+    <p class="sub" style="margin-bottom:1.5rem">Your account is your wallet — there is no Frehold
+    database of users. Keys live only on your devices; purchases live on the chain and on permanent storage.</p>
+    <div class="card"><h2>Wallet</h2><div class="kv" id="acct-wallet">not connected</div></div>
+    <div class="card"><h2>Frehold identity</h2><div class="kv" id="acct-profile">checking chain…</div></div>
+    <div class="card"><h2>Decryption keys (this device)</h2>
+      <p>Generated locally, never sent anywhere except as a public key at purchase.
+      <b>Export &amp; back them up</b> — they're coming to this page soon.</p></div>`;
   try {
     const addr = await connectWallet();
+    document.getElementById("acct-wallet").textContent = addr;
     const prof = await (await fetch("/profile/" + addr)).json();
-    note.textContent = prof.exists
-      ? ("Wallet " + addr + " → profile " + prof.profileId)
-      : ("Wallet " + addr + " has no Frehold profile yet.");
-  } catch (e) { note.textContent = e.message; }
+    document.getElementById("acct-profile").textContent =
+      prof.exists ? ("profile " + prof.profileId) : "no Frehold profile for this wallet yet";
+  } catch (e) {
+    document.getElementById("acct-wallet").textContent = "—";
+    document.getElementById("acct-profile").textContent = e.message;
+  }
+}
+
+function escapeHtml(t) {
+  return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 }
 
 show("store");
