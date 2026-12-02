@@ -524,10 +524,27 @@ window.downloadReceipt = (i) =>
 // ONE signature per browser session: the first read proves wallet control;
 // every subsequent read reuses the proof. Re-verify on wallet change only.
 let SESSION_PROOF = null; // { wallet, sig, ts }
+// Proof persists across refreshes and app restarts (localStorage) — each
+// device verifies ONCE per 12h, not per refresh. Wallet-keyed; locking clears.
 function sessionProofValid(addr) {
   return SESSION_PROOF && SESSION_PROOF.wallet === addr &&
-    Date.now() - SESSION_PROOF.ts < 12 * 60 * 60 * 1000; // 12h session cap
+    Date.now() - SESSION_PROOF.ts < 12 * 60 * 60 * 1000; // 12h cap
 }
+function loadSessionProof() {
+  try {
+    const p = JSON.parse(localStorage.getItem("frehold.proof"));
+    if (p && Date.now() - p.ts < 12 * 60 * 60 * 1000) SESSION_PROOF = p;
+  } catch { /* corrupt -> stay unverified */ }
+}
+function saveSessionProof(p) {
+  SESSION_PROOF = p;
+  localStorage.setItem("frehold.proof", JSON.stringify(p));
+}
+function clearSessionProof() {
+  SESSION_PROOF = null;
+  localStorage.removeItem("frehold.proof");
+}
+loadSessionProof();
 
 window.read = async function (idx) {
   const lib = JSON.parse(localStorage.getItem("frehold.library"));
@@ -552,7 +569,7 @@ window.read = async function (idx) {
       msg("Proving ownership — one signature unlocks your whole library this session…", true);
       sig = await requestWithTimeout(PROVIDER, "personal_sign", [challenge, addr], 60000,
         "signature");
-      SESSION_PROOF = { wallet: addr, sig, ts: Date.now() };
+      saveSessionProof({ wallet: addr, sig, ts: Date.now() });
     }
     msg("Signature verified — decrypting locally…", true);
     const plaintext = await V.verifyAndDecrypt({
@@ -644,7 +661,7 @@ window.lockLibrary = async function () {
     salt: b64e(salt), iv: b64e(iv),
     ciphertext: b64e(new Uint8Array(ct)) }));
   localStorage.removeItem("frehold.keypair");
-  SESSION_PROOF = null;
+  clearSessionProof();
   msg("Library locked ✓ — passphrase required to read.");
   show("account");
 };
