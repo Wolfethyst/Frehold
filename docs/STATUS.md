@@ -98,3 +98,14 @@ frehold sell title.vault.json --to buyer-keys.json --buyer-address 0x… → rec
 4. Embedded wallets (buyer frictionless door)
 5. Sale #001 — happens only once the whole flow is polished; no manual-CLI-
    shortcut-to-first-sale. Content readiness is a parallel track.
+
+## Asset build recipes (Dec 2 2026)
+- `services/identity/public/frehold-verifier.js`: esbuild-bundle
+  `packages/license-verifier/src/index.ts` → ESM. Entry must live INSIDE the
+  package (esbuild resolves node_modules from entry location).
+- `services/identity/public/noble-x25519.js`: esbuild-bundle
+  `packages/license-verifier/src/browser-x25519.ts` (which re-exports
+  `x25519` from `@noble/curves/ed25519.js`) → ESM, format=esm.
+  Previous broken copy was an IIFE with no exports → `x is undefined`.
+- Regression rule: after ANY bundle change, verify with
+  `node -e "import(...).then(m=>Object.keys(m))"` before pushing.
