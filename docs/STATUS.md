@@ -127,3 +127,28 @@ Every layer exercised and fixed. The thesis works end to end.
 - Remaining pre-beta: creator dashboard (Arweave wallet integration,
   operator-pays-storage model), payment/split contract, embedded wallets
   (invisible crypto for non-crypto users), Tangem WC resilience.
+
+## Theft protection (Dec 2 2026)
+- Session-level library unlock: ONE wallet signature per 12h session; all
+  reads reuse the proof (keyed to wallet; switching wallets re-verifies).
+- Lockable library: device-local passphrase seal (PBKDF2-600k -> AES-GCM)
+  over the decryption keypair. Lock clears session proof. Local-only by
+  design: no revocation server exists (nor can it, given no-phone-home).
+- Threat framing: theft defense lives at DEVICE (lock/passphrase/OS) and
+  IDENTITY (hardware wallets, on-chain unlinkWallet). Reading is cheap;
+  acting (publish/buy/link) always requires fresh signatures.
+
+## Resale/trading design (OPEN — next major feature)
+Resale collides with "verify locally, no phone-home." Sketch:
+- A trade is valid iff the on-chain license contract transfers ownership.
+  Buyer-side verification must read the CHAIN (allowed — chain != Frehold
+  server) to confirm the receipt's ownerAddress matches current owner.
+- This requires the LICENSE CONTRACT to exist (currently licenses are
+  receipt-local records; ownership is implied by wrapped keys).
+- Anti-theft for resales: seller must prove wallet control at sale time
+  (fresh signature), and transfer happens via contract (irreversible,
+  attested). Stolen-laptop reading exposure stays bounded (device-local).
+- RIGHTSHOLDER ROYALTY hook lives here too: transfer events feed resale
+  royalties — the original carrot design.
+- CONCLUSION: resale is the feature that FORCES licenses on-chain; treat
+  the license contract + transfer verification as the resale epic.
