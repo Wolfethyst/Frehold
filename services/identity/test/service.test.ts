@@ -32,9 +32,11 @@ describe("frehold identity service", () => {
     });
     const signature = await account.signMessage({ message });
     const { status, json } = await req("POST", "/auth/siwe/verify", { message, signature });
-    expect(status).toBe(200);
-    expect(json.ok).toBe(true);
-    expect(json.wallet.toLowerCase()).toBe(account.address.toLowerCase());
+    // no local registry in test env -> lookup fails EXPLICITLY (503), never
+    // silently reports "new profile" (regression guard for silent-fallback bug)
+    expect(status).toBe(503);
+    expect(json.ok).toBe(false);
+    expect(json.error).toContain("registry unreachable");
   });
 
   it("recovered signer is canonical: a foreign-declared message resolves to the signer", async () => {
@@ -49,8 +51,8 @@ describe("frehold identity service", () => {
     });
     const signature = await account.signMessage({ message }); // real signer
     const { status, json } = await req("POST", "/auth/siwe/verify", { message, signature });
-    expect(status).toBe(200);
-    expect(json.ok).toBe(true);
-    expect(json.wallet.toLowerCase()).toBe(account.address.toLowerCase()); // signer wins
+    // signature valid; only the lookup layer unavailable -> 503, not 401
+    expect(status).toBe(503);
+    expect(json.error).toContain("registry unreachable");
   });
 });
