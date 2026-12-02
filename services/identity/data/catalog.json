@@ -4,10 +4,18 @@
     {
       "id": "lighthouse-test",
       "title": "The Lighthouse (test)",
-      "blurb": "A working test title: buy it, own it, read it \u2014 forever.",
-      "priceUsd": 0.0,
+      "blurb": "A working test title: buy it, own it, read it — forever.",
+      "priceUsd": 0,
       "vaultPath": "The Lighthouse (test).vault.json",
       "envelopePath": "The Lighthouse (test).envelope.json"
+    },
+    {
+      "id": "the-ember-archive",
+      "title": "The Ember Archive",
+      "blurb": "Fireflies keep what they catch.",
+      "priceUsd": 4.99,
+      "envelopePath": "titles/the-ember-archive/envelope.json",
+      "vaultPath": "titles/the-ember-archive/vault.json"
     }
   ]
 }

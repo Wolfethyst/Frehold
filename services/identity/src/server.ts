@@ -13,6 +13,7 @@ import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { readFile } from "node:fs/promises";
 import { RegistryClient } from "./registry-client.js";
+import { privateKeyToAccount } from "viem/accounts";
 import { verifyMessage, recoverMessageAddress } from "viem";
 
 const app = new Hono();
@@ -181,6 +182,91 @@ app.post("/auth/siwe/verify", async (c) => {
     return c.json({ ok: false, error: "verification failed" }, 401);
   }
 });
+
+// ---- CREATOR DASHBOARD (Phase 1: operator-authorized creators) --------------
+// Creator publishes from the browser: uploads file, server encrypts, catalog
+// updated. Creator authorization: wallet in data/creators.json (operator list;
+// Phase 2: registry/allowlist on-chain). Creator signature binds to the
+// sha256 of THEIR bytes, so the authorization proof is upload-specific.
+import { writeFile as wf, mkdir } from "node:fs/promises";
+import { encryptForPublish, sha256Hex, recoverFromSig } from "./creator-crypto.js";
+
+async function creatorsList(): Promise<string[]> {
+  try {
+    return JSON.parse(await rf(resolvePath(DATA_ROOT, "creators.json"), "utf8"));
+  } catch { return []; }
+}
+const isAuthorizedCreator = (addr: string, list: string[]) =>
+  list.map((a) => a.toLowerCase()).includes(addr.toLowerCase());
+
+app.post("/api/creator/upload", async (c) => {
+  const form = await c.req.formData();
+  const file = form.get("file") as File | null;
+  const title = String(form.get("title") ?? "");
+  const blurb = String(form.get("blurb") ?? "");
+  const priceUsd = Number(form.get("priceUsd") ?? 0);
+  const creatorAddress = String(form.get("creatorAddress") ?? "") as `0x${string}`;
+  const creatorSig = String(form.get("creatorSig") ?? "") as `0x${string}`;
+  if (!file || !title || !creatorAddress || !creatorSig)
+    return c.json({ error: "file, title, creatorAddress, creatorSig required" }, 400);
+  if (!/^[a-zA-Z0-9 ._'-]{1,80}$/.test(title))
+    return c.json({ error: "title: letters/digits/space ._'-, max 80 chars" }, 400);
+  if (!(await isAuthorizedCreator(creatorAddress, await creatorsList())))
+    return c.json({ error: "creator not authorized (operator list)" }, 403);
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const digest = sha256Hex(bytes) as `0x${string}`;
+  const recovered = await recoverFromSig(digest, creatorSig);
+  if (recovered.toLowerCase() !== creatorAddress.toLowerCase())
+    return c.json({ error: "signature does not match creator wallet" }, 401);
+
+  const pubKeyEnv = process.env.FREHOLD_PUBLISHER_KEY;
+  if (!pubKeyEnv) return c.json({ error: "server missing FREHOLD_PUBLISHER_KEY" }, 500);
+  const publisher = privateKeyToAccount(pubKeyEnv as `0x${string}`);
+  const { envelope, contentKey } = encryptForPublish(bytes);
+  const license = {
+    contentHashSha256: digest,
+    publisherSignature: await publisher.signMessage({ message: { raw: digest } }),
+    publisherAddress: publisher.address,
+    chainId: Number(process.env.FREHOLD_CHAIN_ID ?? 137),
+    licenseContract: (process.env.FREHOLD_LICENSE_CONTRACT ?? "0x0000000000000000000000000000000000000000") as `0x${string}`,
+    ownerAddress: "0x0000000000000000000000000000000000000000",
+  };
+  const id = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "title";
+  const dir = resolvePath(DATA_ROOT, "titles", id);
+  await mkdir(dir, { recursive: true });
+  await wf(resolvePath(dir, "envelope.json"), JSON.stringify({
+    v: 1, nonce: Buffer.from(envelope.nonce).toString("base64"),
+    salt: Buffer.from(envelope.salt).toString("base64"),
+    ciphertext: Buffer.from(envelope.ciphertext).toString("base64") }, null, 2));
+  await wf(resolvePath(dir, "vault.json"), JSON.stringify({
+    v: 1, title, blurb, priceUsd, creatorAddress, license,
+    contentKeyBase64: Buffer.from(contentKey).toString("base64") }, null, 2));
+
+  const cat = await catalog();
+  cat.titles = cat.titles.filter((t: any) => t.id !== id);
+  cat.titles.push({ id, title, blurb, priceUsd,
+    envelopePath: `titles/${id}/envelope.json`, vaultPath: `titles/${id}/vault.json` });
+  await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
+  return c.json({ ok: true, id, contentHashSha256: digest });
+});
+
+app.get("/api/creator/titles/:wallet", async (c) => {
+  const wallet = c.req.param("wallet");
+  if (!isAuthorizedCreator(wallet, await creatorsList()))
+    return c.json({ error: "creator not authorized" }, 403);
+  const cat = await catalog();
+  const mine: any[] = [];
+  for (const t of cat.titles) {
+    try {
+      const vault = JSON.parse(await rf(resolvePath(DATA_ROOT, t.vaultPath), "utf8"));
+      if ((vault.creatorAddress ?? "").toLowerCase() === wallet.toLowerCase())
+        mine.push({ id: t.id, title: t.title, blurb: t.blurb, priceUsd: t.priceUsd });
+    } catch { /* skip unreadable vault */ }
+  }
+  return c.json({ titles: mine });
+});
+
 
 import { serve } from "@hono/node-server";
 
