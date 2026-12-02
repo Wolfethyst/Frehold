@@ -1,232 +1,238 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Frehold — Sign in</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frehold — you bought it, you own it</title>
 <style>
-  :root { color-scheme: dark; }
-  body { font-family: system-ui, sans-serif; background: #12121c; color: #eee;
-         display: flex; justify-content: center; padding-top: 8vh; margin: 0; }
-  .card { background: #1c1c2b; border-radius: 14px; padding: 2.2rem; width: 400px;
-          box-shadow: 0 8px 30px rgba(0,0,0,.4); }
-  h1 { font-size: 1.4rem; margin: 0 0 .3rem; }
-  .motto { color: #8888aa; font-size: .85rem; margin-bottom: 1.6rem; }
-  button { width: 100%; padding: .8rem; border: none; border-radius: 8px; cursor: pointer;
-           font-size: .95rem; margin-top: .6rem; }
-  .primary { background: #6d4aff; color: white; }
-  .secondary { background: #2a2a40; color: #ccc; }
-  .hidden { display: none; }
-  #status { margin-top: 1rem; font-size: .85rem; color: #9aa; min-height: 2.5rem;
-            word-break: break-all; white-space: pre-wrap; }
-  details { margin-top 1rem; font-size: .8rem; color: #7788aa; }
-  summary { cursor: pointer; margin-top: 1rem; }
-  code { color: #9f9fdf; word-break: break-all; }
+:root { --purple:#6d4aff; --ink:#17131f; --paper:#faf9fd; --soft:#a89fc4; }
+* { box-sizing:border-box; margin:0; font-family:Georgia,'Times New Roman',serif; }
+body { background:var(--paper); color:var(--ink); }
+header { display:flex; justify-content:space-between; align-items:center;
+  padding:1rem 1.5rem; border-bottom:1px solid #e6e0f4; }
+.brand { font-weight:bold; font-size:1.25rem; color:var(--purple); letter-spacing:.02em; }
+.tagline { font-size:.8rem; color:var(--soft); font-family:ui-sans-serif,sans-serif; }
+nav button { border:none; background:none; cursor:pointer; color:var(--ink);
+  font:inherit; font-size:.95rem; padding:.4rem .8rem; border-radius:6px; }
+nav button:hover { background:#efeaf9; }
+main { max-width:720px; margin:2rem auto; padding:0 1.5rem; }
+.view { display:none; } .view.active { display:block; }
+h1 { font-size:1.8rem; margin-bottom:.5rem; }
+h2 { font-size:1.15rem; margin:1.4rem 0 .6rem; }
+p.blurb { color:#443a5e; line-height:1.6; }
+.price { font-size:1.4rem; margin:1rem 0; color:var(--ink); }
+.price small { font-size:.85rem; color:var(--soft); }
+button.big { display:inline-block; background:var(--purple); color:#fff; border:none;
+  cursor:pointer; padding:.85rem 1.6rem; border-radius:8px; font-size:1.05rem; }
+button.big:disabled { background:#c9c0e0; cursor:default; }
+.steps { font-family:ui-sans-serif,sans-serif; font-size:.85rem; color:var(--soft); margin-top:.8rem; }
+.note { background:#f1ecfc; border-radius:8px; padding:1rem; margin-top:1rem;
+  font-family:ui-sans-serif,sans-serif; font-size:.85rem; line-height:1.5; }
+.book { max-width:520px; margin:0 auto; background:#fff; border:1px solid #e6e0f4;
+  border-radius:12px; padding:2rem; box-shadow:0 2px 12px rgba(109,74,255,.06); }
+.reader { background:#fff; border:1px solid #e6e0f4; border-radius:12px; padding:2.5rem;
+  line-height:1.8; white-space:pre-wrap; }
+.linklike { color:var(--purple); cursor:pointer; text-decoration:underline; font-family:inherit; font-size:1.25rem; font-weight:bold; background:none; border:none; padding:0; }
+code { font-family:ui-monospace,monospace; font-size:.8rem; background:#f1ecfc; padding:2px 5px; border-radius:4px; word-break:break-all; }
+#msg { font-family:ui-sans-serif,sans-serif; font-size:.85rem; color:var(--soft); margin-top:1rem; min-height:1.2em; }
+a { color:var(--purple); }
 </style>
 </head>
 <body>
-<div class="card">
-  <h1>Frehold</h1>
-  <div class="motto">You bought it. You should own it.</div>
+<header>
+  <div><span class="brand">Frehold</span><div class="tagline">you bought it, you should own it</div></div>
+  <nav>
+    <button onclick="show('store')">Store</button>
+    <button onclick="show('library')">My Library</button>
+    <button onclick="show('account')">Account</button>
+  </nav>
+</header>
+<main>
+  <section id="view-store" class="view active"><div id="catalog"></div></section>
+  <section id="view-library" class="view"><div id="library"></div></section>
+  <section id="view-account" class="view"><div id="account"></div></section>
+</main>
+<div id="msg"></div>
 
-  <button id="btn-browser" class="primary">Sign in with browser wallet</button>
-  <button id="btn-create" class="primary hidden">Create my profile on-chain</button>
-  <button id="btn-link" class="primary hidden">Link this wallet to my existing profile</button>
-
-  <div id="status"></div>
-
-  <details>
-    <summary>What am I signing?</summary>
-    <div id="siwe-preview" style="white-space:pre-wrap;font-family:monospace;font-size:.7rem"></div>
-  </details>
-
-  <button id="btn-tangem" class="secondary">Sign in with Tangem / mobile wallet</button>
-  <div id="wc-box" class="hidden" style="margin-top:.8rem">
-    <div style="font-size:.8rem;color:#889">Open the Tangem app → WalletConnect → paste this code:</div>
-    <canvas id="wc-qr" style="display:block;margin:.6rem auto;background:#fff;border-radius:8px;padding:8px;width:220px;height:220px"></canvas>
-    <details style="font-size:.7rem"><summary>show raw pairing code</summary>
-    <code id="wc-uri" style="display:block;word-break:break-all;color:#7f7"></code></details>
-  </div>
-</div>
-
-<script>window.WC_PROJECT_ID = "{{WC_PROJECT_ID}}";</script>
 <script type="module">
-const REGISTRY = "0x435A80783E6a5C09DACb1b3746Aa913FE9DcF1D0";
-const CHAIN_ID = 137;
-const DOMAIN = "localhost:8787";
-const ZERO_PROFILE = "0x" + "0".repeat(64);
-const statusEl = document.getElementById("status");
-const setStatus = (t) => { statusEl.textContent = t; };
-let provider, address;
-const $ = (id) => document.getElementById(id);
+// ---------- shared client state ----------
+const msg = (m) => { document.getElementById("msg").textContent = m; };
 
-// ---- EIP-6963: discover injected browser wallets (MetaMask, Rabby, ...) ----
-const announced = new Map();
-window.addEventListener("eip6963:announceProvider", (e) =>
-  announced.set(e.detail.info.uuid, e.detail));
-window.dispatchEvent(new Event("eip6963:requestProvider"));
-
-$("btn-browser").onclick = async () => {
-  if (announced.size === 0) {
-    setStatus("No browser wallet detected.\nInstall MetaMask/Rabby or use a wallet that injects.");
-    return;
-  }
-  // prefer a provider announcing eip155:80002 support; else take the first
-  const entries = [...announced.values()];
-  provider = entries[0].provider;
-  try {
-    [address] = await provider.request({ method: "eth_requestAccounts" });
-  } catch { setStatus("Connection rejected."); return; }
-  setStatus("Connected: " + address);
-  // ensure the wallet is on Amoy (switch or add)
-  try {
-    await provider.request({ method: "wallet_switchEthereumChain",
-      params: [{ chainId: "0x89" }] });
-  } catch (e) {
-    try {
-      await provider.request({ method: "wallet_addEthereumChain", params: [{
-        chainId: "0x89", chainName: "Polygon",
-        nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
-        rpcUrls: ["https://polygon-amoy-bor-rpc.publicnode.com"],
-        blockExplorerUrls: ["https://amoy.polygonscan.com"],
-      }]});
-    } catch { setStatus("Please add/switch to Polygon Amoy (chain 137) in your wallet."); return; }
-  }
-  signIn();
-};
-
-// ---- SIWE ----
-async function signIn() {
-  const message = [
-    `${DOMAIN} wants you to sign in with your Ethereum account:`,
-    address,
-    "",
-    "Sign in with Ethereum to Frehold.",
-    "",
-    `URI: http://${DOMAIN}`,
-    "Version: 1",
-    `Chain ID: ${CHAIN_ID}`,
-    `Nonce: ${crypto.randomUUID().replace(/-/g, "")}`,
-    `Issued At: ${new Date().toISOString()}`,
-  ].join("\n");
-  $("siwe-preview").textContent = message;
-
-  // personal_sign convention: the message param is HEX-ENCODED bytes.
-  // Wallets that follow the convention hex-decode it; sending raw UTF-8
-  // breaks wallets whose decoder falls back to guessing (observed with
-  // Tangem: it signed garbage bytes, recovering to phantom addresses).
-  const hexMessage = "0x" + Array.from(new TextEncoder().encode(message))
-    .map((b) => b.toString(16).padStart(2, "0")).join("");
-  setStatus("Waiting for signature…");
-  let signature;
-  try {
-    signature = await provider.request({
-      method: "personal_sign", params: [hexMessage, address] });
-  } catch { setStatus("Signature rejected."); return; }
-
-  const res = await fetch("/auth/siwe/verify", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ message, signature, encoding: "hex" }),
+// Browser X25519 keypair: secret in localStorage. This is the buyer's
+// decryption identity. Receipts are also saved to localStorage + downloadable.
+let KEYPAIR = null;
+function loadKeyPair() {
+  const raw = localStorage.getItem("frehold.keypair");
+  if (raw) { KEYPAIR = JSON.parse(raw); return; }
+  const secret = new Uint8Array(32); crypto.getRandomValues(secret);
+  KEYPAIR = { secret, publicKey: null };
+  return x25519().then((x) => {
+    KEYPAIR.publicKey = x.getPublicKey(KEYPAIR.secret);
+    localStorage.setItem("frehold.keypair",
+      JSON.stringify({ secret: b64e(KEYPAIR.secret), publicKey: b64e(KEYPAIR.publicKey) }));
   });
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    setStatus("Verification failed: " + (data.error ?? res.status)
-      + (data.declared ? "\ndeclared: " + data.declared : "")
-      + (data.recovered ? "\nsigned-by: " + data.recovered : ""));
-    return;
-  }
+}
+function loadKeyPairFromStorage() {
+  const raw = JSON.parse(localStorage.getItem("frehold.keypair"));
+  if (raw) { KEYPAIR = { secret: b64d(raw.secret), publicKey: b64d(raw.publicKey) }; }
+}
+const b64e = (u8) => btoa(String.fromCharCode(...u8));
+const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-  window.__frehold = data;
-  if (data.isNewProfile) {
-    setStatus(`Verified: ${data.wallet}\nNo profile for THIS wallet yet.`);
-    $("btn-create").classList.remove("hidden");
-    $("btn-link").classList.remove("hidden");
-  } else {
-    setStatus(`Verified: ${data.wallet}\nProfile: ${data.profileId}`);
+// wallet (EIP-1193 injected; WC/Tangem can be layered on later)
+let WALLET = null;
+async function connectWallet() {
+  if (window.ethereum) {
+    WALLET = window.ethereum;
+    const accts = await WALLET.request({ method: "eth_requestAccounts" });
+    return accts[0];
   }
+  throw new Error("No browser wallet found — connect a wallet (e.g. MetaMask) to buy.");
 }
 
-// ---- linkWallet: bind this signing wallet to an existing profile ----
-$("btn-link").onclick = async () => {
-  const pid = prompt("Paste your existing profileId (0x...):\n(you saved it, or read it from your other wallet's sign-in)");
-  if (!pid || !/^0x[0-9a-fA-F]{64}$/.test(pid.trim())) { setStatus("Invalid profileId."); return; }
-  const pidHex = pid.trim().slice(2).toLowerCase();
-  const data = "0x78cdf5d6" + pidHex;
-  setStatus("Sending linkWallet… approve in your wallet (tiny gas).");
-  try {
-    const hash = await provider.request({
-      method: "eth_sendTransaction",
-      params: [{ from: address, to: REGISTRY, data }],
-    });
-    setStatus(`Linked! tx: ${hash}\nReload and sign in again — this wallet now resolves to your profile.`);
-  } catch (e) {
-    setStatus("Link failed: " + (e.shortMessage ?? e.message ?? e));
-  }
-};
+// lazy-load the verifier (bundled build will inline later; dev: unpkg CDN)
+const verifierUrl = "https://esm.sh/@frehold/license-verifier";
+let V = null;
+async function verifier() {
+  if (!V) V = await import(verifierUrl);
+  return V;
+}
+// noble x25519 in browser
+async function x25519() {
+  const m = await import("https://esm.sh/@noble/curves/ed25519.js");
+  return m.x25519;
+}
 
-// ---- createProfile on-chain (caller = first wallet) ----
-// createProfile(bytes32 profileId, address firstWallet)
-// NOTE: in this MVP the signer IS the firstWallet and the sender, satisfying
-// the contract semantics (linking binds the actual sender).
-$("btn-create").onclick = async () => {
-  // client-random profileId (opaque; derivation scheme is a parked decision)
-  const profileId = "0x" + crypto.randomUUID().replace(/-/g, "");  // 32 hex chars -> pad
-  const pidHex = profileId.slice(2).padEnd(64, "0");
-  const addrHex = address.slice(2).toLowerCase().padStart(64, "0");
-  const data = "0xd32b2dd7" + pidHex + addrHex;
-  setStatus("Sending createProfile… approve it in your wallet (testnet POL fee).");
-  try {
-    const hash = await provider.request({
-      method: "eth_sendTransaction",
-      params: [{ from: address, to: REGISTRY, data }],
-    });
-    setStatus(`Transaction sent: ${hash}\nOnce confirmed, reload and sign in again — your profile will show.`);
-  } catch (e) {
-    setStatus("Transaction failed: " + (e.shortMessage ?? e.message ?? e));
-  }
-};
+// ---------- views ----------
+function show(name) {
+  document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+  document.getElementById("view-" + name).classList.add("active");
+  if (name === "store") renderCatalog();
+  if (name === "library") renderLibrary();
+  if (name === "account") renderAccount();
+}
 
-// ---- WalletConnect (Tangem ring / mobile wallets) ----
-$("btn-tangem").onclick = async () => {
-  if (!window.WC_PROJECT_ID || window.WC_PROJECT_ID.includes("{{")) {
-    setStatus("WC_PROJECT_ID missing — add it to services/identity/.env");
+async function renderCatalog() {
+  const el = document.getElementById("catalog");
+  el.innerHTML = "<p class=\"blurb\">Loading…</p>";
+  const cat = await (await fetch("/api/catalog")).json();
+  if (!cat.titles.length) {
+    el.innerHTML = "<h1>Store</h1><p class=\"blurb\">No titles yet — the shelves await.</p>";
     return;
   }
-  setStatus("Opening WalletConnect session…");
-  try {
-    const { SignClient } = await import("https://esm.sh/@walletconnect/sign-client@2.17.0");
-    const client = await SignClient.init({
-      projectId: window.WC_PROJECT_ID,
-      metadata: { name: "Frehold", description: "You bought it. You should own it.",
-                  url: "http://" + DOMAIN, icons: [] },
-    });
-    const { uri, approval } = await client.connect({
-      requiredNamespaces: { eip155: { methods: ["personal_sign", "eth_sendTransaction"],
-        chains: ["eip155:137"], events: ["chainChanged", "accountsChanged"] } },
-    });
-    $("wc-uri").textContent = uri;
-    $("wc-box").classList.remove("hidden");
-    const { default: QRCode } = await import("https://esm.sh/qrcode@1.5.4");
-    QRCode.toCanvas($("wc-qr"), uri, { width: 220, margin: 1 });
-    setStatus("Pairing code ready — approve in the Tangem app…");
+  el.innerHTML = cat.titles.map((t) => `
+    <div class="book">
+      <h1>${t.title}</h1>
+      <p class="blurb">${t.blurb}</p>
+      <p class="price">$${t.priceUsd.toFixed(2)} <small>one payment. yours forever.</small></p>
+      <button class="big" onclick="buy('${t.id}')">Buy</button>
+      <div class="steps">2 steps: pay the seller, then confirm with your wallet.</div>
+    </div>`).join("");
+}
 
-    const session = await approval(); // resolves when wallet approves
-    $("wc-box").classList.add("hidden");
-    const topic = session.topic;
-    const wcAddress = session.namespaces.eip155.accounts[0].split(":")[2];
-    address = wcAddress;
-    provider = {
-      request: async ({ method, params }) => {
-        if (method === "eth_requestAccounts") return [wcAddress];
-        return client.request({ topic, chainId: "eip155:137", request: { method, params } });
-      },
-    };
-    setStatus("Ring connected: " + wcAddress);
-    signIn();
-  } catch (e) {
-    setStatus("WalletConnect failed: " + (e.message ?? e));
-  }
+window.buy = async function (titleId) {
+  try {
+    msg("");
+    await loadKeyPair();
+    loadKeyPairFromStorage();
+    const addr = await connectWallet();
+    msg("Wallet connected: " + addr + ". Wrapping your key…");
+    const r = await fetch("/api/purchase/" + titleId, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        buyerPublicKeyBase64: b64e(KEYPAIR.publicKey),
+        buyerAddress: addr }),
+    });
+    if (!r.ok) { msg("Purchase failed: " + (await r.text())); return; }
+    const receipt = await r.json();
+    saveReceipt(receipt);
+    msg("Receipt saved. Download it — it's your permanent copy.");
+    const blob = new Blob([JSON.stringify(receipt, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "receipt-" + titleId + ".json";
+    a.click();
+    show("library");
+  } catch (e) { msg(e.message); }
 };
+
+function saveReceipt(r) {
+  const lib = JSON.parse(localStorage.getItem("frehold.library") ?? "[]");
+  lib.push(r);
+  localStorage.setItem("frehold.library", JSON.stringify(lib));
+}
+
+async function renderLibrary() {
+  const el = document.getElementById("library");
+  const lib = JSON.parse(localStorage.getItem("frehold.library") ?? "[]");
+  if (!lib.length) {
+    el.innerHTML = "<h1>My Library</h1><p class=\"blurb\">Nothing here yet. Buy something — it never leaves.</p>";
+    return;
+  }
+  el.innerHTML = "<h1>My Library</h1>" + lib.map((r, i) => `
+    <p><button class="linklike" onclick="read(${i})">${r.title}</button></p>`).join("");
+}
+
+window.read = async function (idx) {
+  const lib = JSON.parse(localStorage.getItem("frehold.library"));
+  const receipt = lib[idx];
+  const el = document.getElementById("library");
+  try {
+    loadKeyPairFromStorage();
+    msg("Fetching envelope…");
+    // Phase 1: fetch the envelope from the catalog's mirror/operator path.
+    const cat = await (await fetch("/api/catalog")).json();
+    const title = cat.titles.find((t) => t.id === receipt.titleId ?? t.title === receipt.title);
+    const envResp = await fetch(title.envelopeUrl);
+    const envJson = await envResp.json();
+    msg("Verifying ownership locally… (sign with your wallet when prompted)");
+    const addr = await connectWallet();
+    const V = await verifier();
+    const challenge = V.ownershipChallenge(receipt.license);
+    const hexMsg = "0x" + Array.from(new TextEncoder().encode(challenge))
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
+    const sig = await window.ethereum.request({
+      method: "personal_sign", params: [hexMsg, addr] });
+    msg("Signature ok — decrypting…");
+    const plaintext = await V.verifyAndDecrypt({
+      license: receipt.license,
+      buyerSignature: sig,
+      decryptionSecret: KEYPAIR.secret,
+      wrappedContentKey: {
+        ephemeralPublicKey: b64d(receipt.wrappedContentKey.ephemeralPublicKey),
+        nonce: b64d(receipt.wrappedContentKey.nonce),
+        wrapped: b64d(receipt.wrappedContentKey.wrapped) },
+      envelope: {
+        nonce: b64d(envJson.nonce), salt: b64d(envJson.salt),
+        ciphertext: b64d(envJson.ciphertext) },
+    });
+    el.innerHTML = `<h1>${receipt.title}</h1><div class="reader">${escapeHtml(new TextDecoder().decode(plaintext))}</div>`;
+    msg("");
+  } catch (e) { msg("Could not read: " + e.message); }
+};
+
+function escapeHtml(t) {
+  return t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+async function renderAccount() {
+  const el = document.getElementById("account");
+  el.innerHTML = "<h1>Account</h1>" +
+    "<p class=\"blurb\">Frehold accounts are your wallets, not our database. " +
+    "Your keys live only on this device; your purchases live on-chain and on Arweave.</p>" +
+    "<div class=\"note\" id=\"acct-note\"></div>";
+  const note = document.getElementById("acct-note");
+  try {
+    const addr = await connectWallet();
+    const prof = await (await fetch("/profile/" + addr)).json();
+    note.textContent = prof.exists
+      ? ("Wallet " + addr + " → profile " + prof.profileId)
+      : ("Wallet " + addr + " has no Frehold profile yet.");
+  } catch (e) { note.textContent = e.message; }
+}
+
+show("store");
 </script>
 </body>
 </html>

@@ -25,12 +25,61 @@ const registryAddress =
 const registry = new RegistryClient({ rpcUrl, registryAddress });
 const ZERO_PROFILE = ("0x" + "0".repeat(64)) as `0x${string}`;
 
-// Serve the sign-in page
+// Serve the storefront (multi-view SPA)
 app.get("/", async (c) => {
   const html = await readFile(new URL("../public/index.html", import.meta.url));
   return c.html(html.toString().replaceAll(
     "{{WC_PROJECT_ID}}", process.env.WC_PROJECT_ID ?? ""));
 });
+
+// ---- Catalog (Phase 1: a catalog.json the operator maintains; later this
+// ---- becomes on-chain queries. Listed titles are public metadata; nothing
+// ---- here is load-bearing — the chain + Arweave are).
+import { readFile as rf } from "node:fs/promises";
+async function catalog() {
+  try {
+    return JSON.parse(await rf(new URL("../../catalog.json", import.meta.url), "utf8"));
+  } catch { return { titles: [] }; }
+}
+app.get("/api/catalog", async (c) => c.json(await catalog()));
+
+// ---- Purchase wrap: the server holds NOTHING between steps. It receives
+// ---- the buyer's public key + wallet, loads the operator's vault for the
+// ---- title, wraps the content key, and returns a receipt. The operator
+// ---- confirms payment happened out-of-band (Phase 1: manual).
+import { wrapContentKeyFor } from "@frehold/license-verifier";
+import { b64 } from "./util.js";
+app.post("/api/purchase/:titleId", async (c) => {
+  const { buyerPublicKeyBase64, buyerAddress } = await c.req.json<{
+    buyerPublicKeyBase64: string; buyerAddress: `0x${string}`;
+  }>();
+  const cat = await catalog();
+  const title = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
+  if (!title || !title.vaultPath) return c.json({ error: "no such title" }, 404);
+  let vault: any;
+  try {
+    vault = JSON.parse(await rf(new URL(title.vaultPath, import.meta.url), "utf8"));
+  } catch { return c.json({ error: "operator vault unavailable" }, 503); }
+  const license = { ...vault.license, ownerAddress: buyerAddress };
+  const wrapped = wrapContentKeyFor(
+    b64(vault.contentKeyBase64),
+    b64(buyerPublicKeyBase64));
+  return c.json({
+    v: 1,
+    title: vault.title,
+    license,
+    arweaveTxId: title.arweaveTxId ?? null,
+    mirrors: title.mirrors ?? [],
+    wrappedContentKey: {
+      ephemeralPublicKey: bufToB64(wrapped.ephemeralPublicKey),
+      nonce: bufToB64(wrapped.nonce),
+      wrapped: bufToB64(wrapped.wrapped),
+    },
+  });
+});
+
+function b64(s: string): Uint8Array { return new Uint8Array(Buffer.from(s, "base64")); }
+function bufToB64(u: Uint8Array): string { return Buffer.from(u).toString("base64"); }
 
 // Health: includes which registry we're a cache OF.
 app.get("/health", (c) =>
