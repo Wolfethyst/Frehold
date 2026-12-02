@@ -40,3 +40,27 @@ rebuilt against the same tests. Lesson: commit to a remote.*
   (USDC/Polygon) checkout may be priced slightly lower (zero processing cost).
   No customer surcharges at checkout. Card costs live in the merchant layer,
   never in the audited fee contract.
+
+## Audit pass (Dec 2 2026, post-context-loss recovery)
+
+- All suites green: contracts 12/12, verifier 5/5, identity 3/3, **CLI 2/2**.
+- Fixed lost-session omission: `@frehold/license-verifier` was imported by
+  `services/identity` but never declared in package.json (broke `npm run start`).
+  Wired as `file:` dependency; server boots clean.
+- Audit findings, CLI (built in the lost session):
+  - Round trip publish→sell→read passes through real subprocess invocations.
+  - `serde.ts` Receipt interface: `wrappedContentKey` uses the raw encoded
+    object from `encodeWrapped()` — internally consistent.
+  - `entry.ts` re-exports `verifyAndDecrypt` + `ownershipChallenge` for the
+    future browser reader.
+- Everything committed + pushed as of this pass.
+
+## CLI usage (Phase 1 sale path — no store required)
+
+```sh
+export FREHOLD_PUBLISHER_KEY=0x…   # publisher signing key
+frehold keygen                     # buyer side → keys.json (KEEP PRIVATE)
+frehold publish book.pdf            # → envelope.json (→ Arweave) + vault.json (PRIVATE)
+frehold sell title.vault.json --to buyer-keys.json --buyer-address 0x… → receipt.json
+# buyer: frehold read receipt.json envelope.json --keys keys.json --sig <wallet sig over challenge>
+```
