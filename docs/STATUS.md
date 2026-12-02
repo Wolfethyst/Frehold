@@ -94,7 +94,11 @@ frehold sell title.vault.json --to buyer-keys.json --buyer-address 0x… → rec
 2. Creator dashboard (list/publish/sales views) — Caiden dogfoods the FULL
    creator flow himself before any sale: same tooling any other creator uses,
    so bugs/annoyances surface on founder, not on creator #002.
-3. Payment/split contract (treasury = dedicated Tangem card set)
+3. Payment/split contract — DEFERRED until treasury Tangem cards arrive.
+   Ownership model: Valve-style PRIVATE COMPANY (Caiden + wife as owners,
+   others possibly later). Treasury = dedicated card set held by the owners;
+   deploys once, correctly, when hardware is in hand. Manual payments fine
+   for beta until then.
 4. Embedded wallets (buyer frictionless door)
 5. Sale #001 — happens only once the whole flow is polished; no manual-CLI-
    shortcut-to-first-sale. Content readiness is a parallel track.
