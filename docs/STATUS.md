@@ -83,21 +83,40 @@ frehold sell title.vault.json --to buyer-keys.json --buyer-address 0x… → rec
 - Creator sign-in = same wallet doors (creator is just another profile).
 - Needs: list title → publish flow (encrypt → envelope → Arweave upload →
   catalog entry), sales view, payout address config.
-  SETTLED + AFFIRMED (Dec 2 2026): OPERATOR-PAYS-STORAGE. Implemented: the
-  publish flow uploads envelopes to Arweave via ArDrive Turbo (token-authed,
-  fiat credits, one Frehold account) at publish time. Fee folds into list
-  price like card fees; creator share deduction begins once the payment
-  contract exists. Creators never touch AR — no crypto at onboarding, ever.
-  Cost-risk analysis: storage is pay-once (no recurring rent) and pennies
-  for book-class files; cost scales with PUBLISHES not sales, but the floor
-  is trivially covered once profitable. Escalation ladder if unsold
-  publishes ever outrun revenue: (1) price floor for auto-Arweave publish,
-  (2) prepaid creator deposit balance at payment-contract era, (3) allowlist
-  caps (already in place). EXCEPTION: large media (games, far-future) may
-  require the deposit model + CDN bandwidth passed through — an
-  operations-layer slider, no protocol change. Unconfigured token ->
-  storageMode "local", publish still succeeds; vaults/catalog record
-  arweaveTx + storageMode for later backfill.
+  REVISED PRICING STACK (Dec 2 2026, evening strategy session — SUPERSEDES
+  operator-pays as first principles). FINAL MODEL: CREATOR-PAYS STORAGE as a
+  ONE-TIME, per-SIZE, DOLLAR-DENOMINATED upload fee on the publish screen —
+  transparent one-liner ("covers permanent storage, forever; no renewals").
+  Creators never make an Arweave wallet or touch AR/Turbo; Frehold's operator
+  wallet signs uploads as an invisible implementation detail. Rationale:
+  prices can only ever go DOWN on Frehold (waiving a fee later is a gift;
+  adding one later is a betrayal) — so charge honestly for physics first, and
+  if scale + margins allow, "permanence is on the house" becomes a dated,
+  celebrated, one-way announcement. SUBSCRIPTIONS BANNED, both sides, forever
+  (standing rule; membership-tier ideas rejected).
+  - Fee shape: size tiers (<10MB / <100MB / <1GB …), driven by the real
+    Turbo price quote; logged + revisited when reality disagrees.
+  - OPTIONAL FLAG, undecided: first title free (conversion vs purity).
+  - Revenue: Frehold keeps 5% of INITIAL sales only (hard cap, encoded in
+    the fee contract when written; overview's 1% target stays the ambition).
+    RESALES UNTOUCHED, forever — abstention to be encoded structurally in
+    the resale/license contract era. Sustainability analysis: marginal cost
+    per delivered copy ~= zero (Arweave gateways serve free), no warehouses,
+    so 5% funds only tiny infra + founder time; the real variable is GMV.
+  - Arweave wallet ops: one Wander wallet (address recorded below), Turbo
+    credits auto-top-up on threshold once volume justifies it; wallet holds
+    no custody of anything value-critical (blast radius = prepaid credits).
+    Keyfile lives on the production host, chmod 600, non-served path, never
+    in repo/chat/cloud-sync.
+    ARWEAVE OPERATOR WALLET (public address, safe to record):
+    61w-kZ9c7ZMaKCGTVJFFJIaJF-eLx5tpzQlI2EGAwUA (Wander wallet, imported
+    into ArDrive; Turbo credits top-up via console.ar.io/topup or the
+    ArDrive app — turbo.ardrive.io is a raw API endpoint, not a website).
+  - INTEGRATION CORRECTION (Dec 2): the Bearer-token upload code was wrong —
+    Turbo authenticates by SIGNING with the wallet (official @ardrive/turbo-sdk,
+    ArweaveSigner + keyfile), no API key exists. SDK rework queued (next).
+  - Graceful fallback unchanged: unconfigured -> storageMode "local", publish
+    succeeds; vaults/catalog record arweaveTx + storageMode for backfill.
 
 ### Sequencing (REVISED Dec 2026 — Caiden's call)
 1. Storefront polish (visual + flow completeness)
@@ -197,3 +216,30 @@ changed from "bookstore" to medium-neutral ("titles/shelves"); reader app
 must grow per-medium rendering (books first; audio/video players later;
 games far-future per the scaling/architecture notes above). Protocol is
 already medium-neutral (bytes + wrapped keys); only reader UX changes.
+
+## Media expansion & streaming philosophy (Dec 2 2026, planning session)
+
+- MULTI-MEDIA confirmed direction: books first, then comics/music, video
+  later, games far-future. Protocol is already medium-neutral (bytes +
+  wrapped keys); only reader UX changes per medium.
+- BANDWIDTH ANSWER (recorded): Arweave storage is pay-once; RETRIEVAL costs
+  the uploader NOTHING forever — gateways (ar.io network) serve at their own
+  expense. Marginal cost per delivered copy ~= zero. Optional CDN fronting
+  is rented acceleration for hype windows only (immutable content-addressed
+  blobs = trivially cacheable), purchasable in an afternoon, and ANY party
+  may mirror (bytes verify against TXID). Arweave is the origin + guarantee;
+  CDN is a replaceable convenience.
+- STREAMING (future, video era): feasible as "a lens over owned purchases,"
+  never the ownership model. BUY-THEN-STREAM, never stream-only rental —
+  a purchase must survive Frehold's death (downloads stay primary forever;
+  if a redesign ever buries the Download button, that's the drift alarm).
+  Technical shape: publish-time transcoding into HLS renditions (3-5x storage,
+  covered by the per-size fee), segment manifests beside the envelope on
+  Arweave, buyer's library shows Stream as SECONDARY to Download.
+  CREATOR TOGGLE MODEL (Caiden's idea, adopted): streaming is a creator-
+  elected publish option with a proportionally larger upload fee — the
+  cost-causer pays; optional later "stream-enable" upgrade of a proven title
+  = second upload fee, catalog gains streamable:true + hlsManifestTx.
+  Codec note: prefer VP9/AV1 to dodge patent-licensed HEVC/AAC terms.
+- SEQUENCING: books prove it -> audio (same reader pattern, no streaming
+  needed) -> video era brings the streaming toggle -> games crown it.
