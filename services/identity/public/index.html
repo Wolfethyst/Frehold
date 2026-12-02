@@ -196,6 +196,8 @@ footer a { color:var(--purple); text-decoration:none; }
 <div id="toast"></div>
 
 <script type="module">
+// WalletConnect project id — substituted at serve time by the identity service
+window.WC_PROJECT_ID = "{{WC_PROJECT_ID}}";
 // ---------- tiny helpers ----------
 let toastTimer = null;
 function msg(m, sticky) {
