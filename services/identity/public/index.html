@@ -33,6 +33,10 @@ nav button { border:none; background:none; cursor:pointer; font:inherit; font-si
   color:var(--ink); padding:.5rem .95rem; border-radius:999px; transition:background .15s; }
 nav button:hover { background:var(--lav); }
 nav button.on { background:var(--ink); color:#fff; }
+nav button.connect-pill { background:var(--purple); color:#fff; font-weight:600; margin-left:.5rem; }
+nav button.connect-pill:hover { background:var(--purple-deep); }
+nav button.connect-pill.connected { background:var(--lav); color:var(--purple-deep);
+  max-width:9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
 /* ---------- layout ---------- */
 main { max-width:1060px; margin:0 auto; padding:2.5rem 1.5rem 6rem; }
@@ -114,6 +118,29 @@ footer a { color:var(--purple); text-decoration:none; }
   max-width:min(90vw,34rem); box-shadow:0 8px 30px rgba(0,0,0,.25); }
 #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
 @media (max-width:640px){ main{padding:1.5rem 1rem 5rem} h1{font-size:1.6rem} .reader{padding:1.6rem} }
+
+/* ---------- wallet modal ---------- */
+.modal-bg { position:fixed; inset:0; background:rgba(23,19,31,.45); z-index:90;
+  display:grid; place-items:center; opacity:0; pointer-events:none; transition:opacity .2s; }
+.modal-bg.open { opacity:1; pointer-events:auto; }
+.modal { background:var(--surface); border-radius:18px; padding:1.5rem; width:min(92vw,26rem);
+  box-shadow:0 24px 80px rgba(0,0,0,.3); transform:translateY(8px); transition:transform .2s; }
+.modal-bg.open .modal { transform:none; }
+.modal h2 { font-size:1.05rem; margin-bottom:.2rem; }
+.modal .hint { color:var(--soft); font-size:.8rem; margin-bottom:1rem; }
+.wopt { display:flex; align-items:center; gap:.8rem; width:100%; text-align:left;
+  background:none; border:1px solid var(--border); border-radius:12px; padding:.8rem 1rem;
+  cursor:pointer; font:inherit; font-size:.92rem; margin-bottom:.5rem; transition:all .15s; }
+.wopt:hover { border-color:var(--purple); background:var(--lav); }
+.wopt img { width:28px; height:28px; border-radius:6px; }
+.wopt .fallback-icon { width:28px; height:28px; border-radius:6px; background:var(--lav);
+  color:var(--purple); display:grid; place-items:center; font-size:.9rem; font-weight:700; }
+.wopt small { display:block; color:var(--soft); font-size:.72rem; font-weight:400; }
+.wcbox { margin-top:1rem; text-align:center; display:none; }
+.wcbox canvas { border-radius:12px; }
+.wcbox .hint { margin-top:.5rem; }
+#wc-qr { width:220px; height:220px; }
+
 </style>
 </head>
 <body>
@@ -128,6 +155,7 @@ footer a { color:var(--purple); text-decoration:none; }
       <button id="nav-store" class="on" onclick="show('store')">Store</button>
       <button id="nav-library" onclick="show('library')">My Library</button>
       <button id="nav-account" onclick="show('account')">Account</button>
+      <button id="btn-connect" class="connect-pill" onclick="openWalletModal()">Connect</button>
     </nav>
   </div>
 </header>
@@ -144,6 +172,26 @@ footer a { color:var(--purple); text-decoration:none; }
   ownership is recorded on a public chain, and reading verifies locally — no phone-home, ever.<br>
   Identity registry: <a href="https://polygonscan.com/address/0x435A80783E6a5C09DACb1b3746Aa913FE9DcF1D0">Polygon&nbsp;mainnet</a>
 </footer>
+
+
+<!-- wallet chooser: any injected wallet (EIP-6963) or mobile/hardware via WalletConnect -->
+<div class="modal-bg" id="wallet-modal" onclick="if(event.target===this)closeWalletModal()">
+  <div class="modal">
+    <h2>Choose your wallet</h2>
+    <p class="hint">Frehold works with any wallet that supports Polygon — you pick, we never
+      require a particular brand.</p>
+    <div id="wallet-list"></div>
+    <button class="wopt" onclick="connectWC()">
+      <div class="fallback-icon">📱</div>
+      <div>Tangem &amp; mobile wallets<small>scan a QR code — works with hardware rings/cards and phone wallets</small></div>
+    </button>
+    <div class="wcbox" id="wcbox">
+      <canvas id="wc-qr"></canvas>
+      <p class="hint">Open the Tangem app (or any WalletConnect-capable mobile wallet)
+        → Settings → WalletConnect → scan this code.</p>
+    </div>
+  </div>
+</div>
 
 <div id="toast"></div>
 
@@ -181,14 +229,84 @@ async function ensureKeyPair() {
     JSON.stringify({ secret: b64e(secret), publicKey: b64e(publicKey) }));
 }
 
-// ---------- wallet (browser-injected; Tangem/WC button lands here next) ----------
-let WALLET_ADDR = null;
+// ---------- wallet: AGNOSTIC by design (EIP-6963 + WalletConnect) ----------
+// Any EIP-1193 provider plugs in; the storefront never requires a wallet brand.
+let PROVIDER = null, WALLET_ADDR = null;
+const announced = new Map();
+window.addEventListener("eip6963:announceProvider", (e) =>
+  announced.set(e.detail.info.uuid, e.detail));
+window.dispatchEvent(new Event("eip6963:requestProvider"));
+
+function markConnected(addr) {
+  WALLET_ADDR = addr;
+  const btn = document.getElementById("btn-connect");
+  btn.classList.add("connected");
+  btn.textContent = addr.slice(0, 6) + "…" + addr.slice(-4);
+  closeWalletModal();
+}
+function openWalletModal() {
+  if (WALLET_ADDR) { show("account"); return; }
+  const list = document.getElementById("wallet-list");
+  const opts = [...announced.values()];
+  list.innerHTML = opts.length ? "" :
+    `<p class="hint" style="margin-bottom:.6rem">No browser wallets detected.</p>`;
+  opts.forEach(({ info, provider }) => {
+    const b = document.createElement("button");
+    b.className = "wopt";
+    b.innerHTML = `${info.icon
+        ? `<img src="${info.icon}" alt="">` : `<div class="fallback-icon">${info.name[0]}</div>`}
+      <div>${escapeHtml(info.name)}<small>browser extension</small></div>`;
+    b.onclick = () => connectInjected(provider);
+    list.appendChild(b);
+  });
+  document.getElementById("wallet-modal").classList.add("open");
+}
+window.openWalletModal = openWalletModal;
+window.closeWalletModal = () => document.getElementById("wallet-modal").classList.remove("open");
+
+async function connectInjected(provider) {
+  const accts = await provider.request({ method: "eth_requestAccounts" });
+  PROVIDER = provider;
+  markConnected(accts[0]);
+  msg("Wallet connected ✓");
+}
+async function connectWC() {
+  try {
+    if (!window.WC_PROJECT_ID || window.WC_PROJECT_ID.includes("{{")) {
+      msg("WalletConnect not configured on this server yet.");
+      return;
+    }
+    document.getElementById("wcbox").style.display = "block";
+    const { SignClient } = await import("https://esm.sh/@walletconnect/sign-client@2.17.0");
+    const client = await SignClient.init({
+      projectId: window.WC_PROJECT_ID,
+      metadata: { name: "Frehold", description: "You bought it. You should own it.",
+        url: "http://" + location.host, icons: [] },
+    });
+    const { uri, approval } = await client.connect({
+      requiredNamespaces: { eip155: { methods: ["personal_sign", "eth_sendTransaction"],
+        chains: ["eip155:137"], events: ["chainChanged", "accountsChanged"] } },
+    });
+    const { default: QRCode } = await import("https://esm.sh/qrcode@1.5.4");
+    QRCode.toCanvas(document.getElementById("wc-qr"), uri, { width: 220, margin: 1 });
+    msg("Pairing ready — approve in your wallet app…");
+    const session = await approval();
+    const topic = session.topic;
+    const wcAddress = session.namespaces.eip155.accounts[0].split(":")[2];
+    PROVIDER = { request: ({ method, params }) =>
+      method === "eth_requestAccounts" ? Promise.resolve([wcAddress]) :
+      client.request({ topic, chainId: "eip155:137", request: { method, params } }) };
+    markConnected(wcAddress);
+    document.getElementById("wcbox").style.display = "none";
+    msg("Hardware/mobile wallet connected ✓");
+  } catch (e) { msg("WalletConnect failed: " + (e.message ?? e)); }
+}
+window.connectWC = connectWC;
+
 async function connectWallet() {
   if (WALLET_ADDR) return WALLET_ADDR;
-  if (!window.ethereum) throw new Error("No browser wallet found — install MetaMask or Rabby to buy.");
-  const accts = await window.ethereum.request({ method: "eth_requestAccounts" });
-  WALLET_ADDR = accts[0];
-  return WALLET_ADDR;
+  openWalletModal();
+  throw new Error("Pick a wallet to continue.");
 }
 
 // ---------- local verifier + x25519 (no CDN — self-contained) ----------
@@ -322,7 +440,8 @@ window.read = async function (idx) {
     const challenge = V.ownershipChallenge(receipt.license);
     const hexMsg = "0x" + Array.from(new TextEncoder().encode(challenge))
       .map((b) => b.toString(16).padStart(2, "0")).join("");
-    const sig = await window.ethereum.request({ method: "personal_sign", params: [hexMsg, addr] });
+    if (!PROVIDER) { connectWallet(); throw new Error("Connect a wallet to prove ownership."); }
+    const sig = await PROVIDER.request({ method: "personal_sign", params: [hexMsg, addr] });
     msg("Signature verified — decrypting locally…", true);
     const plaintext = await V.verifyAndDecrypt({
       license: receipt.license, buyerSignature: sig, decryptionSecret: KEYPAIR.secret,
@@ -353,6 +472,9 @@ async function renderAccount() {
     database of users. Keys live only on your devices; purchases live on the chain and on permanent storage.</p>
     <div class="card"><h2>Wallet</h2><div class="kv" id="acct-wallet">not connected</div></div>
     <div class="card"><h2>Frehold identity</h2><div class="kv" id="acct-profile">checking chain…</div></div>
+    <div class="card"><h2>Wallet policy</h2>
+      <p>Any wallet works here — extensions, mobile apps, or hardware like the Tangem ring —
+      as long as it speaks the standard protocols and supports Polygon.</p></div>
     <div class="card"><h2>Decryption keys (this device)</h2>
       <p>Generated locally, never sent anywhere except as a public key at purchase.
       <b>Export &amp; back them up</b> — they're coming to this page soon.</p></div>`;
