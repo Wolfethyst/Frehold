@@ -440,10 +440,11 @@ window.read = async function (idx) {
     const addr = await connectWallet();
     const V = await verifier();
     const challenge = V.ownershipChallenge(receipt.license);
-    const hexMsg = "0x" + Array.from(new TextEncoder().encode(challenge))
-      .map((b) => b.toString(16).padStart(2, "0")).join("");
+    // challenge is ALREADY the 0x-hex payload to sign — pass through unchanged.
+    // (Double-encoding here signs the hex string's characters; verification
+    // correctly rejects that. Regression from the SIWE hex-fix era.)
     if (!PROVIDER) { connectWallet(); throw new Error("Connect a wallet to prove ownership."); }
-    const sig = await PROVIDER.request({ method: "personal_sign", params: [hexMsg, addr] });
+    const sig = await PROVIDER.request({ method: "personal_sign", params: [challenge, addr] });
     msg("Signature verified — decrypting locally…", true);
     const plaintext = await V.verifyAndDecrypt({
       license: receipt.license, buyerSignature: sig, decryptionSecret: KEYPAIR.secret,
