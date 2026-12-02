@@ -5,3 +5,10 @@ cache/
 .env
 *.local
 .env
+keys.json
+*.vault.json
+*.envelope.json
+receipt.json
+*.dec
+dist/
+
