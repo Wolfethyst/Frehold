@@ -89,8 +89,12 @@ frehold sell title.vault.json --to buyer-keys.json --buyer-address 0x… → rec
   crypto). KEY DECISION TO SETTLE: operator-pays-storage vs creator-pays.
   Lean: operator pays at publish (frictionless), fee folded into list price.
 
-### Sequencing (unchanged core path)
-1. Storefront polish
-2. Payment/split contract (treasury = dedicated Tangem card set)
-3. BBA publish real + sale #001
-4. THEN embedded wallets + creator dashboard (post-first-sale UX layer)
+### Sequencing (REVISED Dec 2026 — Caiden's call)
+1. Storefront polish (visual + flow completeness)
+2. Creator dashboard (list/publish/sales views) — Caiden dogfoods the FULL
+   creator flow himself before any sale: same tooling any other creator uses,
+   so bugs/annoyances surface on founder, not on creator #002.
+3. Payment/split contract (treasury = dedicated Tangem card set)
+4. Embedded wallets (buyer frictionless door)
+5. Sale #001 — happens only once the whole flow is polished; no manual-CLI-
+   shortcut-to-first-sale. Content readiness is a parallel track.
