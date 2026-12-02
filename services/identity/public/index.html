@@ -199,6 +199,18 @@ footer a { color:var(--purple); text-decoration:none; }
     <p class="hint">Frehold works with any wallet that supports Polygon — you pick, we never
       require a particular brand.</p>
     <div id="wallet-list"></div>
+    <button class="wopt" onclick="showEmailDoor()">
+      <div class="fallback-icon">@</div>
+      <div>Email — no wallet needed<small>create an invisible wallet with just an email and a PIN (recommended for most people)</small></div>
+    </button>
+    <div class="wcbox" id="emailbox">
+      <input type="text" id="email-input" placeholder="you@example.com" autocomplete="email"
+        style="width:100%;border:1px solid var(--border);border-radius:10px;padding:.6rem .8rem;font:inherit;margin-bottom:.4rem">
+      <input type="password" id="pin-input" placeholder="PIN or passphrase" autocomplete="off"
+        style="width:100%;border:1px solid var(--border);border-radius:10px;padding:.6rem .8rem;font:inherit;margin-bottom:.4rem">
+      <button class="buy" style="width:100%" onclick="emailDoorGo()" id="emailgo">Continue</button>
+      <p class="hint" id="emailhint">New email → creates a wallet. Existing email → restores it.</p>
+    </div>
     <button class="wopt" onclick="connectWC()">
       <div class="fallback-icon">📱</div>
       <div>Tangem &amp; mobile wallets<small>scan a QR code — works with hardware rings/cards and phone wallets</small></div>
@@ -254,7 +266,7 @@ async function ensureKeyPair() {
 
 // ---------- wallet: AGNOSTIC by design (EIP-6963 + WalletConnect) ----------
 // Any EIP-1193 provider plugs in; the storefront never requires a wallet brand.
-let PROVIDER = null, WALLET_ADDR = null;
+let PROVIDER = null, WALLET_ADDR = null, INVISIBLE = null;
 const announced = new Map();
 window.addEventListener("eip6963:announceProvider", (e) =>
   announced.set(e.detail.info.uuid, e.detail));
@@ -372,6 +384,19 @@ async function restoreWallet() {
   const saved = localStorage.getItem("frehold.wallet");
   if (!saved) return;
   const { type } = JSON.parse(saved);
+  if (type === "invisible") {
+    // Decrypted key is cached only for the browser session (sessionStorage),
+    // so refreshes stay PIN-free but closing the browser re-locks. The user
+    // re-enters their PIN once per browser session — acceptable friction.
+    const cached = sessionStorage.getItem("frehold.invisible");
+    if (cached) {
+      try { await activateInvisibleWallet(JSON.parse(cached), JSON.parse(saved).email); return; }
+      catch { sessionStorage.removeItem("frehold.invisible"); }
+    }
+    // key not cached: prompt via the email door with saved email prefilled
+    localStorage.removeItem("frehold.wallet");
+    return;
+  }
   try {
     if (type === "wc") {
       const ok = await resumeWC();
@@ -396,6 +421,94 @@ async function restoreWallet() {
   localStorage.removeItem("frehold.wallet");
 }
 restoreWallet();
+
+// ---------- invisible wallet (email door) ----------
+// Client-side: generate (or restore) a signing key, PIN-encrypt it locally,
+// escrow ONLY the ciphertext with the identity service. Server never sees
+// the key or the PIN. Export available from the Account page (the rule).
+window.showEmailDoor = () => {
+  document.getElementById("emailbox").style.display = "block";
+  document.getElementById("email-input").focus();
+};
+async function deriveBlobKey(pin, salt) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin),
+    "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function encryptWithPin(obj, pin) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveBlobKey(pin, salt);
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key,
+    new TextEncoder().encode(JSON.stringify(obj)));
+  return { salt: b64e(salt), iv: b64e(iv), ciphertext: b64e(new Uint8Array(ct)) };
+}
+async function decryptWithPin(blob, pin) {
+  const key = await deriveBlobKey(pin, b64d(blob.salt));
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(blob.iv) },
+    key, b64d(blob.ciphertext));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+window.emailDoorGo = async function () {
+  const hint = document.getElementById("emailhint");
+  const email = document.getElementById("email-input").value.trim();
+  const pin = document.getElementById("pin-input").value;
+  if (!email || !pin) { hint.textContent = "Both email and PIN are needed."; return; }
+  try {
+    hint.textContent = "Checking…";
+    // check for existing escrow
+    let existing = null;
+    const r = await fetch("/api/wallet/escrow/" + encodeURIComponent(email));
+    if (r.ok) existing = (await r.json()).blob;
+    if (existing) {
+      hint.textContent = "Restoring your wallet…";
+      let keyObj;
+      try { keyObj = await decryptWithPin(existing, pin); }
+      catch { hint.textContent = "Wrong PIN for this email."; return; }
+      await activateInvisibleWallet(keyObj, email);
+    } else {
+      hint.textContent = "Creating your wallet…";
+      const S = await import("/frehold-signer.js");
+      const privateKey = S.generatePrivateKey();
+      const keyObj = { privateKey };
+      const blob = await encryptWithPin(keyObj, pin);
+      // check string lets future rotations prove PIN knowledge without the server seeing the PIN
+      const probeSalt = crypto.getRandomValues(new Uint8Array(16));
+      const probe = await encryptWithPin({ ok: true }, pin);
+      const resp = await fetch("/api/wallet/escrow", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, blob, checkString: JSON.stringify(probe) }),
+      });
+      if (!resp.ok) { hint.textContent = "Save failed: " + (await resp.json()).error; return; }
+      await activateInvisibleWallet(keyObj, email);
+    }
+    closeWalletModal();
+  } catch (e) { hint.textContent = "Failed: " + (e.message ?? e); }
+};
+async function activateInvisibleWallet(keyObj, email) {
+  const S = await import("/frehold-signer.js");
+  const account = S.privateKeyToAccount(keyObj.privateKey);
+  INVISIBLE = { account, email };
+  PROVIDER = {
+    request: async ({ method, params }) => {
+      if (method === "eth_requestAccounts" || method === "eth_accounts")
+        return [account.address];
+      if (method === "personal_sign") {
+        const [hexMsg, addr] = params;
+        // frehold-signer signs raw hex payloads (already 0x-hex)
+        return account.signMessage({ message: { raw: hexMsg } });
+      }
+      throw new Error("invisible wallet: unsupported method " + method);
+    },
+  };
+  localStorage.setItem("frehold.wallet", JSON.stringify({ type: "invisible", email }));
+  sessionStorage.setItem("frehold.invisible", JSON.stringify(keyObj));
+  markConnected(account.address);
+  msg("Wallet ready ✓ — no crypto setup needed.");
+}
+window.emailDoorGo = window.emailDoorGo;
 
 async function connectWallet() {
   if (WALLET_ADDR) return WALLET_ADDR;

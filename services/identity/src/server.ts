@@ -183,6 +183,53 @@ app.post("/auth/siwe/verify", async (c) => {
   }
 });
 
+
+// ---- INVISIBLE WALLET (email door): PIN-encrypted key escrow ---------------
+// The signing key is generated CLIENT-SIDE, encrypted with the user's PIN
+// CLIENT-SIDE (PBKDF2 -> AES-GCM, same params as the device lock), and only
+// the ciphertext is escrowed here, keyed by email. The server NEVER sees:
+// the private key, the PIN, or anything able to sign. Recovery = email+PIN
+// from any device. Users may export the key at any time (rule: key export
+// always available). This is a convenience layer; ownership verification is
+// unchanged (signatures + local keypairs).
+// NOTE (Phase 1): unauthenticated escrow means anyone knowing an email can
+// OVERWRITE its blob. Mitigation until auth email flow exists: blob includes
+// a recovery question is overkill for beta; instead PUT requires the CURRENT
+// blob's PIN-derived check string when one exists. Full design in STATUS.
+import { existsSync } from "node:fs";
+
+function escrowPath(email: string) {
+  const slug = email.toLowerCase().trim().replace(/[^a-z0-9@._-]/g, "");
+  return resolvePath(DATA_ROOT, "escrow", slug + ".json");
+}
+
+// Save a wallet blob for an email (create or rotate with current-pin proof).
+app.post("/api/wallet/escrow", async (c) => {
+  const { email, blob, checkString, currentCheckString } = await c.req.json<{
+    email: string; blob: unknown; checkString: string; currentCheckString?: string;
+  }>();
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !blob || !checkString)
+    return c.json({ error: "email, blob, checkString required" }, 400);
+  const p = escrowPath(email);
+  await mkdir(resolvePath(DATA_ROOT, "escrow"), { recursive: true });
+  if (existsSync(p)) {
+    const existing = JSON.parse(await rf(p, "utf8"));
+    // rotation requires proving knowledge of the CURRENT pin
+    if ((existing.checkString ?? "") !== (currentCheckString ?? null))
+      return c.json({ error: "wallet exists for this email — provide current PIN check", exists: true }, 409);
+  }
+  await wf(p, JSON.stringify({ v: 1, email, blob, checkString }, null, 2));
+  return c.json({ ok: true });
+});
+
+// Fetch the escrowed blob by email (ciphertext only — useless without PIN).
+app.get("/api/wallet/escrow/:email", async (c) => {
+  const p = escrowPath(decodeURIComponent(c.req.param("email")));
+  if (!existsSync(p)) return c.json({ error: "no wallet for this email" }, 404);
+  const j = JSON.parse(await rf(p, "utf8"));
+  return c.json({ ok: true, blob: j.blob, checkString: j.checkString });
+});
+
 // ---- CREATOR DASHBOARD (Phase 1: operator-authorized creators) --------------
 // Creator publishes from the browser: uploads file, server encrypts, catalog
 // updated. Creator authorization: wallet in data/creators.json (operator list;

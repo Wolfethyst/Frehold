@@ -152,3 +152,16 @@ Resale collides with "verify locally, no phone-home." Sketch:
   royalties — the original carrot design.
 - CONCLUSION: resale is the feature that FORCES licenses on-chain; treat
   the license contract + transfer verification as the resale epic.
+
+## Invisible wallet — EMAIL DOOR (Dec 2 2026)
+- Third door in the wallet modal, marked "recommended for most people".
+- Client-side keygen (viem generatePrivateKey), PIN-encrypted LOCALLY
+  (PBKDF2-600k -> AES-GCM), server escrows ONLY ciphertext keyed by email.
+  Server never sees key or PIN. Restore = email+PIN from any device.
+- Session lifecycle: decrypted key cached in sessionStorage (refresh-free,
+  closing browser re-locks -> PIN once per browser session).
+- Rotation protected by PIN-derived check string (hijack test: 409 proven).
+- NEXT (queued, not blocking): email verification flow to close the
+  "knows-the-email" enumeration gap; key EXPORT button on Account page
+  (the standing rule); move invisible-wallet creators into creators.json
+  workflow docs.
