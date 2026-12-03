@@ -294,3 +294,75 @@ Settled shape, so the license-contract epic starts from a complete picture:
   storage, creator-funded).
 - Community: FOLLOW/FAVORITE creators (settled same night) — see commit;
   client-side follow list, Following section in storefront.
+
+## FOUNDING COMMITMENTS (Dec 3 2026, doctrine session)
+MISSION (leads all future docs): Frehold exists to prove that resellable
+digital goods and permanent licenses can be profitable. Revenue sustains
+the proof; it is not the purpose of it. The proof must look boring —
+success via hype/speculation would falsify the thesis.
+- PLATFORM IDENTITY: a MEDIA DISTRIBUTION PLATFORM, never a social
+  platform. Feature test: "does this help a work reach a buyer, or does
+  it harvest attention?" Posts stay creator-page announcements; NO
+  global feeds, no engagement metrics — that's the drift alarm for this
+  lane (parallel to "downloads stay primary" for streaming).
+- SUBSCRIPTIONS: banned, both sides, forever. Creators may run Patreon
+  elsewhere; Frehold never builds recurring-revenue machinery. No
+  "tip to unlock" either — tips must never gate content.
+- TIPS: 100% to creator, ZERO platform cut, ENCODED in the payment
+  contract (verifiable constant, not policy). Frehold ideally never
+  HOLDS tip funds (contract routes buyer->creator directly). Rail-
+  routing: crypto to crypto-wanting creators, fiat to fiat-wanting —
+  four-cell desire matrix, mismatches need conversion (off-ramps are
+  the ugly one, KYC/fees/latency). Pilot-era simplification: one rail
+  per transaction, no auto-conversion; revisit at volume.
+- MARKETING DOCTRINE: SHOW, don't tell. No comparative advertising, no
+  dunking on Amazon/Gumroad, no "we're better" claims — the product is
+  the argument; receipts recruit. Video demo format: buy -> read ->
+  "this file can never be taken away" -> registry link. No crypto-zoo.
+- CRYPTO-ZOO PROHIBITION (explicit, platform-wide, permanent):
+  No platform/utility/reward tokens of any kind. No NFTs, no
+  collectibles, no limited-edition scarcity plays. No speculation
+  features (price history, rarity, floor prices, trading dashboards).
+  No crypto promotion/partnerships/airdrops. No token-gated content.
+  Blockchain is PLUMBING (Polygon records, Arweave storage) — never
+  a product, never a presence. Buyer flow for normal users contains
+  ZERO crypto: email+PIN account, card payment, no wallet required.
+  Crypto is an implementation detail and an optional door. Positioning:
+  "permanent version of standard distribution platforms, not a crypto
+  zoo." One-liner: we use permanent public infrastructure the way a
+  bank uses a database — you'll never be asked to buy, hold, trade,
+  or care about a token.
+- RESALE UNDERCUT STRESS-TEST (passed on paper): can the used market
+  undercut primary? Only if design is passive — every precondition is
+  already countered: encoded royalties (creator paid on every resale),
+  used supply capped by definition (every used copy was a paid new
+  sale), infinite mint (used can only discount primary, never replace),
+  time-value segmentation (launch buyers pay new), creators reprice
+  freely (used premium self-clears), quiet marketplace merchandising
+  (no used-price badges on store cards). SHARP EDGE to monitor: short
+  consumable works face fastest resale velocity (near-perfect
+  substitutes) — treat as per-title pricing wisdom, NOT platform
+  restrictions.
+- CREATOR INCENTIVE AUDIT: terms are the strongest in the industry
+  (95%, permanence, resale royalties, no lock-in). The two REAL gaps:
+  (1) no audience — pilot pitch is DIVERSION not discovery ("you
+  already have readers; send them here, keep more of every sale");
+  (2) NO PAYMENT RAILS YET — the load-bearing creator incentive; even
+  a manual interim weekly settlement ("operator reconciles and pays
+  out") is a legitimate pilot-era answer and must precede real creator
+  recruitment. Dogfood sale #001 is the case study that recruits #002.
+
+## BETA LAUNCH PLAN (Dec 3 2026)
+- YouTube Short/video at launch: demo-first format. Beta tag in header
+  + footer note. Signup sheet -> operator approval -> verification
+  email -> verified = approved to create account. KEY INSIGHT: the
+  email verification flow (owed since the security audit — closes the
+  escrow enumeration gap) IS the beta whitelist for email-door users,
+  because the invisible wallet has no address until first sign-in —
+  whitelisting must gate the DOOR (escrow creation), not the address.
+  Wallet-based signins: shared invite code in video description.
+  Needs an outbound email sender (Resend/Postmark or SMTP) — .env cred.
+- Build order: mega-commit -> email verification + beta gating -> beta
+  tag + waitlist -> payment interim -> creator pages (public #/creator/
+  <address>, names+taglines in creators.json, then later announcements/
+  posts — Arweave-stored, never a global feed).
