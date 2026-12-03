@@ -1,10 +1,7 @@
 // View switching + the five views: store, library, account, dashboard.
 // Each sub-view lives in its own module; this file only routes.
 import { escapeHtml, coverStyle, initial } from "./helpers.js";
-import { keypairLocked } from "./lock.js";
-import { exportKeys, importKeys } from "./keys.js";
-import { keypairLocked } from "./lock.js";
-import { exportKeys, importKeys } from "./keys.js";
+import { getFollows, isFollowing } from "./helpers.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
 import { state, SESSION_PROOF, sessionProofValid } from "./state.js";
@@ -73,6 +70,17 @@ async function renderCatalog() {
     el.innerHTML += `<div class="empty"><div class="big">🕯️</div>The shelves await their first title.</div>`;
     return;
   }
+  // "From creators you follow" — client-side follow list (no account needed)
+  const follows = getFollows();
+  const followed = cat.titles.filter((t) => follows[t.creatorAddress]);
+  if (followed.length) {
+    el.insertAdjacentHTML("beforeend", `
+      <h2 class="section-head" style="margin:2rem 0 .8rem">★ From creators you follow</h2>`);
+    const fg = document.createElement("div"); fg.className = "grid";
+    fg.innerHTML = followed.map((t) => titleCard(t)).join("");
+    el.appendChild(fg);
+  }
+
   for (const sec of MEDIA_SECTIONS) {
     const titles = cat.titles.filter((t) => mediaLabel(t) === sec.key);
     el.insertAdjacentHTML("beforeend", `
@@ -100,6 +108,8 @@ function titleCard(t) {
         <p class="blurb">${escapeHtml(t.blurb ?? "")}</p>
         <div class="pricerow">
           <div class="price">$${t.priceUsd.toFixed(2)}<small>one payment · yours forever</small></div>
+          <button class="ghost" style="padding:.45rem .6rem" title="Follow this creator"
+            onclick="window.toggleFollow('${t.creatorAddress ?? ""}','${escapeHtml(t.title).replace(/'/g,"&#39;")}')">${isFollowing(t.creatorAddress) ? "★" : "☆"}</button>
           <button class="buy" onclick="window.buy('${t.id}')">Buy</button>
         </div>
       </div>
@@ -170,6 +180,8 @@ export async function renderAccount() {
       </div>
       <div id="import-status" class="hint" style="margin-top:.6rem"></div>
     </div>
+    <div class="card"><h2>Creators you follow</h2>
+      <p id="acct-follows">—</p></div>
     <div class="card"><h2>Library lock (theft protection)</h2>
       <div style="margin-top:.8rem">
         ${keypairLocked()
@@ -178,6 +190,10 @@ export async function renderAccount() {
           : `<button class="ghost" onclick="window.lockLibrary()">Lock library (theft protection)</button>
              <p style="margin-top:.4rem">Seals your decryption keys behind a passphrase on this device.</p>`}
       </div></div>`;
+  const fl = Object.entries(getFollows());
+  document.getElementById("acct-follows").innerHTML = fl.length
+    ? fl.map(([addr, f]) => `${escapeHtml(f.name ?? addr.slice(0, 10) + "…")} <button class="ghost" style="padding:.25rem .5rem;font-size:.75rem" onclick="window.toggleFollow('${addr}')">unfollow</button>`).join("<br>")
+    : "You're not following anyone yet — tap ☆ on any title.";
   document.getElementById("import-keys").addEventListener("change", async (e) => {
     const f = e.target.files[0]; if (!f) return;
     const st = document.getElementById("import-status");

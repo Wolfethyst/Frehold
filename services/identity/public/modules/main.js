@@ -8,6 +8,7 @@ import {
   showEmailDoor, emailDoorGo,
 } from "./wallet.js";
 import { buy } from "./buy.js";
+import { toggleFollow } from "./helpers.js";
 import { read, renderLibraryAsync } from "./read.js";
 import { lockLibrary, unlockLibrary } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
@@ -32,6 +33,7 @@ window.unlockLibrary = unlockLibrary;
 window.exportKeys = exportKeys;
 window.importKeys = importKeys;
 window.publishTitle = publishTitle;
+window.toggleFollow = (addr, name) => { toggleFollow(addr, name); show("store"); };
 window.PENDING_FILE = null;
 window.downloadReceipt = (i) =>
   downloadReceipt(JSON.parse(localStorage.getItem("frehold.library"))[i]);

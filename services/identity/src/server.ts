@@ -118,7 +118,17 @@ import { resolve as resolvePath, relative } from "node:path";
 const DATA_ROOT = resolvePath(process.env.FREHOLD_DATA_DIR ?? new URL("../data/", import.meta.url).pathname);
 async function catalog() {
   try {
-    return JSON.parse(await rf(resolvePath(DATA_ROOT, "catalog.json"), "utf8"));
+    const cat = JSON.parse(await rf(resolvePath(DATA_ROOT, "catalog.json"), "utf8"));
+    // Backfill creatorAddress from vaults for titles published before the
+    // field entered the catalog (follows need it; vaults always had it).
+    for (const t of cat.titles ?? []) {
+      if (t.creatorAddress || !t.vaultPath) continue;
+      try {
+        const v = JSON.parse(await rf(resolvePath(DATA_ROOT, t.vaultPath), "utf8"));
+        t.creatorAddress = v.creatorAddress ?? null;
+      } catch { /* vault unreadable -> leave unset; card hides follow star */ }
+    }
+    return cat;
   } catch (e) { console.error("catalog read failed:", e?.message, "DATA_ROOT:", DATA_ROOT); return { titles: [] }; }
 }
 app.get("/api/catalog", async (c) => c.json(await catalog()));
@@ -379,7 +389,7 @@ app.post("/api/creator/upload", async (c) => {
 
   const cat = await catalog();
   cat.titles = cat.titles.filter((t: any) => t.id !== id);
-  cat.titles.push({ id, title, blurb, priceUsd, mediaType,
+  cat.titles.push({ id, title, blurb, priceUsd, mediaType, creatorAddress,
     envelopePath: `titles/${id}/envelope.json`, vaultPath: `titles/${id}/vault.json`,
     arweaveTx, storageMode });
   await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));

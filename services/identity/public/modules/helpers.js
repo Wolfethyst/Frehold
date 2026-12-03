@@ -29,3 +29,18 @@ export async function x25519() {
   if (!X) X = (await import("/noble-x25519.js")).x25519;
   return X;
 }
+
+// ---------- follows (client-side, like the library) ----------
+// Follows live ONLY on this device (localStorage), keyed by creator address.
+// No server state, no account needed — "your data on your device."
+export function getFollows() {
+  try { return JSON.parse(localStorage.getItem("frehold.follows") ?? "{}"); }
+  catch { return {}; }
+}
+export function isFollowing(creator) { return !!getFollows()[creator]; }
+export function toggleFollow(creator, name) {
+  const f = getFollows();
+  if (f[creator]) { delete f[creator]; msg("Unfollowed."); }
+  else { f[creator] = { name: name ?? null, ts: Date.now() }; msg("Following ✓"); }
+  localStorage.setItem("frehold.follows", JSON.stringify(f));
+}
