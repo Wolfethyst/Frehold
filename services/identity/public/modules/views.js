@@ -194,7 +194,7 @@ export async function renderAccount() {
   const fl = Object.entries(getFollows());
   document.getElementById("acct-follows").innerHTML = fl.length
     ? fl.map(([addr, f]) => `${escapeHtml(f.name ?? addr.slice(0, 10) + "…")} <button class="ghost" style="padding:.25rem .5rem;font-size:.75rem" onclick="window.toggleFollow('${addr}')">Unfollow</button>`).join("<br>")
-    : "You're not following anyone yet — tap ☆ on any title.";
+    : "Nothing yet — press Follow on any title.";
   document.getElementById("import-keys").addEventListener("change", async (e) => {
     const f = e.target.files[0]; if (!f) return;
     const st = document.getElementById("import-status");
