@@ -1,9 +1,9 @@
 // View switching + the five views: store, library, account, dashboard.
 // Each sub-view lives in its own module; this file only routes.
 import { escapeHtml, coverStyle, initial } from "./helpers.js";
-import { getFollows, isFollowing } from "./helpers.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
+import { getFollows, isFollowing } from "./helpers.js";
 import { state, SESSION_PROOF, sessionProofValid } from "./state.js";
 import { connectWallet } from "./wallet.js";
 

@@ -21,7 +21,8 @@ export function openWalletModal() {
   const list = document.getElementById("wallet-list");
   const opts = [...announced.values()];
   list.innerHTML = opts.length ? "" :
-    `<p class="hint" style="margin-bottom:.6rem">No browser wallets detected.</p>`;
+    `<p class="hint" style="margin-bottom:.6rem">No compatible browser extensions found.<br>
+      Extensions for other networks (Arweave, Solana, etc.) can\u2019t be used here.</p>`;
   opts.forEach(({ info, provider }) => {
     const b = document.createElement("button");
     b.className = "wopt";
@@ -116,7 +117,7 @@ export async function connectWC() {
     markConnected(addr);
     document.getElementById("wcbox").style.display = "none";
     msg("Device connected ✓");
-  } catch (e) { msg("WalletConnect failed: " + (e.message ?? e)); }
+  } catch (e) { msg("Connection failed: " + (e.message ?? e)); }
 }
 
 // ---- session restore on every page load ----
@@ -199,13 +200,13 @@ export async function emailDoorGo() {
     const r = await fetch("/api/wallet/escrow/" + encodeURIComponent(email));
     if (r.ok) existing = (await r.json()).blob;
     if (existing) {
-      hint.textContent = "Restoring your wallet…";
+      hint.textContent = "Signing you in…";
       let keyObj;
       try { keyObj = await decryptWithPin(existing, pin); }
       catch { hint.textContent = "Wrong PIN for this email."; return; }
       await activateInvisibleWallet(keyObj, email);
     } else {
-      hint.textContent = "Creating your wallet…";
+      hint.textContent = "Setting up your account…";
       const S = await import("/frehold-signer.js");
       const privateKey = S.generatePrivateKey();
       const keyObj = { privateKey };
