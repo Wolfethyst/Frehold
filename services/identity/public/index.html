@@ -188,22 +188,22 @@ footer a { color:var(--purple); text-decoration:none; }
 
 <footer>
   <b>You bought it. You should own it.</b><br>
-  Every purchase is permanent: encrypted content lives on permanent decentralized storage,
-  ownership is recorded on a public chain, and reading verifies locally — no phone-home, ever.<br>
-  Identity registry: <a href="https://polygonscan.com/address/0x435A80783E6a5C09DACb1b3746Aa913FE9DcF1D0">Polygon&nbsp;mainnet</a>
+  Every purchase is permanent: your copy lives on permanent storage that can never be revoked,
+  ownership is recorded where no company can take it back, and reading works offline on your device — forever.<br>
+  Ownership registry: <a href="https://polygonscan.com/address/0x435A80783E6a5C09DACb1b3746Aa913FE9DcF1D0">public, permanent, viewable by anyone</a>
 </footer>
 
 
 <!-- wallet chooser: any injected wallet (EIP-6963) or mobile/hardware via WalletConnect -->
 <div class="modal-bg" id="wallet-modal" onclick="if(event.target===this)closeWalletModal()">
   <div class="modal">
-    <h2>Choose your wallet</h2>
-    <p class="hint">Frehold works with any wallet that supports Polygon — you pick, we never
+    <h2>Sign in</h2>
+    <p class="hint">Already use a crypto wallet? Frehold works with any of them — you pick, we never
       require a particular brand.</p>
     <div id="wallet-list"></div>
     <button class="wopt" onclick="showEmailDoor()">
       <div class="fallback-icon">@</div>
-      <div>Email — no wallet needed<small>create an invisible wallet with just an email and a PIN (recommended for most people)</small></div>
+      <div>Email &amp; PIN <small>the simplest way in — recommended for most people</small></div>
     </button>
     <div class="wcbox" id="emailbox">
       <input type="text" id="email-input" placeholder="you@example.com" autocomplete="email"
@@ -211,15 +211,15 @@ footer a { color:var(--purple); text-decoration:none; }
       <input type="password" id="pin-input" placeholder="PIN or passphrase" autocomplete="off"
         style="width:100%;border:1px solid var(--border);border-radius:10px;padding:.6rem .8rem;font:inherit;margin-bottom:.4rem">
       <button class="buy" style="width:100%" onclick="emailDoorGo()" id="emailgo">Continue</button>
-      <p class="hint" id="emailhint">New email → creates a wallet. Existing email → restores it.</p>
+      <p class="hint" id="emailhint">New here? This creates your account. Returning? This signs you back in.</p>
     </div>
     <button class="wopt" onclick="connectWC()">
       <div class="fallback-icon">📱</div>
-      <div>Tangem &amp; mobile wallets<small>scan a QR code — works with hardware rings/cards and phone wallets</small></div>
+      <div>Mobile app or hardware device<small>scan a QR code — for people who use a crypto app or a hardware device like a ring or card</small></div>
     </button>
     <div class="wcbox" id="wcbox">
       <canvas id="wc-qr"></canvas>
-      <p class="hint">Open the Tangem app (or any WalletConnect-capable mobile wallet)
+      <p class="hint">Open your wallet app (works with Tangem and most others)
         → Settings → WalletConnect → scan this code.</p>
     </div>
   </div>

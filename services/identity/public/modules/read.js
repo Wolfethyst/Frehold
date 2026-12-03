@@ -12,7 +12,7 @@ export async function read(idx) {
   const el = document.getElementById("view-library");
   try {
     await ensureKeyPair();
-    msg("Fetching your copy…", true);
+    msg("Getting your copy…", true);
     const tid = receipt.titleId ?? receipt.title;
     const envJson = await (await fetch("/api/envelope/" + encodeURIComponent(tid))).json();
     const addr = await connectWallet();
@@ -21,17 +21,17 @@ export async function read(idx) {
     // challenge is ALREADY the 0x-hex payload to sign — pass through unchanged.
     // (Double-encoding here signs the hex string's characters; verification
     // correctly rejects that. Regression from the SIWE hex-fix era.)
-    if (!state.provider) { connectWallet(); throw new Error("Connect a wallet to prove ownership."); }
+    if (!state.provider) { connectWallet(); throw new Error("Sign in to open your library."); }
     let sig;
     if (sessionProofValid(addr)) {
       sig = SESSION_PROOF.sig; // verified this session already — no re-prompt
     } else {
-      msg("Proving ownership — one signature unlocks your whole library this session…", true);
+      msg("Quick security check — one confirmation unlocks your whole library this session…", true);
       sig = await requestWithTimeout(state.provider, "personal_sign", [challenge, addr], 60000,
-        "signature");
+        "confirmation");
       saveSessionProof({ wallet: addr, sig, ts: Date.now() });
     }
-    msg("Signature verified — decrypting locally…", true);
+    msg("Verified ✓ — opening your copy…", true);
     const plaintext = await V.verifyAndDecrypt({
       license: receipt.license, buyerSignature: sig, decryptionSecret: state.keypair.secret,
       wrappedContentKey: {

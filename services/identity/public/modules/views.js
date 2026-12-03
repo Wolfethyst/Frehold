@@ -154,21 +154,21 @@ export async function renderAccount() {
   const invisibleEmail = state.invisible ? state.invisible.email : null;
   el.innerHTML = `
     <h1>Account</h1>
-    <p class="sub" style="margin-bottom:1.5rem">Your account is your wallet — there is no Frehold
-    database of users. Keys live only on your devices; purchases live on the chain and on permanent storage.</p>
-    <div class="card"><h2>Wallet</h2><div class="kv" id="acct-wallet">not connected</div>
-      ${invisibleEmail ? `<p class="hint">invisible wallet · ${escapeHtml(invisibleEmail)}</p>` : ""}
+    <p class="sub" style="margin-bottom:1.5rem">Your account is yours alone — there is no Frehold
+    database of users. Your credentials live only on your devices; purchases live where no company can take them away.</p>
+    <div class="card"><h2>Signed in as</h2><div class="kv" id="acct-wallet">not signed in</div>
+      ${invisibleEmail ? `<p class="hint">email account · ${escapeHtml(invisibleEmail)}</p>` : ""}
     </div>
     <div class="card"><h2>Frehold identity</h2><div class="kv" id="acct-profile">checking chain…</div></div>
-    <div class="card"><h2>Wallet policy</h2>
-      <p>Any wallet works here — extensions, mobile apps, or hardware like the Tangem ring —
-      as long as it speaks the standard protocols and supports Polygon.</p></div>
-    <div class="card"><h2>Session verification</h2>
+    <div class="card"><h2>Using an existing crypto wallet?</h2>
+      <p>Any standard wallet works here — extensions, mobile apps, or hardware like the Tangem ring.
+      You're never locked into one provider.</p></div>
+    <div class="card"><h2>Security</h2>
       <p>${SESSION_PROOF && sessionProofValid(state.walletAddr)
-        ? "Library unlocked for this session — reads verify without re-signing."
-        : "Not yet verified — your first read this session asks for one signature."}</p></div>
+        ? "Library unlocked for this session — reading is smooth until you close your browser."
+        : "Extra security is on: your first read this session asks for one quick confirmation."}</p></div>
     <div class="card"><h2>Keys &amp; backup (this device)</h2>
-      <p>Your decryption keys are generated locally, never sent anywhere except as a public key
+      <p>Your access credentials are generated locally, never sent anywhere except anonymously
       at purchase. Back them up — <b>a backup file restores your whole library on any device.</b>
       Anyone with this file can read your library, so store it somewhere safe.</p>
       <div style="margin-top:.8rem;display:flex;gap:.7rem;flex-wrap:wrap">
@@ -222,7 +222,7 @@ export async function renderDashboard() {
   }
   el.innerHTML = `<h1>Creator Dashboard</h1>
     <p class="sub" style="margin-bottom:1.5rem">Publishing as <b>${state.walletAddr.slice(0,10)}…${state.walletAddr.slice(-4)}</b>.
-    Frehold handles encryption and permanent storage — you just upload and price.</p>
+    Frehold handles protection and permanent storage — you just upload and price.</p>
     <div class="dash-form">
       <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">Publish a title</h2>
         <span style="font-size:.75rem;color:var(--soft)">encrypted · permanent · non-revocable</span></div>

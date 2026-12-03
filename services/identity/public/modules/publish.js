@@ -16,15 +16,15 @@ export async function publishTitle() {
     const mediaType = document.getElementById("pub-media")?.value ?? "book";
     if (!file) return say("Choose a file first.");
     if (!title) return say("Give it a title.");
-    if (!state.provider) { connectWallet(); return say("Connect a wallet first."); }
+    if (!state.provider) { connectWallet(); return say("Sign in first."); }
     say("Hashing your file…");
     const buf = new Uint8Array(await file.arrayBuffer());
     const digestBuf = await crypto.subtle.digest("SHA-256", buf);
     const digest = [...new Uint8Array(digestBuf)].map(b=>b.toString(16).padStart(2,"0")).join("");
-    say("Signing ownership proof with your wallet…");
+    say("Confirming it\u2019s really you…");
     const toSign = "0x" + digest; // sign(sha256(file))
     const sig = await requestWithTimeout(state.provider, "personal_sign", [toSign, state.walletAddr], 60000,
-      "signature");
+      "confirmation");
     say("Encrypting & uploading…");
     const form = new FormData();
     form.append("file", new Blob([buf]), file.name);

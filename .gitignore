@@ -13,3 +13,5 @@ receipt.json
 dist/
 
 # operator runtime data (vaults contain content keys!) — but test title OK to track for now
+# operator runtime data (vaults contain content keys!) — never tracked
+services/identity/data/

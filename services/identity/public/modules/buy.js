@@ -7,10 +7,10 @@ import { ensureKeyPair } from "./keys.js";
 
 export async function buy(titleId) {
   try {
-    msg("Preparing your key…", true);
+    msg("Preparing your purchase…", true);
     await ensureKeyPair();
     const addr = await connectWallet();
-    msg("Wrapping your copy to " + addr.slice(0, 10) + "…", true);
+    msg("Making your personal copy…", true);
     const r = await fetch("/api/purchase/" + titleId, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ buyerPublicKeyBase64: b64e(state.keypair.publicKey), buyerAddress: addr }),

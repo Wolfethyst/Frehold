@@ -36,7 +36,7 @@ export function exportKeys() {
   const o = JSON.parse(raw);
   const pkg = {
     freholdExport: 1,
-    note: "Keep this file secret. It contains your decryption key. " +
+    note: "Keep this file safe. It\u2019s the key to your library. " +
       "Import it on any device (Account page) to restore your library.",
     keypair: { secret: o.secret, publicKey: o.publicKey },
     library: JSON.parse(localStorage.getItem("frehold.library") ?? "[]"),

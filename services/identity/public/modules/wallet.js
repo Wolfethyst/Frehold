@@ -41,13 +41,13 @@ export async function connectInjected(provider) {
   setWallet(provider, null);
   markConnected(accts[0]);
   localStorage.setItem("frehold.wallet", JSON.stringify({ type: "injected" }));
-  msg("Wallet connected ✓");
+  msg("Signed in ✓");
 }
 
 export async function connectWallet() {
   if (state.walletAddr) return state.walletAddr;
   openWalletModal();
-  throw new Error("Pick a wallet to continue.");
+  throw new Error("Sign in to continue.");
 }
 
 // ---- WalletConnect with SESSION PERSISTENCE ----
@@ -97,7 +97,7 @@ async function resumeWC() {
 export async function connectWC() {
   try {
     if (!window.WC_PROJECT_ID || window.WC_PROJECT_ID.includes("{{")) {
-      msg("WalletConnect not configured on this server yet.");
+      msg("This sign-in method isn\u2019t configured yet.");
       return;
     }
     document.getElementById("wcbox").style.display = "block";
@@ -108,14 +108,14 @@ export async function connectWC() {
     });
     const { default: QRCode } = await import("https://esm.sh/qrcode@1.5.4");
     QRCode.toCanvas(document.getElementById("wc-qr"), uri, { width: 220, margin: 1 });
-    msg("Pairing ready — approve in your wallet app…");
+    msg("Pairing ready — approve it in your app…");
     const session = await approval();
     const addr = session.namespaces.eip155.accounts[0].split(":")[2];
     setWallet(wcProvider(client, session.topic, addr), null);
     localStorage.setItem("frehold.wallet", JSON.stringify({ type: "wc" }));
     markConnected(addr);
     document.getElementById("wcbox").style.display = "none";
-    msg("Hardware/mobile wallet connected ✓");
+    msg("Device connected ✓");
   } catch (e) { msg("WalletConnect failed: " + (e.message ?? e)); }
 }
 
@@ -145,7 +145,7 @@ export async function restoreWallet() {
           localStorage.removeItem("frehold.wallet");
           const btn = document.getElementById("btn-connect");
           btn.classList.remove("connected"); btn.textContent = "Connect";
-          msg("Wallet disconnected — reconnect when ready.");
+          msg("Signed out — sign back in whenever you\u2019re ready.");
         });
         return;
       }
@@ -241,5 +241,5 @@ export async function activateInvisibleWallet(keyObj, email) {
   localStorage.setItem("frehold.wallet", JSON.stringify({ type: "invisible", email }));
   sessionStorage.setItem("frehold.invisible", JSON.stringify(keyObj));
   markConnected(account.address);
-  msg("Wallet ready ✓ — no crypto setup needed.");
+  msg("Account ready ✓ — that\u2019s all there was to it.");
 }
