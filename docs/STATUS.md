@@ -243,3 +243,54 @@ already medium-neutral (bytes + wrapped keys); only reader UX changes.
   Codec note: prefer VP9/AV1 to dodge patent-licensed HEVC/AAC terms.
 - SEQUENCING: books prove it -> audio (same reader pattern, no streaming
   needed) -> video era brings the streaming toggle -> games crown it.
+
+## Resale epic — settled design (Dec 2 2026, planning session; pre-contract)
+The marketplace ships DARK (FREHOLD_MARKETPLACE flag) until real listings exist.
+Settled shape, so the license-contract epic starts from a complete picture:
+- LISTING-BASED resale, not peer negotiation: owner lists at a price like a
+  creator publishes; buyer clicks Buy exactly like the primary store. No
+  offers/auctions (deliberately — invites haggling + flipper culture), no
+  address-entry risk (platform mediates key re-wrap through the service,
+  same as primary purchases). Locked-while-listed: listing locks the
+  seller's read access until delisted/bought (prevents double-dip; the
+  seller's old marked EXPORTS are unaffected — GOG caveat, priced in).
+- LOAD-BEARING REQUIREMENTS: (1) chain-verify ownership at READ time
+  (receipts become caches, not proof — resale is what forces licenses
+  on-chain); (2) an explicit reWrappedTo(newBuyerKey) contract event so the
+  reader confirms current key-holder == current license-holder.
+- FREE TITLES ($0) DO NOT CREATE RESELLABLE LICENSES — prevents
+  free-title farming listings.
+- DOUBLE-KEEP analysis (owner resells but keeps their old export): NOT a
+  threat. Seller nets a small personal-use discount; creator earns initial
+  sale + resale royalty (paid twice); buyer gets the verifiable original.
+  The license is the scarce good; plaintext is paper. No mitigation needed.
+- FLIPPERS: structurally starved, no countermeasures needed. Primary store
+  always sells at list price (infinite mint — no scarcity gaps); rational
+  resale price is below primary; above-list resale, if it ever happens,
+  still pays the creator royalty. No price-history/trending widgets anyway.
+- Royalty is a publish-time creator decision; claims/rightsholder epic must
+  share license-contract state (claim routing of resale royalties).
+- Anti-piracy/export stance: EXPORT WATERMARKING (client-side, mark at
+  decrypt-save only; in-player reading NEVER marked) — protocol-level
+  capability, CREATOR-OPTIONAL, DISCLOSED AT EXPORT, OFF BY DEFAULT, NOT IN
+  v1. Receipt format reserves the field now. Casual sharing is dead via
+  identity-bound encryption; determined exfiltration accepted (GOG model);
+  no surveillance, no forensic phone-home, ever.
+- PLAYERS: Frehold content needs protocol-aware players (inherent), but the
+  protocol is open (verifier package publishable to npm) — anyone can build
+  one forever; buyers may transcode decrypted copies freely. Protocol
+  stability (receipts valid forever) is a promise, not a preference.
+
+## Pricing policy additions (Dec 2 2026)
+- PRICE CHANGES SPLIT THREE WAYS: (1) creators repricing own titles —
+  FREE, forever, basic retail; (2) creator flash-sales/early-bird —
+  fine, creator-driven marketing, early supporters win; (3) PLATFORM-
+  SCHEDULED STORE-WIDE SALES — REJECTED as standing policy: scheduled
+  discounts train buyers to wait (Steam-sale trap), contradict honest-
+  pricing brand, and synchronize a catalog-wide value dip (the one
+  self-built flipper lever). "Prices are honest all year. Individual
+  creators can discount whenever they like — Frehold itself never trains
+  you to wait." No inventory-cost rationale exists anyway (pay-once
+  storage, creator-funded).
+- Community: FOLLOW/FAVORITE creators (settled same night) — see commit;
+  client-side follow list, Following section in storefront.
