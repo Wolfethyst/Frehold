@@ -13,6 +13,7 @@ export async function publishTitle() {
     const title = document.getElementById("pub-title").value.trim();
     const blurb = document.getElementById("pub-blurb").value.trim();
     const priceUsd = parseFloat(document.getElementById("pub-price").value || "0");
+    const mediaType = document.getElementById("pub-media")?.value ?? "book";
     if (!file) return say("Choose a file first.");
     if (!title) return say("Give it a title.");
     if (!state.provider) { connectWallet(); return say("Connect a wallet first."); }
@@ -30,6 +31,7 @@ export async function publishTitle() {
     form.append("title", title);
     form.append("blurb", blurb);
     form.append("priceUsd", String(priceUsd));
+    form.append("mediaType", mediaType);
     form.append("creatorAddress", state.walletAddr);
     form.append("creatorSig", sig);
     const r = await fetch("/api/creator/upload", { method: "POST", body: form });

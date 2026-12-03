@@ -5,6 +5,8 @@ import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
+import { keypairLocked } from "./lock.js";
+import { exportKeys, importKeys } from "./keys.js";
 import { state, SESSION_PROOF, sessionProofValid } from "./state.js";
 import { connectWallet } from "./wallet.js";
 
@@ -17,9 +19,43 @@ export function show(name) {
   if (name === "library") renderLibrary();
   if (name === "account") renderAccount();
   if (name === "dashboard") renderDashboard();
+  if (name === "market") renderMarket();
+}
+
+// ---------- resale marketplace (ships hidden until FREHOLD_MARKETPLACE=1) ----------
+export async function renderMarket() {
+  const el = document.getElementById("market");
+  el.innerHTML = `<h1>Marketplace</h1>
+    <p class="sub" style="margin-bottom:1.5rem">Resell titles you own. Sales happen directly between
+    owners — verified on-chain, irreversible once confirmed, and Frehold takes nothing.
+    Original creators keep their rightsholder share where applicable.</p>
+    <div id="market-list"><p class="sub">Loading…</p></div>`;
+  try {
+    const r = await fetch("/api/market/listings");
+    if (!r.ok) throw new Error("listings unavailable");
+    const j = await r.json();
+    const list = document.getElementById("market-list");
+    if (!j.listings?.length) {
+      list.innerHTML = `<div class="empty"><div class="big">🕊️</div>
+        Nothing listed for resale yet. The marketplace opens as owners list titles.</div>`;
+      return;
+    }
+    const grid = document.createElement("div"); grid.className = "grid";
+    grid.innerHTML = j.listings.map((t) => titleCard(t)).join("");
+    list.innerHTML = ""; list.appendChild(grid);
+  } catch {
+    document.getElementById("market-list").innerHTML =
+      `<div class="empty"><div class="big">📡</div>Listings are unavailable right now.</div>`;
+  }
 }
 
 // ---------- store ----------
+const MEDIA_SECTIONS = [
+  { key: "book",  label: "Books",  icon: "📖", empty: "The bookshelf awaits its first title." },
+  { key: "music", label: "Music",  icon: "🎵", empty: "No tracks on the shelf yet." },
+];
+const mediaLabel = (t) => (t.mediaType === "music" ? "music" : "book"); // default book
+
 async function renderCatalog() {
   const el = document.getElementById("catalog");
   el.innerHTML = `
@@ -27,7 +63,7 @@ async function renderCatalog() {
       <div class="crest"><span class="dot"></span> permanent · non-revocable · yours</div>
       <h1>The shelves</h1>
       <p class="sub">Every purchase here is a permanent copy. Not a license we can revoke,
-      not a stream we can switch off — a book that lives on your device, decryptable forever,
+      not a stream we can switch off — a file that lives on your device, decryptable forever,
       verified locally. One payment. Yours for keeps.</p>
     </div>`;
   let cat;
@@ -37,8 +73,23 @@ async function renderCatalog() {
     el.innerHTML += `<div class="empty"><div class="big">🕯️</div>The shelves await their first title.</div>`;
     return;
   }
-  const grid = document.createElement("div"); grid.className = "grid";
-  grid.innerHTML = cat.titles.map((t) => `
+  for (const sec of MEDIA_SECTIONS) {
+    const titles = cat.titles.filter((t) => mediaLabel(t) === sec.key);
+    el.insertAdjacentHTML("beforeend", `
+      <h2 class="section-head" style="margin:2rem 0 .8rem">${sec.icon} ${sec.label}
+        <span style="font-weight:400;color:var(--soft);font-size:.85rem">${titles.length ? titles.length + (titles.length === 1 ? " title" : " titles") : ""}</span></h2>`);
+    if (!titles.length) {
+      el.insertAdjacentHTML("beforeend", `<p class="sub" style="margin:-.4rem 0 1.2rem">${sec.empty}</p>`);
+      continue;
+    }
+    const grid = document.createElement("div"); grid.className = "grid";
+    grid.innerHTML = titles.map((t) => titleCard(t)).join("");
+    el.appendChild(grid);
+  }
+}
+
+function titleCard(t) {
+  return `
     <div class="book">
       <div class="cover" style="${coverStyle(t.title)}">
         <div class="initial">${initial(t.title)}</div>
@@ -52,8 +103,7 @@ async function renderCatalog() {
           <button class="buy" onclick="window.buy('${t.id}')">Buy</button>
         </div>
       </div>
-    </div>`).join("");
-  el.appendChild(grid);
+    </div>`;
 }
 
 export function saveReceipt(r) {
@@ -160,6 +210,11 @@ export async function renderDashboard() {
     <div class="dash-form">
       <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">Publish a title</h2>
         <span style="font-size:.75rem;color:var(--soft)">encrypted · permanent · non-revocable</span></div>
+      <label>Kind</label>
+      <select id="pub-media" style="padding:.55rem;border-radius:.5rem;background:var(--card);color:inherit;border:1px solid var(--line)">
+        <option value="book" selected>📖 Book</option>
+        <option value="music">🎵 Music</option>
+      </select>
       <label for="pub-title">Title</label>
       <input type="text" id="pub-title" maxlength="80" placeholder="The Ember Archive">
       <label for="pub-blurb">Blurb (shown on the store)</label>
@@ -169,10 +224,10 @@ export async function renderDashboard() {
       <div class="pricehint">List price includes processing — you keep the list price minus the platform fee. One payment, buyer owns forever.</div>
       <label>Your manuscript</label>
       <div class="filebox" id="pub-filebox" onclick="document.getElementById('pub-file').click()">
-        Drop a file here or click to choose<br><small>.pdf, .txt, .epub, .zip — encrypted on upload</small>
+        Drop a file here or click to choose<br><small>books: .pdf .txt .epub — music: .mp3 .flac .wav — encrypted on upload</small>
       </div>
       <input type="file" id="pub-file" style="display:none"
-        accept=".pdf,.txt,.epub,.zip,.md,.html">
+        accept=".pdf,.txt,.epub,.zip,.md,.html,.mp3,.flac,.wav,.ogg,.m4a">
       <div style="margin-top:1.2rem;display:flex;gap:.7rem;align-items:center">
         <button class="buy" id="pub-submit" onclick="window.publishTitle()">Publish</button>
         <span id="pub-status" style="font-size:.82rem;color:var(--soft)"></span>

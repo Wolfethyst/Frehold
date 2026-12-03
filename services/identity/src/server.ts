@@ -176,6 +176,14 @@ app.post("/api/purchase/:titleId", async (c) => {
 
 
 // Health: includes which registry we're a cache OF.
+// Feature flags surfaced to the storefront. The resale Marketplace ships
+// DARK by default — never promise a market with no product (Caiden's call).
+// Flip FREHOLD_MARKETPLACE=1 in .env when the resale license contract and
+// real listings exist.
+app.get("/api/features", (c) => c.json({
+  marketplace: process.env.FREHOLD_MARKETPLACE === "1",
+}));
+
 app.get("/health", (c) =>
   c.json({ ok: true, registry: registryAddress, chain: "polygon-mainnet" })
 );
@@ -317,6 +325,7 @@ app.post("/api/creator/upload", async (c) => {
   const title = String(form.get("title") ?? "");
   const blurb = String(form.get("blurb") ?? "");
   const priceUsd = Number(form.get("priceUsd") ?? 0);
+  const mediaType = String(form.get("mediaType") ?? "book") === "music" ? "music" : "book";
   const creatorAddress = String(form.get("creatorAddress") ?? "") as `0x${string}`;
   const creatorSig = String(form.get("creatorSig") ?? "") as `0x${string}`;
   if (!file || !title || !creatorAddress || !creatorSig)
@@ -364,13 +373,13 @@ app.post("/api/creator/upload", async (c) => {
   } catch (e) { console.error("Arweave upload failed, staying local:", (e as Error)?.message); }
 
   await wf(resolvePath(dir, "vault.json"), JSON.stringify({
-    v: 1, title, blurb, priceUsd, creatorAddress, license,
+    v: 1, title, blurb, priceUsd, mediaType, creatorAddress, license,
     contentKeyBase64: Buffer.from(contentKey).toString("base64"),
     arweaveTx, storageMode }, null, 2));
 
   const cat = await catalog();
   cat.titles = cat.titles.filter((t: any) => t.id !== id);
-  cat.titles.push({ id, title, blurb, priceUsd,
+  cat.titles.push({ id, title, blurb, priceUsd, mediaType,
     envelopePath: `titles/${id}/envelope.json`, vaultPath: `titles/${id}/vault.json`,
     arweaveTx, storageMode });
   await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));

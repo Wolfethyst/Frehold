@@ -37,4 +37,14 @@ window.downloadReceipt = (i) =>
   downloadReceipt(JSON.parse(localStorage.getItem("frehold.library"))[i]);
 
 restoreWallet();
+
+// Feature flags: unhide opt-in surfaces (resale marketplace ships dark).
+try {
+  const f = await (await fetch("/api/features")).json();
+  if (f.marketplace) {
+    const nb = document.getElementById("nav-market");
+    if (nb) nb.style.display = "";
+  }
+} catch { /* flags unreachable -> keep everything hidden */ }
+
 show("store");
