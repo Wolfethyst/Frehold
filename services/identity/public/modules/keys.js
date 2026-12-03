@@ -47,7 +47,7 @@ export function exportKeys() {
   a.href = URL.createObjectURL(blob);
   a.download = "frehold-backup-" + new Date().toISOString().slice(0, 10) + ".json";
   a.click();
-  msg("Backup exported ✓ — store it somewhere safe. It can decrypt your library.");
+  msg("Backup exported — store it somewhere safe. It can decrypt your library.");
 }
 
 export function importKeys(file) {
@@ -78,7 +78,7 @@ export function importKeys(file) {
           localStorage.setItem("frehold.library", JSON.stringify(existing));
         }
         await ensureKeyPair();
-        msg("Backup imported ✓ — library restored on this device.");
+        msg("Backup imported — library restored on this device.");
         resolve(true);
       } catch (e) { reject(e); }
     };

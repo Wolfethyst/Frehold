@@ -48,8 +48,8 @@ export async function renderMarket() {
 
 // ---------- store ----------
 const MEDIA_SECTIONS = [
-  { key: "book",  label: "Books",  icon: "📖", empty: "The bookshelf awaits its first title." },
-  { key: "music", label: "Music",  icon: "🎵", empty: "No tracks on the shelf yet." },
+  { key: "book",  label: "Books", empty: "The bookshelf awaits its first title." },
+  { key: "music", label: "Music", empty: "No music on the shelf yet." },
 ];
 const mediaLabel = (t) => (t.mediaType === "music" ? "music" : "book"); // default book
 
@@ -67,7 +67,7 @@ async function renderCatalog() {
   try { cat = await (await fetch("/api/catalog")).json(); }
   catch { el.innerHTML += `<div class="empty"><div class="big">📡</div>Couldn't reach the store. Try refreshing.</div>`; return; }
   if (!cat.titles.length) {
-    el.innerHTML += `<div class="empty"><div class="big">🕯️</div>The shelves await their first title.</div>`;
+    el.innerHTML += `<div class="empty">The shelves await their first title.</div>`;
     return;
   }
   // "From creators you follow" — client-side follow list (no account needed)
@@ -75,7 +75,7 @@ async function renderCatalog() {
   const followed = cat.titles.filter((t) => follows[t.creatorAddress]);
   if (followed.length) {
     el.insertAdjacentHTML("beforeend", `
-      <h2 class="section-head" style="margin:2rem 0 .8rem">★ From creators you follow</h2>`);
+      <div class="label">From creators you follow</div>`);
     const fg = document.createElement("div"); fg.className = "grid";
     fg.innerHTML = followed.map((t) => titleCard(t)).join("");
     el.appendChild(fg);
@@ -84,8 +84,8 @@ async function renderCatalog() {
   for (const sec of MEDIA_SECTIONS) {
     const titles = cat.titles.filter((t) => mediaLabel(t) === sec.key);
     el.insertAdjacentHTML("beforeend", `
-      <h2 class="section-head" style="margin:2rem 0 .8rem">${sec.icon} ${sec.label}
-        <span style="font-weight:400;color:var(--soft);font-size:.85rem">${titles.length ? titles.length + (titles.length === 1 ? " title" : " titles") : ""}</span></h2>`);
+      <div class="label">${sec.label}
+        <span class="count">${titles.length ? titles.length + (titles.length === 1 ? " title" : " titles") : ""}</span></div>`);
     if (!titles.length) {
       el.insertAdjacentHTML("beforeend", `<p class="sub" style="margin:-.4rem 0 1.2rem">${sec.empty}</p>`);
       continue;
@@ -108,8 +108,8 @@ function titleCard(t) {
         <p class="blurb">${escapeHtml(t.blurb ?? "")}</p>
         <div class="pricerow">
           <div class="price">$${t.priceUsd.toFixed(2)}<small>one payment · yours forever</small></div>
-          <button class="ghost" style="padding:.45rem .6rem" title="Follow this creator"
-            onclick="window.toggleFollow('${t.creatorAddress ?? ""}','${escapeHtml(t.title).replace(/'/g,"&#39;")}')">${isFollowing(t.creatorAddress) ? "★" : "☆"}</button>
+          <button class="followbtn${isFollowing(t.creatorAddress) ? " on" : ""}" title="Follow this creator"
+            onclick="window.toggleFollow('${t.creatorAddress ?? ""}','${escapeHtml(t.title).replace(/'/g,"&#39;")}')">${isFollowing(t.creatorAddress) ? "Following" : "Follow"}</button>
           <button class="buy" onclick="window.buy('${t.id}')">Buy</button>
         </div>
       </div>
@@ -181,7 +181,8 @@ export async function renderAccount() {
       <div id="import-status" class="hint" style="margin-top:.6rem"></div>
     </div>
     <div class="card"><h2>Creators you follow</h2>
-      <p id="acct-follows">—</p></div>
+      <p id="acct-follows">—</p>
+      <p class="hint" style="font-size:.75rem;margin-top:.4rem">Follows live only on this device.</p></div>
     <div class="card"><h2>Library lock (theft protection)</h2>
       <div style="margin-top:.8rem">
         ${keypairLocked()
@@ -192,7 +193,7 @@ export async function renderAccount() {
       </div></div>`;
   const fl = Object.entries(getFollows());
   document.getElementById("acct-follows").innerHTML = fl.length
-    ? fl.map(([addr, f]) => `${escapeHtml(f.name ?? addr.slice(0, 10) + "…")} <button class="ghost" style="padding:.25rem .5rem;font-size:.75rem" onclick="window.toggleFollow('${addr}')">unfollow</button>`).join("<br>")
+    ? fl.map(([addr, f]) => `${escapeHtml(f.name ?? addr.slice(0, 10) + "…")} <button class="ghost" style="padding:.25rem .5rem;font-size:.75rem" onclick="window.toggleFollow('${addr}')">Unfollow</button>`).join("<br>")
     : "You're not following anyone yet — tap ☆ on any title.";
   document.getElementById("import-keys").addEventListener("change", async (e) => {
     const f = e.target.files[0]; if (!f) return;
@@ -228,8 +229,8 @@ export async function renderDashboard() {
         <span style="font-size:.75rem;color:var(--soft)">encrypted · permanent · non-revocable</span></div>
       <label>Kind</label>
       <select id="pub-media" style="padding:.55rem;border-radius:.5rem;background:var(--card);color:inherit;border:1px solid var(--line)">
-        <option value="book" selected>📖 Book</option>
-        <option value="music">🎵 Music</option>
+        <option value="book" selected>Book</option>
+        <option value="music">Music</option>
       </select>
       <label for="pub-title">Title</label>
       <input type="text" id="pub-title" maxlength="80" placeholder="The Ember Archive">

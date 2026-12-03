@@ -39,9 +39,9 @@ export async function publishTitle() {
     if (!r.ok) return say("Publish failed: " + (j.error ?? r.status));
     say("");
     if (j.storageMode === "arweave") {
-      msg(`Published ✓ — "${title}" is live and permanent (Arweave ${j.arweaveTx.slice(0, 10)}…).`);
+      msg(`Published — "${title}" is live and permanent (Arweave ${j.arweaveTx.slice(0, 10)}…).`);
     } else {
-      msg(`Published ✓ — "${title}" is live on the store (permanent storage uploads once ArDrive is configured).`);
+      msg(`Published — "${title}" is live on the store (permanent storage uploads once ArDrive is configured).`);
     }
     renderDashboard();
   } catch (e) { say("Failed: " + (e.message ?? e)); }

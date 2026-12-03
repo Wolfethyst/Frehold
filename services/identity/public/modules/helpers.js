@@ -41,6 +41,6 @@ export function isFollowing(creator) { return !!getFollows()[creator]; }
 export function toggleFollow(creator, name) {
   const f = getFollows();
   if (f[creator]) { delete f[creator]; msg("Unfollowed."); }
-  else { f[creator] = { name: name ?? null, ts: Date.now() }; msg("Following ✓"); }
+  else { f[creator] = { name: name ?? null, ts: Date.now() }; msg("Following"); }
   localStorage.setItem("frehold.follows", JSON.stringify(f));
 }

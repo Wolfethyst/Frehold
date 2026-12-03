@@ -31,7 +31,7 @@ export async function read(idx) {
         "confirmation");
       saveSessionProof({ wallet: addr, sig, ts: Date.now() });
     }
-    msg("Verified ✓ — opening your copy…", true);
+    msg("Verified — opening your copy…", true);
     const plaintext = await V.verifyAndDecrypt({
       license: receipt.license, buyerSignature: sig, decryptionSecret: state.keypair.secret,
       wrappedContentKey: {

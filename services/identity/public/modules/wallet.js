@@ -42,7 +42,7 @@ export async function connectInjected(provider) {
   setWallet(provider, null);
   markConnected(accts[0]);
   localStorage.setItem("frehold.wallet", JSON.stringify({ type: "injected" }));
-  msg("Signed in ✓");
+  msg("Signed in");
 }
 
 export async function connectWallet() {
@@ -116,7 +116,7 @@ export async function connectWC() {
     localStorage.setItem("frehold.wallet", JSON.stringify({ type: "wc" }));
     markConnected(addr);
     document.getElementById("wcbox").style.display = "none";
-    msg("Device connected ✓");
+    msg("Device connected");
   } catch (e) { msg("Connection failed: " + (e.message ?? e)); }
 }
 
@@ -242,5 +242,5 @@ export async function activateInvisibleWallet(keyObj, email) {
   localStorage.setItem("frehold.wallet", JSON.stringify({ type: "invisible", email }));
   sessionStorage.setItem("frehold.invisible", JSON.stringify(keyObj));
   markConnected(account.address);
-  msg("Account ready ✓ — that\u2019s all there was to it.");
+  msg("Account ready — that\u2019s all there was to it.");
 }

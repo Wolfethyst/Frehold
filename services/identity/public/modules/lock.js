@@ -35,7 +35,7 @@ export async function lockLibrary() {
     ciphertext: b64e(new Uint8Array(ct)) }));
   localStorage.removeItem("frehold.keypair");
   clearSessionProof();
-  msg("Library locked ✓ — passphrase required to read.");
+  msg("Library locked — passphrase required to read.");
   show("account");
 }
 
@@ -52,7 +52,7 @@ export async function unlockLibrary() {
     localStorage.removeItem("frehold.keypair.locked");
     const { ensureKeyPair } = await import("./keys.js"); // late import avoids the cycle
     await ensureKeyPair();
-    msg("Library unlocked ✓.");
+    msg("Library unlocked.");
     show("account");
   } catch { msg("Wrong passphrase — still locked."); }
 }

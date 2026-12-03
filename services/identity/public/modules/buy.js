@@ -20,7 +20,7 @@ export async function buy(titleId) {
     receipt.titleId = titleId;
     saveReceipt(receipt);
     downloadReceipt(receipt);
-    msg("Purchased ✓ — receipt downloaded. It never expires.");
+    msg("Purchased — receipt downloaded. It never expires.");
     show("library");
   } catch (e) { msg(e.message); }
 }
