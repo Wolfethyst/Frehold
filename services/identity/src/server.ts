@@ -26,6 +26,16 @@ const BETA_OUTBOX_TOKEN = process.env.FREHOLD_BETA_OUTBOX_TOKEN ?? "";
 
 
 const app = new Hono();
+import { cors } from "hono/cors";
+app.use("*", cors({
+  // The storefront lives on Arweave/ArNS; the identity service allows it to
+  // call the API cross-origin. Origins are configurable; default: allow the
+  // ArNS name and localhost for development.
+  origin: (process.env.FREHOLD_CORS_ORIGINS ??
+    "https://frehold.ar.io,http://localhost:8787,https://frehold.fly.dev").split(","),
+  allowMethods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
+  allowHeaders: ["Content-Type"],
+}));
 
 const rpcUrl = process.env.RPC_URL ?? "https://polygon-amoy-bor-rpc.publicnode.com";
 const registryAddress =
@@ -69,7 +79,7 @@ app.use("*", serveStatic({
 //   FREHOLD_ARWEAVE_KEYFILE=/path/to/wallet.json   (Wander JWK export)
 // Without it, publishing stores local-only (storageMode "local") and the
 // catalog records the slot for later backfill — publishing never hard-fails.
-import { TurboFactory, ArweaveSigner } from "@ardrive/turbo-sdk";
+import { TurboFactory, ArweaveSigner, EthereumSigner, X402Funding } from "@ardrive/turbo-sdk";
 import { readFileSync } from "node:fs";
 
 import { writeFileSync } from "node:fs";
@@ -91,13 +101,43 @@ interface ArweaveResult {
   arweaveTx: string | null; storageMode: "arweave" | "local";
 }
 
+
+// x402: pay per-upload in USDC on Base with the fee key. maxMUSDCAmount
+// bounds a single upload at $5 so a runaway loop can never drain the tank.
+async function x402Funding(): Promise<X402Funding | undefined> {
+  const evmFeeKey = process.env.FREHOLD_X402_KEY ?? process.env.FREHOLD_PUBLISHER_KEY ?? "";
+  if (!evmFeeKey) return undefined;
+  // x402 needs a VIEM wallet client as the funding signer (probe-verified:
+  // the arbundles EthereumSigner form fails with "Invalid evm wallet client").
+  const { createWalletClient, http } = await import("viem");
+  const { privateKeyToAccount } = await import("viem/accounts");
+  const { base } = await import("viem/chains");
+  const account = privateKeyToAccount(evmFeeKey.startsWith("0x") ? evmFeeKey : "0x" + evmFeeKey);
+  return new X402Funding({
+    signer: createWalletClient({ account, chain: base, transport: http() }),
+    maxMUSDCAmount: 10_000_000, // micro-USDC: caps any single upload at $10
+  });
+}
+
 let turboClient: ReturnType<typeof TurboFactory.authenticated> | null = null;
-function getTurboClient() {
+let turboClientInit: Promise<ReturnType<typeof TurboFactory.authenticated> | null> | null = null;
+async function getTurboClient(): Promise<ReturnType<typeof TurboFactory.authenticated> | null> {
   if (turboClient) return turboClient;
   if (!ARWEAVE_KEYFILE) return null;
-  const jwk = JSON.parse(readFileSync(ARWEAVE_KEYFILE, "utf8"));
-  turboClient = TurboFactory.authenticated({ signer: new ArweaveSigner(jwk) });
-  return turboClient;
+  if (turboClientInit) return turboClientInit;
+  turboClientInit = (async () => {
+    const fund = await x402Funding();
+    const evmFeeKey = process.env.FREHOLD_X402_KEY ?? process.env.FREHOLD_PUBLISHER_KEY ?? "";
+    const jwk2 = JSON.parse(readFileSync(ARWEAVE_KEYFILE, "utf8"));
+    turboClient = TurboFactory.authenticated({
+      signer: fund && evmFeeKey
+        ? new EthereumSigner(evmFeeKey.startsWith("0x") ? evmFeeKey : "0x" + evmFeeKey)
+        : new ArweaveSigner(jwk2),
+      token: fund ? "base-usdc" : "arweave",
+    });
+    return turboClient;
+  })();
+  return turboClientInit;
 }
 
 // DUAL-WRITE (permanence rung 3): at purchase, the wrapped key ALSO goes to
@@ -109,7 +149,7 @@ function getTurboClient() {
 async function uploadWrappedKeyToArweave(
   wrappedB64: any, titleId: string, buyerAddress: string,
 ): Promise<ArweaveResult> {
-  const turbo = getTurboClient();
+  const turbo = await getTurboClient();
   if (!turbo) return { arweaveTx: null, storageMode: "local" };
   try {
     const buf = Buffer.from(JSON.stringify({
@@ -141,7 +181,7 @@ async function uploadEnvelopeToArweave(envBytes: Uint8Array, _titleId: string): 
   // Official SDK path: uploadFile signs the data item with the operator
   // wallet and posts via Turbo (credits spent automatically). Tags make the
   // operator address's upload history an auditable Frehold storage ledger.
-  const turbo = getTurboClient();
+  const turbo = await getTurboClient();
   if (!turbo) return { arweaveTx: null, storageMode: "local" };
   try {
     const buf = Buffer.from(envBytes);
@@ -990,6 +1030,82 @@ app.get("/api/creator/titles/:wallet", async (c) => {
 
 
 import { serve } from "@hono/node-server";
+// ---------------------------------------------------------------------------
+// PERMAWEB SITE DEPLOYMENT (operator tool, runs on demand via env flag).
+// Uploads the static storefront (public/) to Arweave as a multi-file Permaweb
+// site: each file is its own data item; an index manifest maps "/" and module
+// paths to their TXIDs. Prints the MANIFEST TXID for ArNS to point at.
+// ---------------------------------------------------------------------------
+import { readdirSync, statSync } from "node:fs";
+
+async function deployStorefront() {
+  const turbo = await getTurboClient();
+  if (!turbo) { console.error("deploy-storefront: no Arweave keyfile configured"); process.exit(1); }
+  const pubRoot = resolvePath(process.cwd(), new URL("../public/", import.meta.url).pathname);
+  const files: { path: string; tx: string }[] = [];
+  const walk = (dir: string, prefix = "") => {
+    for (const name of readdirSync(dir)) {
+      const full = resolvePath(dir, name);
+      if (statSync(full).isDirectory()) walk(full, prefix + name + "/");
+      else files.push({ path: prefix + name, tx: "" });
+    }
+  };
+  walk(pubRoot);
+  console.log(`deploy-storefront: uploading ${files.length} files...`);
+  for (const f of files) {
+    const bytes = new Uint8Array(await rf(resolvePath(pubRoot, f.path)));
+    const contentType = f.path.endsWith(".html") ? "text/html"
+      : f.path.endsWith(".js") ? "text/javascript"
+      : f.path.endsWith(".css") ? "text/css"
+      : f.path.endsWith(".svg") ? "image/svg+xml" : "application/octet-stream";
+    const up = await turbo.uploadFile({
+      fileStreamFactory: () => Buffer.from(bytes),
+      fileSizeFactory: () => bytes.byteLength,
+      fundingMode: await x402Funding(),
+      dataItemOpts: { tags: [
+        { name: "Content-Type", value: contentType },
+        { name: "App-Name", value: "Frehold" },
+        { name: "Frehold-Type", value: "site-file" },
+      ] },
+    });
+    f.tx = up.id;
+    console.log("  ", f.path, "->", f.tx);
+  }
+  // Path manifest (arweave/paths v0.1.0): gateways only resolve a multi-file
+  // site when the manifest is tagged application/x.arweave-manifest+json and
+  // paths map "/"-relative keys -> { id }. index.html becomes "/".
+  const manifestPaths: Record<string, { id: string }> = {};
+  for (const f of files) {
+    const p = f.path === "index.html" ? "/" : f.path.replace(/^\/+/, "");
+    manifestPaths[p] = { id: f.tx };
+  }
+  const manifestData = JSON.stringify({
+    manifest: "arweave/paths",
+    version: "0.1.0",
+    index: { path: "/" },
+    paths: manifestPaths,
+  });
+  const mani = await turbo.uploadFile({
+    fileStreamFactory: () => Buffer.from(manifestData, "utf8"),
+    fileSizeFactory: () => Buffer.byteLength(manifestData, "utf8"),
+    fundingMode: await x402Funding(),
+    dataItemOpts: { tags: [
+      { name: "Content-Type", value: "application/x.arweave-manifest+json" },
+      { name: "App-Name", value: "Frehold" },
+      { name: "Frehold-Type", value: "site-manifest" },
+    ] },
+  });
+  console.log("\nMANIFEST TXID (point ArNS frehold.ar.io at this):");
+  console.log(mani.id);
+  console.log("\nFile TXIDs for reference:");
+  for (const f of files) console.log(" ", f.path, f.tx);
+  process.exit(0);
+}
+
+if (process.env.FREHOLD_DEPLOY_STOREFRONT === "1") {
+  deployStorefront().catch((e) => { console.error(e); process.exit(1); });
+}
+
 const port = Number(process.env.PORT ?? 8787);
 if (process.env.NODE_ENV === "test") {
   // under vitest, tests drive app.fetch in-process; no listener
