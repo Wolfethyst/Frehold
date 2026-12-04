@@ -35,7 +35,7 @@ export async function buyWithPayment(titleId) {
     //    Beta interim: full price in one transfer to the creator's payout
     //    address; the 5% fee is settled from the ledger manually until the
     //    payment-contract era encodes the split. Simple, honest, visible.
-    msg("Approve the payment in your wallet — " +
+    msg("Approve the payment in your wallet. " +
         "$" + intent.amount + " USDC (a digital dollar, always worth exactly $1) " +
         "goes straight to the creator. All sales final; your license can be " +
         "resold later through the marketplace.", true);
@@ -53,10 +53,10 @@ export async function buyWithPayment(titleId) {
       const pr = await fetch("/api/payments/intent/" + intent.id);
       const pi = await pr.json();
       if (pi.status === "paid") { paid = true; break; }
-      if (pi.status === "expired") { msg("Payment window expired — please try again."); return; }
+      if (pi.status === "expired") { msg("That payment window expired. Please try again."); return; }
       await new Promise((r) => setTimeout(r, 3000));
     }
-    if (!paid) { msg("We haven't seen your payment yet — if you sent it, it will confirm; contact support otherwise."); return; }
+    if (!paid) { msg("We haven't seen your payment yet. If you sent it, it will confirm on its own shortly. Contact support if it doesn't."); return; }
 
     // 4. Paid: existing purchase flow wraps the key to the buyer.
     const r = await fetch("/api/purchase/" + titleId, {
@@ -69,7 +69,7 @@ export async function buyWithPayment(titleId) {
     receipt.paymentTx = txHash || null;
     saveReceipt(receipt);
     downloadReceipt(receipt);
-    msg("Purchased — receipt downloaded. It never expires.");
+    msg("Purchased. Your receipt is downloading, and it never expires.");
     show("library");
   } catch (e) { msg(e.message); }
 }
@@ -103,7 +103,7 @@ export async function buyCollection(collectionId) {
     if (!ir.ok) { msg("Checkout failed: " + (await ir.text())); return; }
     const intent = await ir.json();
 
-    msg("Approve the payment in your wallet — $" + intent.amount +
+    msg("Approve the payment in your wallet. $" + intent.amount +
       " USDC (a digital dollar, always worth exactly $1) goes straight to" +
       " the creator for " + intent.itemCount + " titles. All sales final.", true);
     const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
@@ -117,7 +117,7 @@ export async function buyCollection(collectionId) {
     for (let i = 0; i < 60; i++) {
       const pi = await (await fetch("/api/payments/intent/" + intent.id)).json();
       if (pi.status === "paid") { paid = true; break; }
-      if (pi.status === "expired") { msg("Payment window expired — please try again."); return; }
+      if (pi.status === "expired") { msg("That payment window expired. Please try again."); return; }
       await new Promise((r) => setTimeout(r, 3000));
     }
     if (!paid) { msg("We haven't seen your payment yet."); return; }
@@ -136,7 +136,7 @@ export async function buyCollection(collectionId) {
       saveReceipt(receipt);
       downloadReceipt(receipt);
     }
-    msg("Bundle purchased — receipts downloaded for every title.");
+    msg("Bundle purchased. Receipts are downloading for every title.");
     show("library");
   } catch (e) { msg(e.message); }
 }

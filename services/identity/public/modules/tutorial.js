@@ -6,33 +6,33 @@ import { state } from "./state.js";
 const STEPS = [
   {
     sel: "#studio-tabs .tab[data-tab=overview]",
-    title: "Overview",
-    why: "Sales pay out instantly — USDC lands in your wallet the moment each purchase confirms. There's no payout queue because the platform never holds your money.",
-    how: "Stat tiles and your last 14 days at a glance. Press “Load sales & royalties” to see full detail (one signature confirms it's you).",
+    title: "Welcome to your studio",
+    why: "Here's the part most platforms get wrong: when someone buys your work, the money goes straight to your wallet. Not next month. Not after a threshold. We never hold it for you.",
+    how: "These tiles are your quick pulse on sales. The button pulls your full numbers, and a quick security check confirms it's really you.",
   },
   {
     sel: "#studio-tabs .tab[data-tab=publish]",
-    title: "Publish",
-    why: "Your file is encrypted and stored on permanent infrastructure that no company — including Frehold — can delete or edit. Nobody can take it down, ever.",
-    how: "Pick a kind, upload the file, set your price. The payout address defaults to your wallet, so most creators never touch it.",
+    title: "Publishing",
+    why: "When you publish here, your file gets encrypted and stored somewhere permanent. Nobody can take it down. Not a hosting company, not us, not anyone.",
+    how: "Fill in the basics, drop your file in, set your price. The payout address is optional; most creators just leave it on their wallet.",
   },
   {
     sel: "#studio-tabs .tab[data-tab=titles]",
-    title: "Titles",
-    why: "You reprice freely, forever. Prices on Frehold only change because you changed them — the platform never runs sales on your work.",
-    how: "Reprice anytime with one click; changes apply immediately.",
+    title: "Your titles",
+    why: "Your price is yours. We will never put your book on sale behind your back or change what you charge.",
+    how: "If you want to adjust a price later, the button is right there and it takes effect immediately.",
   },
   {
     sel: "#studio-tabs .tab[data-tab=collections]",
     title: "Collections",
-    why: "Bundles are your pricing decision, not a promotion — a series discount you set and keep set, priced honestly against the sum of its parts.",
-    how: "Pick your titles, drag the discount slider, save. Readers see the savings math right in the store.",
+    why: "A bundle is just your own pricing choice, like selling a boxed set at the register. The discount stays at whatever you set, for as long as you set it.",
+    how: "Choose your titles, slide the discount where you want it, save. Readers see the savings spelled out plainly.",
   },
   {
     sel: "#studio-tabs .tab[data-tab=identity]",
     title: "Identity",
-    why: "Pen names are welcome — readers know you by your name, not your wallet address.",
-    how: "Name and tagline show on your public page. Check it with “View public page.”",
+    why: "Lots of authors use pen names, and that's completely fine here. Readers will know you by whatever name you give them.",
+    how: "Your name and tagline appear on your public page. Take a look with the button below once you've set it.",
   },
 ];
 
@@ -72,10 +72,10 @@ function render() {
   // Tabs must be visible: force dashboard pane visible if the user jumped tabs.
   veilEl.classList.add("on");
   popEl.innerHTML = `
-    <div class="steps">Step ${active.idx + 1} of ${STEPS.length} · ${step.title}</div>
+    <div class="steps">${step.title}</div>
     <h3>${step.title}</h3>
-    <p><b>Why:</b> ${step.why}</p>
-    <p style="margin-top:.45rem"><b>How:</b> ${step.how}</p>
+    <p>${step.why}</p>
+    <p style="margin-top:.45rem">${step.how}</p>
     <div class="tut-row">
       <div class="tut-dot">${STEPS.map((_, i) =>
         `<span${i === active.idx ? ' class="on"' : ""}></span>`).join("")}</div>

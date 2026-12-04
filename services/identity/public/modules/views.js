@@ -25,8 +25,7 @@ export function show(name) {
 export async function renderMarket() {
   const el = document.getElementById("market");
   el.innerHTML = `<div class="studio-head"><h1>Marketplace</h1></div>
-    <p class="sub" style="margin-bottom:1.5rem">Resale directly between owners — verified on-chain,
-    irreversible, Frehold takes nothing. Creators keep their share.</p>
+    <p class="sub" style="margin-bottom:1.5rem">Owners sell to other owners directly. Every sale is verified on the public registry, and creators keep their share.</p>
     <div id="market-list"><p class="sub">Loading…</p></div>`;
   try {
     const r = await fetch("/api/market/listings");
@@ -59,8 +58,8 @@ async function renderCatalog() {
     <div class="hero">
       <div class="crest"><span class="dot"></span> permanent · non-revocable · yours</div>
       <h1>The shelves</h1>
-      <p class="sub">Every purchase is a permanent copy — a file that lives on your device,
-      decryptable forever. One payment. Yours for keeps.</p>
+      <p class="sub">When you buy something here, you keep it. The file is yours to download and
+      read forever, and no one can take that back.</p>
     </div>`;
   let cat;
   try { cat = await (await fetch("/api/catalog")).json(); }
@@ -130,7 +129,7 @@ function titleCard(t) {
         <h2>${escapeHtml(t.title)}</h2>
         <p class="blurb">${escapeHtml(t.blurb ?? "")}</p>
         <div class="pricerow">
-          <div class="price">$${t.priceUsd.toFixed(2)}<small>one payment · yours forever</small></div>
+          <div class="price">$${t.priceUsd.toFixed(2)}<small>one payment · yours to keep</small></div>
           <button class="followbtn${isFollowing(t.creatorAddress) ? " on" : ""}" title="Follow this creator"
             onclick="window.toggleFollow('${t.creatorAddress ?? ""}','${escapeHtml(t.title).replace(/'/g,"&#39;")}')">${isFollowing(t.creatorAddress) ? "Following" : "Follow"}</button>
           <button class="primary" onclick="window.buy('${t.id}')">Buy</button>
@@ -156,12 +155,12 @@ export async function renderLibrary() {
   const lib = JSON.parse(localStorage.getItem("frehold.library") ?? "[]");
   if (!lib.length) {
     el.innerHTML = `<div class="studio-head"><h1>Library</h1></div>
-      <p class="sub">Nothing here yet — buy something, and it never leaves.</p>`;
+      <p class="sub">Nothing here yet. Buy something and it's yours for good.</p>`;
     return;
   }
   el.innerHTML = `<div class="studio-head"><h1>Library</h1>
       <span class="pill">${lib.length} title${lib.length>1?"s":""}</span></div>
-    <p class="sub" style="margin-bottom:1.5rem">Owned permanently. Receipts are saved on your device — keep them.</p>` +
+    <p class="sub" style="margin-bottom:1.5rem">Everything here is yours for good. Your receipts are saved on this device, so hang onto them.</p>` +
     lib.map((r, i) => `
     <div class="librow">
       <div class="thumb" style="${coverStyle(r.title)}">${initial(r.title)}</div>
@@ -179,8 +178,7 @@ export async function renderAccount() {
   const invisibleEmail = state.invisible ? state.invisible.email : null;
   el.innerHTML = `
     <div class="studio-head"><h1>Account</h1></div>
-    <p class="sub" style="margin-bottom:1.2rem">Your credentials live only on your devices.
-      Purchases live where no company can take them away.</p>
+    <p class="sub" style="margin-bottom:1.2rem">Your account lives on your devices. Your purchases live where no company can reach them.</p>
     <div class="acct-grid">
       <div class="statcard"><div class="statcard-head">Signed in as</div>
         <div class="kv" id="acct-wallet">not signed in</div>
@@ -190,13 +188,12 @@ export async function renderAccount() {
         <div class="kv" id="acct-profile">checking chain…</div></div>
       <div class="statcard"><div class="statcard-head">Security</div>
         <p>${SESSION_PROOF && sessionProofValid(state.walletAddr)
-          ? "Library unlocked for this session — reading is smooth until you close your browser."
-          : "Extra security is on: your first read this session asks for one quick confirmation."}</p></div>
+          ? "Library unlocked for this session. Reading stays smooth until you close your browser."
+          : "Extra security is on. Your first read this session will ask for one quick confirmation."}</p></div>
       <div class="statcard"><div class="statcard-head">Using an existing wallet?</div>
-        <p>Any standard wallet works — extensions, mobile apps, or hardware. Never locked in.</p></div>
+        <p>Any standard wallet works here: browser extensions, mobile apps, hardware wallets. You're never locked into one.</p></div>
       <div class="statcard"><div class="statcard-head">Keys &amp; backup (this device)</div>
-        <p>A backup file restores your whole library on any device. Anyone with it can read your
-        library — store it somewhere safe.</p>
+        <p>A backup file restores your whole library on any device. Just remember: anyone who has it can read your books, so keep it somewhere safe.</p>
         <div style="margin-top:.8rem;display:flex;gap:.7rem;flex-wrap:wrap">
           <button class="primary" onclick="window.exportKeys()">Export backup</button>
           <label class="ghost" style="display:inline-flex;align-items:center;cursor:pointer">
@@ -221,7 +218,7 @@ export async function renderAccount() {
     ? fl.map(([addr, f]) =>
         `<span class="chip"><a href="#/creator/${addr}">${escapeHtml(f.name ?? addr.slice(0, 10) + "…")}</a>
          <button onclick="window.toggleFollow('${addr}')" title="Unfollow">×</button></span>`).join("")
-    : `<span class="hint">Nothing yet — press Follow on any creator page.</span>`;
+    : `<span class="hint">Nothing yet. Press Follow on any creator page.</span>`;
   document.getElementById("import-keys").addEventListener("change", async (e) => {
     const f = e.target.files[0]; if (!f) return;
     const st = document.getElementById("import-status");
@@ -235,7 +232,7 @@ export async function renderAccount() {
     document.getElementById("acct-profile").textContent =
       prof.exists ? ("profile " + prof.profileId) : "no Frehold profile for this wallet yet";
   } catch (e) {
-    document.getElementById("acct-wallet").textContent = "—";
+    document.getElementById("acct-wallet").textContent = ", ";
     document.getElementById("acct-profile").textContent = e.message;
   }
 }
@@ -244,8 +241,7 @@ export async function renderDashboard() {
   const el = document.getElementById("dashboard");
   if (!state.walletAddr) {
     el.innerHTML = `<h1>Creator Studio</h1>
-      <p class="sub">Connect a wallet to publish. Publishing is currently open to
-      allowlisted creators.</p>`;
+      <p class="sub">Sign in to publish. Publishing is invite-only for now while we're in beta.</p>`;
     return;
   }
   el.innerHTML = `
@@ -263,10 +259,10 @@ export async function renderDashboard() {
 
     <div class="tabpane" id="pane-overview">
       <div class="statrow" id="stat-top">
-        <div class="stat"><span class="statnum" id="ov-sales">—</span><span class="statlab">Sales</span></div>
-        <div class="stat"><span class="statnum" id="ov-earned">—</span><span class="statlab">Earned (USDC)</span></div>
-        <div class="stat"><span class="statnum" id="ov-titles">—</span><span class="statlab">Titles</span></div>
-        <div class="stat"><span class="statnum" id="ov-followers">—</span><span class="statlab">Followers</span></div>
+        <div class="stat"><span class="statnum" id="ov-sales">, </span><span class="statlab">Sales</span></div>
+        <div class="stat"><span class="statnum" id="ov-earned">, </span><span class="statlab">Earned (USDC)</span></div>
+        <div class="stat"><span class="statnum" id="ov-titles">, </span><span class="statlab">Titles</span></div>
+        <div class="stat"><span class="statnum" id="ov-followers">, </span><span class="statlab">Followers</span></div>
       </div>
       <div class="statcard">
         <div class="statcard-head">Sales · last 14 days</div>
@@ -294,7 +290,7 @@ export async function renderDashboard() {
         <textarea id="pub-blurb" rows="2" maxlength="280" placeholder="One or two sentences to draw a reader in."></textarea>
         <label>Price (USD)</label>
         <input type="number" id="pub-price" min="0" step="0.01" value="0.00">
-        <label>Payout address <span class="opt">(optional — defaults to your wallet)</span></label>
+        <label>Payout address <span class="opt">(optional, defaults to your wallet)</span></label>
         <input type="text" id="pub-payout" placeholder="0x…">
         <div id="pub-filebox">Drop a file here or click to choose</div>
         <input type="file" id="pub-file" style="display:none">
@@ -354,7 +350,7 @@ export async function renderDashboard() {
     const box = document.getElementById("pub-filebox");
     box.classList.toggle("has", !!window.PENDING_FILE);
     box.innerHTML = window.PENDING_FILE
-      ? `<b>${escapeHtml(window.PENDING_FILE.name)}</b><br><small>${(window.PENDING_FILE.size/1024).toFixed(1)} KB — click to change</small>`
+      ? `<b>${escapeHtml(window.PENDING_FILE.name)}</b><br><small>${(window.PENDING_FILE.size/1024).toFixed(1)} KB. click to change</small>`
       : `Drop a file here or click to choose`;
   });
 
@@ -375,11 +371,11 @@ async function studioOverview() {
     const mine = cat.titles.filter((t) =>
       (t.creatorAddress ?? "").toLowerCase() === state.walletAddr.toLowerCase());
     document.getElementById("ov-titles").textContent = mine.length;
-    document.getElementById("ov-sales").textContent = "—";
-    document.getElementById("ov-earned").textContent = "—";
+    document.getElementById("ov-sales").textContent = ", ";
+    document.getElementById("ov-earned").textContent = ", ";
     document.getElementById("ov-recent").innerHTML =
       `<div class="statcard-head">Royalties</div>
-       <p class="sub" style="margin-top:.6rem">Sales revenue lands in your wallet the moment each purchase confirms.</p>
+       <p class="sub" style="margin-top:.6rem">When someone buys your work, the money goes straight to your wallet. No waiting, no minimum.</p>
        <button class="primary" style="margin-top:.8rem" onclick="window.loadEarnings()">Load sales & royalties</button>
        <div id="earnings-box"></div>`;
   } catch {}
@@ -390,7 +386,7 @@ async function studioTitles() {
     const r = await fetch("/api/creator/titles/" + state.walletAddr);
     const j = await r.json();
     const box = document.getElementById("dash-titles");
-    if (!j.titles?.length) { box.innerHTML = `<p class="sub">Nothing published yet — the Publish tab is waiting.</p>`; return; }
+    if (!j.titles?.length) { box.innerHTML = `<p class="sub">Nothing published yet. The Publish tab is ready when you are.</p>`; return; }
     box.innerHTML = j.titles.map((t) => `
       <div class="librow">
         <div class="thumb" style="${coverStyle(t.title)}">${initial(t.title)}</div>
@@ -430,7 +426,7 @@ window.saveProfileUI = async () => {
 };
 
 window.repriceUI = async (titleId, current) => {
-  const inp = prompt("New price (USD). Creators reprice freely, forever — prices only change because you changed them.", String(current));
+  const inp = prompt("New price (USD). You can reprice anytime; prices only ever change because you changed them.", String(current));
   if (inp === null) return;
   const price = Number(inp);
   if (!(price >= 0 && price <= 1000)) { alert("Price must be 0-1000."); return; }
@@ -463,7 +459,7 @@ async function renderCollectionsList() {
     box.innerHTML = mine.length ? mine.map((c) =>
       `<div class="meta"><b>${escapeHtml(c.name)}</b>
         <span>${c.titles.length} titles · ${c.bundlePct}% bundle discount · live on the store</span></div>`
-    ).join("") : `<p class="sub">No collections yet.</p>`;
+    ).join("") : `<p class="sub">No collections yet. Make one from the form above.</p>`;
   } catch { box.innerHTML = ""; }
 }
 
@@ -479,7 +475,7 @@ export async function renderCreatorPage(addr) {
     data = await r.json();
   } catch {
     el.innerHTML = `<h1 class="serif">Creator not found</h1>
-      <p class="sub">This creator isn't on Frehold (yet).</p>
+      <p class="sub">No creator page at this address.</p>
       <button class="ghost" style="margin-top:1rem" onclick="window.show('store')">Back to the store</button>`;
     return;
   }
@@ -494,8 +490,7 @@ export async function renderCreatorPage(addr) {
       <div style="flex:1">
         <h1 class="serif" style="font-size:1.8rem">${eh(name)}</h1>
         ${tagline}
-        <p class="sub" style="font-size:.82rem;max-width:34rem">Ownership registry: every purchase below
-        is public, permanent, and viewable by anyone.</p>
+        <p class="sub" style="font-size:.82rem;max-width:34rem">Ownership registry: every purchase below is public record, permanent and viewable by anyone.</p>
       </div>
       <button class="followbtn${following ? " on" : ""}" id="creator-follow"
         onclick="window.toggleFollow('${addr.toLowerCase()}','${eh(name).replace(/'/g, "&#39;")}')">

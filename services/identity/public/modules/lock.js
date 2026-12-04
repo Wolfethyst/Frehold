@@ -19,10 +19,10 @@ export const keypairLocked = () => !!localStorage.getItem("frehold.keypair.locke
 
 export async function lockLibrary() {
   const pass = prompt("Choose a passphrase to lock your library keys.\n" +
-    "Anyone with this passphrase can unlock — choose a real one.");
+    "Anyone with this passphrase can unlock your library, so choose a real one.");
   if (!pass) return;
   const confirm_ = prompt("Confirm passphrase:");
-  if (pass !== confirm_) { msg("Passphrases didn't match — not locked."); return; }
+  if (pass !== confirm_) { msg("Those passphrases didn't match, so nothing was locked."); return; }
   const raw = localStorage.getItem("frehold.keypair");
   if (!raw) { msg("No keypair to lock."); return; }
   const salt = crypto.getRandomValues(new Uint8Array(LOCK_SALT_LEN));
@@ -35,7 +35,7 @@ export async function lockLibrary() {
     ciphertext: b64e(new Uint8Array(ct)) }));
   localStorage.removeItem("frehold.keypair");
   clearSessionProof();
-  msg("Library locked — passphrase required to read.");
+  msg("Library locked. You'll need the passphrase to read.");
   show("account");
 }
 
@@ -54,5 +54,5 @@ export async function unlockLibrary() {
     await ensureKeyPair();
     msg("Library unlocked.");
     show("account");
-  } catch { msg("Wrong passphrase — still locked."); }
+  } catch { msg("Wrong passphrase. Your library is still locked."); }
 }

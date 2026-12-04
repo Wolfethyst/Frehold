@@ -26,12 +26,12 @@ export async function read(idx) {
     if (sessionProofValid(addr)) {
       sig = SESSION_PROOF.sig; // verified this session already — no re-prompt
     } else {
-      msg("Quick security check — one confirmation unlocks your whole library this session…", true);
+      msg("Quick security check: one confirmation unlocks your whole library for this session…", true);
       sig = await requestWithTimeout(state.provider, "personal_sign", [challenge, addr], 60000,
         "confirmation");
       saveSessionProof({ wallet: addr, sig, ts: Date.now() });
     }
-    msg("Verified — opening your copy…", true);
+    msg("Verified. Opening your copy…", true);
     const plaintext = await V.verifyAndDecrypt({
       license: receipt.license, buyerSignature: sig, decryptionSecret: state.keypair.secret,
       wrappedContentKey: {

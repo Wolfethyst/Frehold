@@ -14,7 +14,7 @@ export async function ensureKeyPair() {
     return kp;
   }
   if (keypairLocked())
-    throw new Error("Library is locked — unlock it from the Account page to read or buy.");
+    throw new Error("Your library is locked. Unlock it from the Account page to read or buy.");
   const secret = new Uint8Array(32); crypto.getRandomValues(secret);
   const x = await x25519();
   const publicKey = x.getPublicKey(secret);
@@ -30,7 +30,7 @@ export async function ensureKeyPair() {
 export function exportKeys() {
   const raw = localStorage.getItem("frehold.keypair");
   if (keypairLocked() || !raw) {
-    msg("Library is locked or no keys yet — unlock first, then export.");
+    msg("Your library is locked, or you have no keys yet. Unlock first, then export.");
     return;
   }
   const o = JSON.parse(raw);
@@ -47,7 +47,7 @@ export function exportKeys() {
   a.href = URL.createObjectURL(blob);
   a.download = "frehold-backup-" + new Date().toISOString().slice(0, 10) + ".json";
   a.click();
-  msg("Backup exported — store it somewhere safe. It can decrypt your library.");
+  msg("Backup exported. Store it somewhere safe; it can decrypt your library.");
 }
 
 export function importKeys(file) {
@@ -61,12 +61,12 @@ export function importKeys(file) {
         if (localStorage.getItem("frehold.keypair") &&
             localStorage.getItem("frehold.keypair") !==
               JSON.stringify({ secret: pkg.keypair.secret, publicKey: pkg.keypair.publicKey })) {
-          if (!confirm("This device already has a keypair. Importing replaces it — " +
+          if (!confirm("This device already has a keypair. Importing replaces it. " +
               "titles bought with the old key will become unreadable here unless you kept its backup. Continue?"))
             return reject(new Error("cancelled"));
         }
         if (keypairLocked()) {
-          alert("Library is locked — unlock it before importing.");
+          alert("Your library is locked. Unlock it before importing.");
           return reject(new Error("locked"));
         }
         localStorage.setItem("frehold.keypair",
@@ -78,7 +78,7 @@ export function importKeys(file) {
           localStorage.setItem("frehold.library", JSON.stringify(existing));
         }
         await ensureKeyPair();
-        msg("Backup imported — library restored on this device.");
+        msg("Backup imported. Your library is restored on this device.");
         resolve(true);
       } catch (e) { reject(e); }
     };

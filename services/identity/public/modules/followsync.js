@@ -102,7 +102,7 @@ export async function loadEarnings() {
     "<tr><td>Sales</td><td>" + j.sales + "</td></tr>" +
     "<tr><td>Gross</td><td>$" + j.grossUsdc + " USDC</td></tr>" +
     "<tr><td>Platform fee</td><td>$" + j.feeUsdc + "</td></tr>" +
-    "<tr><td><b>Your earnings</b></td><td><b>$" + j.netUsdc + " USDC</b> — " +
+    "<tr><td><b>Your earnings</b></td><td><b>$" + j.netUsdc + " USDC</b>. " +
       "already in your wallet, paid at the moment of each sale.</td></tr>" +
     "</tbody></table>" +
     (j.recent.length
@@ -161,7 +161,7 @@ export async function saveProfile(name, tagline) {
   const dayWin = Math.floor(Date.now() / 86_400_000);
   const j = await signedCall("/api/creator/profile",
     { __messagePrefix: "frehold-profile:v1:", __win: dayWin, name, tagline });
-  msg("Saved — your public page is updated.");
+  msg("Saved. Your public page is updated.");
   return j;
 }
 
