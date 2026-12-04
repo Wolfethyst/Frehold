@@ -1115,8 +1115,9 @@ async function deployStorefront() {
   }
   const manifestData = JSON.stringify({
     manifest: "arweave/paths",
-    version: "0.1.0",
+    version: "0.2.0",
     index: { path: "/" },
+    fallback: "/",
     paths: manifestPaths,
   });
   const mani = await turbo.uploadFile({
