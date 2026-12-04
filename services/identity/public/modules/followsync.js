@@ -148,7 +148,7 @@ async function signedCall(path, body) {
   const message = body.__messagePrefix + addr.toLowerCase() + ":" + body.__win;
   const sig = await provider.request({
     method: "personal_sign", params: [message, addr] });
-  const r = await fetch(path, {
+  const r = await fetch(api(path), {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ wallet: addr, sig, message, ...body }),
   });

@@ -114,7 +114,9 @@ function end(completed) {
   veilEl.classList.remove("on");
   if (popEl) popEl.remove();
   popEl = null;
-  if (completed) localStorage.setItem("frehold.studioTutorialDone", "1");
+  // One-time tour: ANY exit (Done or Skip) marks it seen — only the explicit
+  // "Replay tour" button (force=true) can show it again.
+  localStorage.setItem("frehold.studioTutorialDone", "1");
   active = null;
 }
 

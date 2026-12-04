@@ -235,7 +235,7 @@ export async function renderAccount() {
   try {
     const addr = await connectWallet();
     document.getElementById("acct-wallet").textContent = addr;
-    const prof = await (await fetch("/profile/" + addr)).json();
+    const prof = await (await fetch(api("/profile/" + addr))).json();
     document.getElementById("acct-profile").textContent =
       prof.exists ? ("profile " + prof.profileId) : "no Frehold profile for this wallet yet";
   } catch (e) {
