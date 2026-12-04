@@ -1055,17 +1055,17 @@ import { serve } from "@hono/node-server";
 // SOL; the controller wallet must hold a dust balance (~0.01 SOL).
 // ---------------------------------------------------------------------------
 async function pointAntRecord(antProcess: string, keyfilePath: string, txId: string) {
-  const mod = await import("@ar.io/sdk");
-  const { createSolanaRpc, createSolanaRpcSubscriptions } = mod;
+  const { SolanaANTWriteable } = await import("@ar.io/sdk");
+  const { createSolanaRpc, createSolanaRpcSubscriptions } = await import("@solana/kit");
   // keyfile: standard Solana wallet JSON — array of 64 numbers (secret+public)
   const keyfile: number[] = JSON.parse(readFileSync(keyfilePath, "utf8"));
   // Build the signer from raw keypair bytes via the SDK's util
   const { createKeyPairSignerFromBytes } = await import("@solana/kit");
   // @solana/kit expects the full 64-byte secret key (secret + public)
-  const signer = await createKeyPairSignerFromBytes(new Uint8Array(keyfile));
+  const signer = await createKeyPairSignerFromBytes(new Uint8Array(keyfile.slice(0, 64))); // tweetnacl secretKey (seed+pub) == kit 64-byte form
   const rpc = createSolanaRpc("https://api.mainnet-beta.solana.com");
   const rpcSubscriptions = createSolanaRpcSubscriptions("wss://api.mainnet-beta.solana.com");
-  const ant = new mod.SolanaANTWriteable({ rpc, rpcSubscriptions, processId: antProcess, signer });
+  const ant = new SolanaANTWriteable({ rpc, rpcSubscriptions, processId: antProcess, signer });
   const ttl = Math.min(Math.max(Number(process.env.FREHOLD_ANT_TTL ?? 3600), 60), 86400);
   const res = await ant.setRecord({ undername: "@", transactionId: txId, ttlSeconds: ttl });
   return res;
