@@ -38,6 +38,12 @@ export async function publishTitle() {
     const payoutInput = document.getElementById("pub-payout");
     const payout = (payoutInput && payoutInput.value.trim()) || state.walletAddr;
     form.append("payoutAddress", payout);
+    const royaltyEl = document.getElementById("pub-royalty");
+    if (royaltyEl) form.append("resaleRoyaltyPct", royaltyEl.value);
+    if (mediaType === "music") {
+      const tr = document.getElementById("pub-tracks");
+      if (tr && tr.value.trim()) form.append("tracks", tr.value.trim());
+    }
     form.append("creatorSig", sig);
     const r = await fetch("/api/creator/upload", { method: "POST", body: form });
     const j = await r.json();

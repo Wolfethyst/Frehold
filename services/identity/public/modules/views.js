@@ -130,6 +130,11 @@ function titleCard(t) {
       <div class="body">
         <h2>${escapeHtml(t.title)}</h2>
         <p class="blurb">${escapeHtml(t.blurb ?? "")}</p>
+        ${t.tracks?.length ? `<div class="tracklist">${t.tracks.map((tr, i) =>
+          `<div class="trow"><span class="tnum">${i + 1}</span>
+           <span class="tname">${escapeHtml(tr.name)}</span></div>`).join("")}
+          <div class="trow"><span class="tnum"></span><span class="tname" style="color:var(--soft)">
+            ${t.tracks.length} tracks</span></div></div>` : ""}
         <div class="pricerow">
           <div class="price">$${t.priceUsd.toFixed(2)}<small>one payment · yours to keep</small></div>
           <button class="followbtn${isFollowing(t.creatorAddress) ? " on" : ""}" title="Follow this creator"
@@ -296,6 +301,15 @@ export async function renderDashboard() {
         <input type="number" id="pub-price" min="0" step="0.01" value="0.00">
         <label>Payout address <span class="opt">(optional, defaults to your wallet)</span></label>
         <input type="text" id="pub-payout" placeholder="0x…">
+        <label>Resale royalty <span class="opt">(your cut of any resale, up to 10%)</span></label>
+        <div style="display:flex;gap:.8rem;align-items:center">
+          <input type="range" id="pub-royalty" min="0" max="10" step="1" value="5">
+          <span id="pub-royalty-val" style="font-weight:600;min-width:3rem">5%</span>
+        </div>
+        <div id="pub-music-extra" style="display:none">
+          <label>Tracklist <span class="opt">(one per line: filename::Track Name)</span></label>
+          <textarea id="pub-tracks" rows="4" placeholder="01-intro.mp3::Intro&#10;02-hollow.mp3::Hollow"></textarea>
+        </div>
         <div id="pub-filebox">Drop a file here or click to choose</div>
         <input type="file" id="pub-file" style="display:none">
         <button id="pub-submit" class="primary" onclick="window.publishTitle()">Publish</button>
@@ -348,6 +362,14 @@ export async function renderDashboard() {
   const pct = document.getElementById("col-pct");
   if (pct) pct.oninput = () =>
     (document.getElementById("col-pct-val").textContent = pct.value + "%");
+  const roy = document.getElementById("pub-royalty");
+  if (roy) roy.oninput = () =>
+    (document.getElementById("pub-royalty-val").textContent = roy.value + "%");
+  const kindSel = document.getElementById("pub-media");
+  if (kindSel) kindSel.onchange = () => {
+    document.getElementById("pub-music-extra").style.display =
+      kindSel.value === "music" ? "block" : "none";
+  };
 
   document.getElementById("pub-file").addEventListener("change", (e) => {
     window.PENDING_FILE = e.target.files[0] ?? null;

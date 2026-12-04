@@ -344,3 +344,26 @@ describe("collections, self-service profile, reprice, analytics", () => {
     expect(j.daily.every((d: any) => d.day && typeof d.sales === "number")).toBe(true);
   });
 });
+
+// ---- music tracklist + resale royalty survive publish ----
+test("publishes a music title with tracklist and capped royalty", async () => {
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array([1,2,3])]), "album.bin");
+  form.append("title", "Hollow LP");
+  form.append("blurb", "An album.");
+  form.append("priceUsd", "9.99");
+  form.append("mediaType", "music");
+  form.append("creatorAddress", CREATOR);
+  form.append("creatorSig", VALID_SIG);
+  form.append("resaleRoyaltyPct", "99"); // above the cap -> clamps to 10
+  form.append("tracks", "01-intro.mp3::Intro\n02-hollow.mp3::Hollow");
+  const r = await app.request("/api/creator/upload", { method: "POST", body: form });
+  assert.equal(r.status, 200);
+  const cat = await (await app.request("/api/catalog")).json();
+  const lp = cat.titles.find((t: any) => t.title === "Hollow LP");
+  assert.ok(lp, "LP in catalog");
+  assert.equal(lp.resaleRoyaltyPct, 10, "royalty clamped to 10");
+  assert.equal(lp.tracks.length, 2);
+  assert.equal(lp.tracks[0].name, "Intro");
+});
+

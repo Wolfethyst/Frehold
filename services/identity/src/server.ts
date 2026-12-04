@@ -10,6 +10,7 @@
  * anywhere and rebuilt from events.
  */
 import { Hono } from "hono";
+const DEFAULT_RESALE_ROYALTY = 5; const MAX_RESALE_ROYALTY = 10; // pct, hard cap
 import { serveStatic } from "@hono/node-server/serve-static";
 import { readFile } from "node:fs/promises";
 import { RegistryClient } from "./registry-client.js";
@@ -756,6 +757,18 @@ app.post("/api/creator/upload", async (c) => {
   const VALID_MEDIA = ["book", "music", "video", "art"];
   const mediaRaw = String(form.get("mediaType") ?? "book");
   const mediaType = (VALID_MEDIA as string[]).includes(mediaRaw) ? mediaRaw : "book";
+  // Tracklist (music): optional lines of "filename::Track Name" (or plain filenames).
+  const tracksRaw = String(form.get("tracks") ?? "");
+  const tracks = tracksRaw.split(/\n+/).map((ln) => ln.trim()).filter(Boolean).map((ln) => {
+    const sep = ln.indexOf("::");
+    return sep === -1
+      ? { file: ln, name: ln.replace(/\.[^.]+$/, "") }
+      : { file: ln.slice(0, sep), name: ln.slice(sep + 2) };
+  });
+  // Resale royalty: creator-set, hard-capped at 10%. The cap is doctrine (STATUS.md).
+  const royaltyRaw = Number(form.get("resaleRoyaltyPct") ?? DEFAULT_RESALE_ROYALTY);
+  const resaleRoyaltyPct = Math.max(0, Math.min(MAX_RESALE_ROYALTY,
+    isFinite(royaltyRaw) ? royaltyRaw : DEFAULT_RESALE_ROYALTY));
   const payoutAddress = String(form.get("payoutAddress") ?? "");
   const creatorAddress = String(form.get("creatorAddress") ?? "") as `0x${string}`;
   const creatorSig = String(form.get("creatorSig") ?? "") as `0x${string}`;
@@ -806,13 +819,15 @@ app.post("/api/creator/upload", async (c) => {
   } catch (e) { console.error("Arweave upload failed, staying local:", (e as Error)?.message); }
 
   await wf(resolvePath(dir, "vault.json"), JSON.stringify({
-    v: 1, title, blurb, priceUsd, mediaType, creatorAddress, payoutAddress, license,
+    v: 1, title, blurb, priceUsd, mediaType, creatorAddress, payoutAddress, license, resaleRoyaltyPct,
+    ...(mediaType === "music" && tracks.length ? { tracks } : {}),
     contentKeyBase64: Buffer.from(contentKey).toString("base64"),
     arweaveTx, storageMode }, null, 2));
 
   const cat = await catalog();
   cat.titles = cat.titles.filter((t: any) => t.id !== id);
-  cat.titles.push({ id, title, blurb, priceUsd, mediaType, creatorAddress, payoutAddress,
+  cat.titles.push({ id, title, blurb, priceUsd, mediaType, creatorAddress, payoutAddress, resaleRoyaltyPct,
+    ...(mediaType === "music" && tracks.length ? { tracks } : {}),
     envelopePath: `titles/${id}/envelope.json`, vaultPath: `titles/${id}/vault.json`,
     arweaveTx, storageMode });
   await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
@@ -839,7 +854,6 @@ app.get("/api/creator/titles/:wallet", async (c) => {
 
 
 import { serve } from "@hono/node-server";
-
 const port = Number(process.env.PORT ?? 8787);
 if (process.env.NODE_ENV === "test") {
   // under vitest, tests drive app.fetch in-process; no listener

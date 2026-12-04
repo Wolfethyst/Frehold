@@ -156,6 +156,15 @@ button.ghost:hover { border-color:var(--ink); }
 .tut-dot span { width:6px; height:6px; border-radius:99px; background:var(--border); }
 .tut-dot span.on { background:var(--ink); }
 
+/* ---------- tracklist ---------- */
+.tracklist { margin:.4rem 0 .2rem; display:flex; flex-direction:column; gap:0; }
+.trow { display:flex; align-items:baseline; gap:.6rem; font-size:.85rem;
+  padding:.32rem 0; border-bottom:1px solid var(--border); }
+.trow:last-child { border-bottom:none; }
+.trow .tnum { color:var(--soft); min-width:1.4rem; text-align:right; font-variant-numeric:tabular-nums; }
+.trow .tname { flex:1; }
+.trow .tdur { color:var(--soft); font-size:.75rem; }
+
 .beta-tag { display:inline-block; font-size:.6rem; font-weight:600; letter-spacing:.14em;
   text-transform:uppercase; border:1px solid var(--ink); border-radius:3px;
   padding:.15rem .4rem; margin-left:.6rem; color:var(--soft); }
