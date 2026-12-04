@@ -23,10 +23,9 @@ export function show(name) {
 // ---------- resale marketplace (ships hidden until FREHOLD_MARKETPLACE=1) ----------
 export async function renderMarket() {
   const el = document.getElementById("market");
-  el.innerHTML = `<h1>Marketplace</h1>
-    <p class="sub" style="margin-bottom:1.5rem">Resell titles you own. Sales happen directly between
-    owners — verified on-chain, irreversible once confirmed, and Frehold takes nothing.
-    Original creators keep their rightsholder share where applicable.</p>
+  el.innerHTML = `<div class="studio-head"><h1>Marketplace</h1></div>
+    <p class="sub" style="margin-bottom:1.5rem">Resale directly between owners — verified on-chain,
+    irreversible, Frehold takes nothing. Creators keep their share.</p>
     <div id="market-list"><p class="sub">Loading…</p></div>`;
   try {
     const r = await fetch("/api/market/listings");
@@ -34,8 +33,7 @@ export async function renderMarket() {
     const j = await r.json();
     const list = document.getElementById("market-list");
     if (!j.listings?.length) {
-      list.innerHTML = `<div class="empty"><div class="big">🕊️</div>
-        Nothing listed for resale yet. The marketplace opens as owners list titles.</div>`;
+      list.innerHTML = `<div class="empty">Nothing listed for resale yet.</div>`;
       return;
     }
     const grid = document.createElement("div"); grid.className = "grid";
@@ -43,7 +41,7 @@ export async function renderMarket() {
     list.innerHTML = ""; list.appendChild(grid);
   } catch {
     document.getElementById("market-list").innerHTML =
-      `<div class="empty"><div class="big">📡</div>Listings are unavailable right now.</div>`;
+      `<div class="empty">Listings are unavailable right now.</div>`;
   }
 }
 
@@ -60,13 +58,12 @@ async function renderCatalog() {
     <div class="hero">
       <div class="crest"><span class="dot"></span> permanent · non-revocable · yours</div>
       <h1>The shelves</h1>
-      <p class="sub">Every purchase here is a permanent copy. Not a license we can revoke,
-      not a stream we can switch off — a file that lives on your device, decryptable forever,
-      verified locally. One payment. Yours for keeps.</p>
+      <p class="sub">Every purchase is a permanent copy — a file that lives on your device,
+      decryptable forever. One payment. Yours for keeps.</p>
     </div>`;
   let cat;
   try { cat = await (await fetch("/api/catalog")).json(); }
-  catch { el.innerHTML += `<div class="empty"><div class="big">📡</div>Couldn't reach the store. Try refreshing.</div>`; return; }
+  catch { el.innerHTML += `<div class="empty">Couldn't reach the store. Try refreshing.</div>`; return; }
   if (!cat.titles.length) {
     el.innerHTML += `<div class="empty">The shelves await their first title.</div>`;
     return;
@@ -99,7 +96,7 @@ async function renderCatalog() {
               <span>${col.titles.length} titles · $${total.toFixed(2)} separately ·
               <b>$${price.toFixed(2)} as a bundle</b> (save ${col.bundlePct}%)</span></div>
             <div class="rowbtns">
-              <button class="ghost" onclick="window.buyCollection('${col.id}')">Buy bundle</button>
+              <button class="primary" onclick="window.buyCollection('${col.id}')">Buy bundle</button>
             </div>
           </div>`);
       }
@@ -135,7 +132,7 @@ function titleCard(t) {
           <div class="price">$${t.priceUsd.toFixed(2)}<small>one payment · yours forever</small></div>
           <button class="followbtn${isFollowing(t.creatorAddress) ? " on" : ""}" title="Follow this creator"
             onclick="window.toggleFollow('${t.creatorAddress ?? ""}','${escapeHtml(t.title).replace(/'/g,"&#39;")}')">${isFollowing(t.creatorAddress) ? "Following" : "Follow"}</button>
-          <button class="buy" onclick="window.buy('${t.id}')">Buy</button>
+          <button class="primary" onclick="window.buy('${t.id}')">Buy</button>
         </div>
       </div>
     </div>`;
@@ -157,18 +154,20 @@ export async function renderLibrary() {
   const el = document.getElementById("library");
   const lib = JSON.parse(localStorage.getItem("frehold.library") ?? "[]");
   if (!lib.length) {
-    el.innerHTML = `<h1>My Library</h1><p class="sub">Nothing here yet — buy something, and it never leaves.</p>`;
+    el.innerHTML = `<div class="studio-head"><h1>Library</h1></div>
+      <p class="sub">Nothing here yet — buy something, and it never leaves.</p>`;
     return;
   }
-  el.innerHTML = `<h1>My Library</h1>
-    <p class="sub" style="margin-bottom:1.5rem">${lib.length} title${lib.length>1?"s":""}, owned permanently. Receipts are saved on your device — keep them.</p>` +
+  el.innerHTML = `<div class="studio-head"><h1>Library</h1>
+      <span class="pill">${lib.length} title${lib.length>1?"s":""}</span></div>
+    <p class="sub" style="margin-bottom:1.5rem">Owned permanently. Receipts are saved on your device — keep them.</p>` +
     lib.map((r, i) => `
     <div class="librow">
       <div class="thumb" style="${coverStyle(r.title)}">${initial(r.title)}</div>
       <div class="meta"><b>${escapeHtml(r.title)}</b><span>purchased · yours forever</span></div>
       <div class="rowbtns">
         <button class="ghost" onclick="window.downloadReceipt(${i})">Receipt</button>
-        <button class="buy" onclick="window.read(${i})">Read</button>
+        <button class="primary" onclick="window.read(${i})">Read</button>
       </div>
     </div>`).join("");
 }
@@ -178,48 +177,50 @@ export async function renderAccount() {
   const el = document.getElementById("account");
   const invisibleEmail = state.invisible ? state.invisible.email : null;
   el.innerHTML = `
-    <h1>Account</h1>
-    <p class="sub" style="margin-bottom:1.5rem">Your account is yours alone — there is no Frehold
-    database of users. Your credentials live only on your devices; purchases live where no company can take them away.</p>
-    <div class="card"><h2>Signed in as</h2><div class="kv" id="acct-wallet">not signed in</div>
-      ${invisibleEmail ? `<p class="hint">email account · ${escapeHtml(invisibleEmail)}</p>` : ""}
-    </div>
-    <div class="card"><h2>Frehold identity</h2><div class="kv" id="acct-profile">checking chain…</div></div>
-    <div class="card"><h2>Using an existing crypto wallet?</h2>
-      <p>Any standard wallet works here — extensions, mobile apps, or hardware like the Tangem ring.
-      You're never locked into one provider.</p></div>
-    <div class="card"><h2>Security</h2>
-      <p>${SESSION_PROOF && sessionProofValid(state.walletAddr)
-        ? "Library unlocked for this session — reading is smooth until you close your browser."
-        : "Extra security is on: your first read this session asks for one quick confirmation."}</p></div>
-    <div class="card"><h2>Keys &amp; backup (this device)</h2>
-      <p>Your access credentials are generated locally, never sent anywhere except anonymously
-      at purchase. Back them up — <b>a backup file restores your whole library on any device.</b>
-      Anyone with this file can read your library, so store it somewhere safe.</p>
-      <div style="margin-top:.8rem;display:flex;gap:.7rem;flex-wrap:wrap">
-        <button class="ghost" onclick="window.exportKeys()">Export backup</button>
-        <label class="ghost" style="display:inline-flex;align-items:center;cursor:pointer">
-          Import backup<input type="file" id="import-keys" accept=".json"
-            style="position:absolute;width:1px;height:1px;opacity:0">
-        </label>
+    <div class="studio-head"><h1>Account</h1></div>
+    <p class="sub" style="margin-bottom:1.2rem">Your credentials live only on your devices.
+      Purchases live where no company can take them away.</p>
+    <div class="acct-grid">
+      <div class="statcard"><div class="statcard-head">Signed in as</div>
+        <div class="kv" id="acct-wallet">not signed in</div>
+        ${invisibleEmail ? `<p class="hint">email account · ${escapeHtml(invisibleEmail)}</p>` : ""}
       </div>
-      <div id="import-status" class="hint" style="margin-top:.6rem"></div>
-    </div>
-    <div class="card"><h2>Creators you follow</h2>
-      <p id="acct-follows">—</p>
-      <p class="hint" style="font-size:.75rem;margin-top:.4rem">Follows live only on this device.</p></div>
-    <div class="card"><h2>Library lock (theft protection)</h2>
-      <div style="margin-top:.8rem">
+      <div class="statcard"><div class="statcard-head">Frehold identity</div>
+        <div class="kv" id="acct-profile">checking chain…</div></div>
+      <div class="statcard"><div class="statcard-head">Security</div>
+        <p>${SESSION_PROOF && sessionProofValid(state.walletAddr)
+          ? "Library unlocked for this session — reading is smooth until you close your browser."
+          : "Extra security is on: your first read this session asks for one quick confirmation."}</p></div>
+      <div class="statcard"><div class="statcard-head">Using an existing wallet?</div>
+        <p>Any standard wallet works — extensions, mobile apps, or hardware. Never locked in.</p></div>
+      <div class="statcard"><div class="statcard-head">Keys &amp; backup (this device)</div>
+        <p>A backup file restores your whole library on any device. Anyone with it can read your
+        library — store it somewhere safe.</p>
+        <div style="margin-top:.8rem;display:flex;gap:.7rem;flex-wrap:wrap">
+          <button class="primary" onclick="window.exportKeys()">Export backup</button>
+          <label class="ghost" style="display:inline-flex;align-items:center;cursor:pointer">
+            Import backup<input type="file" id="import-keys" accept=".json"
+              style="position:absolute;width:1px;height:1px;opacity:0">
+          </label>
+        </div>
+        <div id="import-status" class="hint" style="margin-top:.6rem"></div>
+      </div>
+      <div class="statcard"><div class="statcard-head">Library lock (theft protection)</div>
         ${keypairLocked()
-          ? `<button class="ghost" onclick="window.unlockLibrary()">Unlock library</button>
-             <p style="margin-top:.4rem">Keys are passphrase-sealed. Reading requires unlocking.</p>`
-          : `<button class="ghost" onclick="window.lockLibrary()">Lock library (theft protection)</button>
-             <p style="margin-top:.4rem">Seals your decryption keys behind a passphrase on this device.</p>`}
-      </div></div>`;
+          ? `<p>Keys are passphrase-sealed.</p>
+             <button class="primary" style="margin-top:.6rem" onclick="window.unlockLibrary()">Unlock library</button>`
+          : `<p>Seals your decryption keys behind a passphrase on this device.</p>
+             <button class="ghost" style="margin-top:.6rem" onclick="window.lockLibrary()">Lock library</button>`}
+      </div>
+      <div class="statcard"><div class="statcard-head">Creators you follow</div>
+        <div id="acct-follows" class="followchips"><span class="hint">Loading…</span></div></div>
+    </div>`;
   const fl = Object.entries(getFollows());
   document.getElementById("acct-follows").innerHTML = fl.length
-    ? fl.map(([addr, f]) => `${escapeHtml(f.name ?? addr.slice(0, 10) + "…")} <button class="ghost" style="padding:.25rem .5rem;font-size:.75rem" onclick="window.toggleFollow('${addr}')">Unfollow</button>`).join("<br>")
-    : "Nothing yet — press Follow on any title.";
+    ? fl.map(([addr, f]) =>
+        `<span class="chip"><a href="#/creator/${addr}">${escapeHtml(f.name ?? addr.slice(0, 10) + "…")}</a>
+         <button onclick="window.toggleFollow('${addr}')" title="Unfollow">×</button></span>`).join("")
+    : `<span class="hint">Nothing yet — press Follow on any creator page.</span>`;
   document.getElementById("import-keys").addEventListener("change", async (e) => {
     const f = e.target.files[0]; if (!f) return;
     const st = document.getElementById("import-status");
