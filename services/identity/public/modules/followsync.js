@@ -97,5 +97,70 @@ export async function loadEarnings() {
               ? ('<a href="https://polygonscan.com/tx/' + s.txHash + '" target="_blank">view on registry</a>')
               : "pending") + "</span></div>";
         }).join("")
-      : "<p class=\"hint\" style=\"margin-top:.8rem\">No sales yet.</p>");
+      : "<p class=\"hint\" style=\"margin-top:.8rem\">No sales yet.</p>") +
+    (j.byTitle && j.byTitle.length
+      ? "<div class=\"label\" style=\"margin:1rem 0 .4rem\">By title</div>" +
+        j.byTitle.map(function (t) {
+          return "<div class=\"meta\"><b>" + esc(t.title) + "</b>" +
+            "<span>" + t.sales + " sale" + (t.sales === 1 ? "" : "s") +
+            " · $" + t.usdc + " USDC</span></div>";
+        }).join("")
+      : "") +
+    (j.daily
+      ? "<div class=\"label\" style=\"margin:1rem 0 .4rem\">Last 14 days</div>" +
+        '<div style="display:flex;gap:2px;align-items:flex-end;height:40px">' +
+        j.daily.map(function (d) {
+          const h = Math.min(40, d.sales === 0 ? 2 : 6 + d.sales * 6);
+          return '<div title="' + d.day + ': ' + d.sales + ' sale(s), $' + d.usdc +
+            '" style="flex:1;background:var(--ink);opacity:' +
+            (d.sales === 0 ? "0.15" : "0.8") + ';height:' + h + 'px"></div>';
+        }).join("") + "</div>"
+      : "");
+}
+
+// ---- Creator self-service: profile, reprice, collections ------------------
+function esc(t) {
+  return String(t ?? "").replace(/[&<>"]/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+async function signedCall(path, body) {
+  const addr = myAddress();
+  const provider = state.provider;
+  if (!addr || !provider) { alert("Sign in first."); throw new Error("signed out"); }
+  const message = body.__messagePrefix + addr.toLowerCase() + ":" + body.__win;
+  const sig = await provider.request({
+    method: "personal_sign", params: [message, addr] });
+  const r = await fetch(path, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ wallet: addr, sig, message, ...body }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+
+export async function saveProfile(name, tagline) {
+  const dayWin = Math.floor(Date.now() / 86_400_000);
+  const j = await signedCall("/api/creator/profile",
+    { __messagePrefix: "frehold-profile:v1:", __win: dayWin, name, tagline });
+  msg("Saved — your public page is updated.");
+  return j;
+}
+
+export async function repriceTitle(titleId, priceUsd) {
+  const dayWin = Math.floor(Date.now() / 86_400_000);
+  const j = await signedCall("/api/creator/reprice",
+    { __messagePrefix: "frehold-reprice:v1:", __win: dayWin, titleId, priceUsd });
+  msg("Price updated.");
+  return j;
+}
+
+export async function saveCollection(name, blurb, titleIds, bundlePct, id) {
+  const hourWin = Math.floor(Date.now() / 3_600_000);
+  const j = await signedCall("/api/creator/collection",
+    { __messagePrefix: "frehold-collection:v1:", __win: hourWin,
+      name, blurb, titleIds, bundlePct, id });
+  msg("Collection saved.");
+  return j;
 }

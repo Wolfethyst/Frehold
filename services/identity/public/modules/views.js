@@ -6,6 +6,7 @@ import { exportKeys, importKeys } from "./keys.js";
 import { getFollows, isFollowing } from "./helpers.js";
 import { state, SESSION_PROOF, sessionProofValid } from "./state.js";
 import { connectWallet } from "./wallet.js";
+import { saveProfile, repriceTitle, saveCollection, myAddress } from "./followsync.js";
 
 export function show(name) {
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
@@ -80,6 +81,30 @@ async function renderCatalog() {
     fg.innerHTML = followed.map((t) => titleCard(t)).join("");
     el.appendChild(fg);
   }
+
+  // Collections (series/bundles) — creator-made, honest discounts.
+  try {
+    const cr = await fetch("/api/collections");
+    const { collections } = await cr.json();
+    if (collections.length) {
+      el.insertAdjacentHTML("beforeend",
+        `<div class="label" style="margin-top:1.6rem">Collections</div>`);
+      for (const col of collections) {
+        const total = col.titles.reduce((s, t) => s + Number(t.priceUsd ?? 0), 0);
+        const price = Math.round(total * (100 - (col.bundlePct ?? 0))) / 100;
+        el.insertAdjacentHTML("beforeend", `
+          <div class="librow" style="margin-top:.6rem">
+            <div class="thumb serif">${initial(col.name)}</div>
+            <div class="meta"><b>${escapeHtml(col.name)}</b>
+              <span>${col.titles.length} titles · $${total.toFixed(2)} separately ·
+              <b>$${price.toFixed(2)} as a bundle</b> (save ${col.bundlePct}%)</span></div>
+            <div class="rowbtns">
+              <button class="ghost" onclick="window.buyCollection('${col.id}')">Buy bundle</button>
+            </div>
+          </div>`);
+      }
+    }
+  } catch { /* collections unreachable -> skip section */ }
 
   for (const sec of MEDIA_SECTIONS) {
     const titles = cat.titles.filter((t) => mediaLabel(t) === sec.key);
@@ -253,6 +278,26 @@ export async function renderDashboard() {
         <span id="pub-status" style="font-size:.82rem;color:var(--soft)"></span>
       </div>
     </div>
+    <h2 style="margin-top:2rem;font-size:1.1rem">Your public identity</h2>
+    <p class="sub" style="margin-bottom:.6rem">Shown on your creator page. Pen names welcome.</p>
+    <input type="text" id="prof-name" placeholder="Display name" maxlength="60" style="width:70%">
+    <input type="text" id="prof-tagline" placeholder="One-line tagline (optional)" maxlength="200" style="width:70%;margin-top:.4rem">
+    <button class="ghost" style="font-size:.78rem;padding:.3rem .7rem;margin-top:.5rem"
+      onclick="window.saveProfileUI()">Save identity</button>
+
+    <h2 style="margin-top:2rem;font-size:1.1rem">Collections</h2>
+    <p class="sub" style="margin-bottom:.6rem">Group titles into a series or bundle. Buyers get the bundle at a discount; every title still earns its share.</p>
+    <input type="text" id="col-name" placeholder="Collection name (e.g. The Abyss Saga)" maxlength="80" style="width:70%">
+    <input type="text" id="col-blurb" placeholder="What ties these works together? (optional)" maxlength="200" style="width:70%;margin-top:.4rem">
+    <div id="col-titles" style="margin-top:.6rem"></div>
+    <div style="display:flex;gap:.5rem;margin-top:.5rem;align-items:center">
+      <label style="font-size:.78rem">Bundle discount %:</label>
+      <input type="number" id="col-pct" min="0" max="90" step="5" value="20" style="width:70px">
+      <button class="ghost" style="font-size:.78rem;padding:.3rem .7rem"
+        onclick="window.saveCollectionUI()">Save collection</button>
+    </div>
+    <div id="col-list" style="margin-top:.8rem"></div>
+
     <h2 style="margin-top:2rem;font-size:1.1rem">Royalties</h2>
     <p class="sub" style="margin-bottom:.6rem">Sales revenue lands in your wallet the moment each purchase confirms — no payout queues, no thresholds.</p>
     <button class="ghost" style="font-size:.78rem;padding:.3rem .7rem" onclick="window.loadEarnings()">View royalties</button>
@@ -278,7 +323,10 @@ export async function renderDashboard() {
         <div class="meta"><b>${escapeHtml(t.title)}</b><span>$${t.priceUsd.toFixed(2)} · live on the store</span></div>
         <button class="ghost" style="font-size:.72rem;padding:.25rem .5rem"
           onclick="window.creatorPage('${(t.creatorAddress ?? "").toLowerCase()}')">View public page</button>
-        <div class="rowbtns"><button class="ghost" onclick="window.show('store')">View</button></div>
+        <div class="rowbtns">
+          <button class="ghost" onclick="window.show('store')">View</button>
+          <button class="ghost" onclick="window.repriceUI('${t.id}',${t.priceUsd})">Reprice</button>
+        </div>
       </div>`).join("");
   } catch (e) {
     document.getElementById("dash-titles").innerHTML = `<p class="sub">Couldn't load titles: ${escapeHtml(e.message)}</p>`;
@@ -325,3 +373,68 @@ export async function renderCreatorPage(addr) {
       : `<p>No published works yet.</p>`}
     <button class="ghost" style="margin-top:1.2rem" onclick="window.show('store')">Back to the store</button>`;
 }
+
+// ---- Dashboard self-service UI handlers ----
+window.saveProfileUI = async () => {
+  try {
+    await saveProfile(document.getElementById("prof-name").value.trim(),
+      document.getElementById("prof-tagline").value.trim() || undefined);
+  } catch (e) { alert(e.message); }
+};
+
+window.repriceUI = async (titleId, current) => {
+  const inp = prompt("New price (USD). Creators reprice freely, forever — prices only change because you changed them.", String(current));
+  if (inp === null) return;
+  const price = Number(inp);
+  if (!(price >= 0 && price <= 1000)) { alert("Price must be 0-1000."); return; }
+  try { await repriceTitle(titleId, price); } catch (e) { alert(e.message); }
+};
+
+window.saveCollectionUI = async () => {
+  const name = document.getElementById("col-name").value.trim();
+  if (!name) { alert("Give the collection a name."); return; }
+  const boxes = [...document.querySelectorAll("#col-titles input:checked")];
+  const titleIds = boxes.map((b) => b.value);
+  if (!titleIds.length) { alert("Pick at least one title."); return; }
+  const pct = Number(document.getElementById("col-pct").value || 0);
+  try {
+    await saveCollection(name,
+      document.getElementById("col-blurb").value.trim() || undefined,
+      titleIds, pct);
+    await renderCollectionsList();
+  } catch (e) { alert(e.message); }
+};
+
+async function renderCollectionsList() {
+  const box = document.getElementById("col-list");
+  if (!box) return;
+  try {
+    const r = await fetch("/api/collections");
+    const { collections } = await r.json();
+    const mine = collections.filter((c) =>
+      (c.creatorAddress ?? "").toLowerCase() === myAddress()?.toLowerCase?.());
+    box.innerHTML = mine.length ? mine.map((c) =>
+      `<div class="meta"><b>${escapeHtml(c.name)}</b>
+        <span>${c.titles.length} titles · ${c.bundlePct}% bundle discount · live on the store</span></div>`
+    ).join("") : `<p class="sub">No collections yet.</p>`;
+  } catch { box.innerHTML = ""; }
+}
+
+// Populate the title-checkbox picker after the dashboard loads titles.
+const _origRenderDashboard = renderDashboard;
+export async function renderDashboardWithExtras() {
+  await _origRenderDashboard();
+  const wrap = document.getElementById("col-titles");
+  if (!wrap) return;
+  try {
+    const r = await fetch("/api/creator/titles/" + myAddress());
+    const j = await r.json();
+    wrap.innerHTML = (j.titles || []).map((t) =>
+      `<label style="display:block;font-size:.82rem;margin:.15rem 0">
+        <input type="checkbox" value="${t.id}"> ${escapeHtml(t.title)}</label>`).join("")
+      || `<p class="sub">Publish a title first.</p>`;
+    await renderCollectionsList();
+  } catch {}
+}
+// Replace the exported renderDashboard with the extended version.
+renderDashboard = renderDashboardWithExtras;

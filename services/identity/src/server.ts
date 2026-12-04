@@ -183,31 +183,82 @@ function feeDestination(): `0x${string}` | null {
 // Create a payment intent: computes the split, records the buyer, returns
 // payment instructions (who to pay, how much, on what chain). No funds move.
 app.post("/api/payments/intent", async (c) => {
-  const { titleId, buyerAddress } = await c.req.json<{ titleId: string; buyerAddress: `0x${string}` }>();
+  const body = await c.req.json<{ titleId?: string; titleIds?: string[];
+    buyerAddress: `0x${string}`; collectionId?: string }>();
+  const buyerAddress = body.buyerAddress;
   const cat = await catalog();
-  const title = cat.titles.find((t: any) => t.id === titleId);
-  if (!title || !title.vaultPath) return c.json({ error: "no such title" }, 404);
-  let vault: any;
-  try { vault = JSON.parse(await rf(resolvePath(DATA_ROOT, title.vaultPath), "utf8")); }
-  catch { return c.json({ error: "operator vault unavailable" }, 503); }
 
-  const payout = (vault.payoutAddress ?? vault.creatorAddress ?? "") as string;
+  // Resolve the item set: single title, or a collection (bundle discount).
+  let titleIds: string[] = [];
+  let bundlePct = 0;
+  if (body.collectionId) {
+    const cc = await collections();
+    const col = (cc.collections ?? []).find((x: any) => x.id === body.collectionId);
+    if (!col) return c.json({ error: "no such collection" }, 404);
+    titleIds = col.titleIds ?? [];
+    bundlePct = col.bundlePct ?? 0;
+  } else if (body.titleIds?.length) {
+    titleIds = body.titleIds;
+  } else if (body.titleId) {
+    titleIds = [body.titleId];
+  } else return c.json({ error: "titleId or collectionId required" }, 400);
+
+  const items: any[] = [];
+  let listPriceUsd = 0;
+  for (const tid of titleIds) {
+    const t = cat.titles.find((x: any) => x.id === tid);
+    if (!t || !t.vaultPath) return c.json({ error: "no such title: " + tid }, 404);
+    items.push(t);
+    listPriceUsd += Number(t.priceUsd ?? 0);
+  }
+  const title = items[0];
+  const vault0: any = await (async () => {
+    try { return JSON.parse(await rf(resolvePath(DATA_ROOT, title.vaultPath), "utf8")); }
+    catch { return null; }
+  })();
+  if (!vault0) return c.json({ error: "operator vault unavailable" }, 503);
+
+  const payout = (vault0.payoutAddress ?? vault0.creatorAddress ?? "") as string;
   if (!/^0x[0-9a-fA-F]{40}$/.test(payout))
     return c.json({ error: "creator payout address not configured for this title" }, 422);
+  for (const t of items) {
+    let v: any; try { v = JSON.parse(await rf(resolvePath(DATA_ROOT, t.vaultPath), "utf8")); }
+    catch { return c.json({ error: "operator vault unavailable" }, 503); }
+    const po = (v.payoutAddress ?? v.creatorAddress ?? "") as string;
+    if (po.toLowerCase() !== payout.toLowerCase())
+      return c.json({ error: "bundle titles must share one payout address" }, 422);
+  }
 
+  // Bundle price = list total minus discount; keep whole cents.
+  const priceUsd = Math.round(listPriceUsd * (100 - bundlePct)) / 100;
   const feeDest = feeDestination();
-  const split = splitFor(Number(vault.priceUsd ?? 0), feeDest);
+  const split = splitFor(priceUsd, feeDest);
   const chainId = Number(process.env.FREHOLD_CHAIN_ID ?? 137);
   const id = "pi_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
   const createdAt = Date.now();
 
+  // Proportional per-title split for honest royalty accounting.
+  const proportions = listPriceUsd > 0
+    ? items.map((t: any) => Number(t.priceUsd ?? 0) / listPriceUsd)
+    : items.map(() => 1 / items.length);
+  const creatorCutUnits = split.creator;
+  const perTitle = items.map((t: any, k: number) => {
+    const units = k === items.length - 1
+      ? creatorCutUnits // last item takes the rounding remainder
+      : (creatorCutUnits * BigInt(Math.round(proportions[k] * 1e6))) / 1_000_000n;
+    return { titleId: t.id, title: t.title, creatorUnits: units.toString() };
+  });
+
   const p = await paymentsLedger();
   const intent = {
-    id, titleId, title: vault.title, chainId,
+    id, titleIds, collectionId: body.collectionId ?? null, bundlePct,
+    title: items.length === 1 ? items[0].title : items.length + " titles",
+    chainId,
     usdc: usdcAddress(chainId, process.env.FREHOLD_USDC_ADDRESS),
     buyerAddress, creatorPayoutAddress: payout,
     feeDestination: feeDest, feeBps: split.feeBps,
-    priceUsd: Number(vault.priceUsd ?? 0),
+    priceUsd, listPriceUsd,
+    perTitle,
     creatorAmountUnits: split.creator.toString(),
     feeAmountUnits: split.fee.toString(),
     totalUnits: (split.creator + split.fee).toString(),
@@ -219,8 +270,10 @@ app.post("/api/payments/intent", async (c) => {
   return c.json({
     id, chainId, usdc: intent.usdc,
     to: intent.creatorPayoutAddress,
-    amount: formatUsdc(split.creator),
-    amountUnits: split.creator.toString(),
+    amount: formatUsdc(split.creator + split.fee),
+    amountUnits: (split.creator + split.fee).toString(),
+    itemCount: items.length,
+    titleIds,
     totalUnits: (split.creator + split.fee).toString(),
     // If a fee applies, the buyer sends TWO transfers (creator + fee).
     // Simpler beta default below: single total to creator, fee carved
@@ -376,6 +429,26 @@ app.post("/api/creator/earnings", async (c) => {
     feeUnits += BigInt(i.feeAmountUnits ?? 0);
   }
   const fmt = (u: bigint) => (Number(u) / 1e6).toFixed(2);
+  // Analytics: per-title breakdown + daily series (last 14 days).
+  const byTitle: Record<string, { sales: number; units: bigint }> = {};
+  const dayKey = (ts: number) => new Date(ts).toISOString().slice(0, 10);
+  const byDay: Record<string, { sales: number; units: bigint }> = {};
+  for (const i of mine) {
+    const t = (i.title ?? "?");
+    byTitle[t] ??= { sales: 0, units: 0n };
+    byTitle[t].sales++;
+    byTitle[t].units += BigInt(i.paidUnits ?? i.totalUnits ?? 0);
+    const d = dayKey(i.createdAt ?? Date.now());
+    byDay[d] ??= { sales: 0, units: 0n };
+    byDay[d].sales++;
+    byDay[d].units += BigInt(i.paidUnits ?? i.totalUnits ?? 0);
+  }
+  const series: { day: string; sales: number; usdc: string }[] = [];
+  for (let k = 13; k >= 0; k--) {
+    const d = dayKey(Date.now() - k * 86_400_000);
+    series.push({ day: d, sales: byDay[d]?.sales ?? 0,
+      usdc: fmt(byDay[d]?.units ?? 0n) });
+  }
   return c.json({
     sales: mine.length,
     grossUsdc: fmt(grossUnits),
@@ -384,7 +457,138 @@ app.post("/api/creator/earnings", async (c) => {
     recent: mine.slice(-10).reverse().map((i: any) => ({
       title: i.title, priceUsd: i.priceUsd, txHash: i.txHash,
       paidUnits: i.paidUnits, at: i.createdAt })),
+    byTitle: Object.entries(byTitle).map(([title, v]) => ({
+      title, sales: v.sales, usdc: fmt(v.units) })).sort((a, b) => b.sales - a.sales),
+    daily: series,
   });
+});
+
+
+// ---- CREATOR SELF-SERVICE (profile, reprice) + COLLECTIONS -----------------
+// Sig-gated with the same replay-window pattern. Collection = series/bundle:
+// a creator-owned ordered group of their titles with an optional bundle
+// discount %. Bundle purchase = one transfer of the discounted total;
+// the ledger records proportional per-title splits (royalty honesty).
+
+async function collections(): Promise<any> {
+  try { return JSON.parse(await rf(resolvePath(DATA_ROOT, "collections.json"), "utf8")); }
+  catch { return { v: 1, collections: [] }; }
+}
+async function saveCollections(cc: any) {
+  await wf(resolvePath(DATA_ROOT, "collections.json"), JSON.stringify(cc, null, 2));
+}
+
+async function sigGate(c: any, wallet: string, sig: string, message: string,
+                       prefix: string, windowMs: number): Promise<boolean> {
+  // generic replay-window gate; caller supplies expected prefix
+  if (!wallet || !sig || !message) return false;
+  const win = Math.floor(Date.now() / windowMs);
+  const prev = Math.floor((Date.now() - windowMs) / windowMs);
+  const exp = prefix + wallet.toLowerCase() + ":";
+  if (!message.startsWith(exp) || ![win, prev].includes(Number(message.slice(exp.length))))
+    return false;
+  let recovered: string;
+  try { recovered = await recoverMessageAddress({ message, signature: sig }); }
+  catch { return false; }
+  return recovered.toLowerCase() === wallet.toLowerCase();
+}
+
+// Public: all collections (store + creator pages render these).
+app.get("/api/collections", async (c) => {
+  const cc = await collections();
+  const cat = await catalog();
+  for (const col of cc.collections ?? []) {
+    col.titles = (col.titleIds ?? [])
+      .map((id: string) => cat.titles.find((t: any) => t.id === id))
+      .filter(Boolean);
+  }
+  return c.json(cc);
+});
+
+// Sig-gated create/update a collection (creator owns it by address).
+app.post("/api/creator/collection", async (c) => {
+  const { wallet, sig, message, id, name, blurb, titleIds, bundlePct } =
+    await c.req.json<{ wallet: string; sig: string; message: string;
+      id?: string; name: string; blurb?: string; titleIds: string[]; bundlePct?: number }>();
+  if (!(await sigGate(c, wallet, sig, message, "frehold-collection:v1:", 3_600_000)))
+    return c.json({ error: "bad signature or stale message" }, 401);
+  if (!(await isAuthorizedCreator(wallet, await creatorsList())))
+    return c.json({ error: "creator not authorized" }, 403);
+  if (!name || !Array.isArray(titleIds) || !titleIds.length ||
+      !/^[a-zA-Z0-9 ._'-]{1,80}$/.test(name))
+    return c.json({ error: "name and titleIds required (title ids must belong to you)" }, 400);
+  const pct = Number(bundlePct ?? 0);
+  if (!(pct >= 0 && pct <= 90))
+    return c.json({ error: "bundlePct must be 0-90" }, 400);
+
+  // Titles must exist and belong to this creator.
+  const cat = await catalog();
+  for (const tid of titleIds) {
+    const t = cat.titles.find((x: any) => x.id === tid);
+    if (!t || (t.creatorAddress ?? "").toLowerCase() !== wallet.toLowerCase())
+      return c.json({ error: "title " + tid + " not yours" }, 403);
+  }
+
+  const cc = await collections();
+  const cid = id ?? name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const entry = {
+    id: cid, creatorAddress: wallet.toLowerCase(), name, blurb: blurb ?? "",
+    titleIds, bundlePct: pct, createdAt: Date.now(),
+  };
+  const idx = (cc.collections ?? []).findIndex((x: any) =>
+    x.id === cid && (x.creatorAddress ?? "").toLowerCase() === wallet.toLowerCase());
+  if (idx >= 0) { entry.createdAt = cc.collections[idx].createdAt; cc.collections[idx] = entry; }
+  else { cc.collections ??= []; cc.collections.push(entry); }
+  await saveCollections(cc);
+  return c.json({ ok: true, id: cid });
+});
+
+// Sig-gated: update display name / tagline (creators.json entry).
+app.post("/api/creator/profile", async (c) => {
+  const { wallet, sig, message, name, tagline } = await c.req.json<{
+    wallet: string; sig: string; message: string; name: string; tagline?: string }>();
+  if (!(await sigGate(c, wallet, sig, message, "frehold-profile:v1:", 86_400_000)))
+    return c.json({ error: "bad signature or stale message" }, 401);
+  if (!(await isAuthorizedCreator(wallet, await creatorsList())))
+    return c.json({ error: "creator not authorized" }, 403);
+  if (!name || !/^[a-zA-Z0-9 ._'-]{1,60}$/.test(name))
+    return c.json({ error: "name: letters/digits/space ._'-, max 60" }, 400);
+  if (tagline && tagline.length > 200)
+    return c.json({ error: "tagline max 200 chars" }, 400);
+
+  const p = resolvePath(DATA_ROOT, "creators.json");
+  let list: any[] = [];
+  try { list = JSON.parse(await rf(p, "utf8")); } catch {}
+  const i = list.findIndex((e: any) =>
+    (typeof e === "string" ? e : e?.address ?? "").toLowerCase() === wallet.toLowerCase());
+  const entry = { address: wallet, name, tagline: tagline ?? null };
+  if (i >= 0) list[i] = entry; else list.push(entry);
+  await wf(p, JSON.stringify(list, null, 2));
+  return c.json({ ok: true });
+});
+
+// Sig-gated: reprice a title (doctrine: creators reprice freely, forever).
+app.post("/api/creator/reprice", async (c) => {
+  const { wallet, sig, message, titleId, priceUsd } = await c.req.json<{
+    wallet: string; sig: string; message: string; titleId: string; priceUsd: number }>();
+  if (!(await sigGate(c, wallet, sig, message, "frehold-reprice:v1:", 86_400_000)))
+    return c.json({ error: "bad signature or stale message" }, 401);
+  const price = Number(priceUsd);
+  if (!(price >= 0 && price <= 1000))
+    return c.json({ error: "priceUsd must be 0-1000" }, 400);
+  const cat = await catalog();
+  const t = cat.titles.find((x: any) => x.id === titleId);
+  if (!t || (t.creatorAddress ?? "").toLowerCase() !== wallet.toLowerCase())
+    return c.json({ error: "title not yours" }, 403);
+  t.priceUsd = price;
+  await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
+  try {
+    const vp = resolvePath(DATA_ROOT, t.vaultPath);
+    const vault = JSON.parse(await rf(vp, "utf8"));
+    vault.priceUsd = price;
+    await wf(vp, JSON.stringify(vault, null, 2));
+  } catch { /* catalog is the live price source; vault sync is best-effort */ }
+  return c.json({ ok: true, titleId, priceUsd: price });
 });
 
 // Health: includes which registry we're a cache OF.

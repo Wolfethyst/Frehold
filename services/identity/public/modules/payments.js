@@ -87,3 +87,56 @@ function erc20TransferCalldata(to, unitsStr) {
   const amtHex = amt.padStart(64, "0");
   return "0xa9059cbb" + addrHex + amtHex;
 }
+
+// Bundle checkout: one intent for the whole collection, one USDC transfer,
+// then unwrap each title's key individually (the server records per-title
+// splits in the ledger; receipts land per title).
+export async function buyCollection(collectionId) {
+  try {
+    await ensureKeyPair();
+    const addr = await connectWallet();
+    msg("Preparing your bundle…", true);
+    const ir = await fetch("/api/payments/intent", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ collectionId, buyerAddress: addr }),
+    });
+    if (!ir.ok) { msg("Checkout failed: " + (await ir.text())); return; }
+    const intent = await ir.json();
+
+    msg("Approve the payment in your wallet — $" + intent.amount +
+      " USDC (a digital dollar, always worth exactly $1) goes straight to" +
+      " the creator for " + intent.itemCount + " titles. All sales final.", true);
+    const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
+    const txHash = await state.provider.request({
+      method: "eth_sendTransaction",
+      params: [{ from: addr, to: intent.usdc, value: "0x0", data: calldata }],
+    });
+    msg("Confirming your payment on-chain (usually within a minute or two)…", true);
+
+    let paid = false;
+    for (let i = 0; i < 60; i++) {
+      const pi = await (await fetch("/api/payments/intent/" + intent.id)).json();
+      if (pi.status === "paid") { paid = true; break; }
+      if (pi.status === "expired") { msg("Payment window expired — please try again."); return; }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    if (!paid) { msg("We haven't seen your payment yet."); return; }
+
+    // Unwrap each title in the bundle.
+    const pi = await (await fetch("/api/payments/intent/" + intent.id)).json();
+    for (const tid of pi.titleIds ?? []) {
+      const r = await fetch("/api/purchase/" + tid, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ buyerPublicKeyBase64: b64ePub(), buyerAddress: addr }),
+      });
+      if (!r.ok) { msg("Couldn't wrap a title in your bundle: " + (await r.text())); return; }
+      const receipt = await r.json();
+      receipt.titleId = tid;
+      receipt.paymentTx = txHash;
+      saveReceipt(receipt);
+      downloadReceipt(receipt);
+    }
+    msg("Bundle purchased — receipts downloaded for every title.");
+    show("library");
+  } catch (e) { msg(e.message); }
+}

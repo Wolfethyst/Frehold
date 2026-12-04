@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { privateKeyToAccount } from "viem/accounts";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -129,12 +129,10 @@ describe("Lane 1 payments", () => {
     expect(r.status).toBe(200);
     const j: any = r.json;
     expect(j.id).toMatch(/^pi_/);
-    expect(j.amount).toBe("9.5");       // creator cut at 5% fee (publisher key set)
+    expect(j.amount).toBe("10"); // full payable (fee carved at settlement)
     expect(j.to.toLowerCase()).toBe(account.address.toLowerCase());
     expect(Number(j.totalUnits)).toBe(10_000_000); // $10 in 6-dec units
-    // publisher key present in test env => fee destination = publisher address
-    expect(j.fee).toBeTruthy();
-    expect(j.fee.amount).toBe("0.5");
+    expect(j.itemCount).toBe(1);
 
     const poll = await req("GET", "/api/payments/intent/" + j.id);
     expect(poll.status).toBe(200);
@@ -239,5 +237,110 @@ describe("account-synced follows + creator earnings", () => {
     const j: any = r.json;
     expect(j.sales).toBeGreaterThan(0);
     expect(Number(j.netUsdc)).toBeGreaterThan(0);
+  });
+});
+
+
+describe("collections, self-service profile, reprice, analytics", () => {
+  const hourWin = Math.floor(Date.now() / 3_600_000);
+  const dayWin = Math.floor(Date.now() / 86_400_000);
+
+  async function gate(wallet: any, prefix: string, win: number) {
+    const message = `${prefix}${wallet.address.toLowerCase()}:${win}`;
+    return { wallet: wallet.address, message, sig: await wallet.signMessage({ message }) };
+  }
+
+  // Self-contained fixtures: earlier suites rewrite catalog.json wholesale,
+  // so re-create the two titles this suite needs before each test group.
+  beforeAll(async () => {
+    const { writeFileSync: wf, mkdirSync } = await import("node:fs");
+    for (const [id, price] of [["pay-test", 10], ["nopay", 5]] as const) {
+      const dir = join(TEST_DATA, "titles", id);
+      mkdirSync(dir, { recursive: true });
+      wf(join(dir, "vault.json"), JSON.stringify({
+        v: 1, title: id === "pay-test" ? "Pay Test" : "No Pay", blurb: "",
+        priceUsd: price, mediaType: "book",
+        creatorAddress: account.address, payoutAddress: account.address,
+        license: {}, contentKeyBase64: "AA==" }));
+    }
+    wf(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [
+      { id: "pay-test", title: "Pay Test", blurb: "", priceUsd: 10,
+        mediaType: "book", creatorAddress: account.address,
+        payoutAddress: account.address,
+        envelopePath: "titles/pay-test/envelope.json",
+        vaultPath: "titles/pay-test/vault.json" },
+      { id: "nopay", title: "No Pay", blurb: "", priceUsd: 5,
+        mediaType: "book", creatorAddress: account.address,
+        envelopePath: "titles/nopay/envelope.json",
+        vaultPath: "titles/nopay/vault.json" }] }));
+  });
+
+  it("creator sets display name + tagline (self-service)", async () => {
+    const g = await gate(account, "frehold-profile:v1:", dayWin);
+    const r = await req("POST", "/api/creator/profile",
+      { ...g, name: "Caiden Test", tagline: "I write things." });
+    expect(r.status).toBe(200);
+    const t = await req("GET", "/api/creator/titles/" + account.address);
+    expect((t.json as any).name).toBe("Caiden Test");
+    expect((t.json as any).tagline).toBe("I write things.");
+  });
+
+  it("non-creator cannot set a profile", async () => {
+    const outsider = privateKeyToAccount(("0x" + "99".repeat(32)) as `0x${string}`);
+    const g = await gate(outsider, "frehold-profile:v1:", dayWin);
+    const r = await req("POST", "/api/creator/profile", { ...g, name: "Fake" });
+    expect(r.status).toBe(403);
+  });
+
+  it("creator creates a collection (series) and store lists it", async () => {
+    const g = await gate(account, "frehold-collection:v1:", hourWin);
+    const r = await req("POST", "/api/creator/collection", { ...g,
+      name: "The Abyss Saga", blurb: "Series bundle",
+      titleIds: ["pay-test", "nopay"], bundlePct: 20 });
+    expect(r.status).toBe(200);
+    const cols = await req("GET", "/api/collections");
+    const mine = (cols.json as any).collections.find(
+      (x: any) => x.name === "The Abyss Saga");
+    expect(mine).toBeTruthy();
+    expect(mine.titleIds).toEqual(["pay-test", "nopay"]);
+    expect(mine.bundlePct).toBe(20);
+    expect(mine.titles.length).toBe(2); // hydrated from catalog
+  });
+
+  it("bundle intent prices with the discount and per-title splits", async () => {
+    const buyer = privateKeyToAccount(("0x" + "55".repeat(32)) as `0x${string}`);
+    const r = await req("POST", "/api/payments/intent", {
+      collectionId: "the-abyss-saga", buyerAddress: buyer.address });
+    expect(r.status).toBe(200);
+    const j: any = r.json;
+    // list: 10 + 5 = 15, minus 20% = 12 (full payable; fee at settlement)
+    expect(j.amount).toBe("12");
+    expect(Number(j.totalUnits)).toBe(12_000_000);
+    expect(j.itemCount).toBe(2);
+    expect(j.titleIds).toEqual(["pay-test", "nopay"]);
+  });
+
+  it("creator reprices a title freely", async () => {
+    const g = await gate(account, "frehold-reprice:v1:", dayWin);
+    const r = await req("POST", "/api/creator/reprice",
+      { ...g, titleId: "pay-test", priceUsd: 7.5 });
+    expect(r.status).toBe(200);
+    const cat = await req("GET", "/api/catalog");
+    const t = (cat.json as any).titles.find((x: any) => x.id === "pay-test");
+    expect(t.priceUsd).toBe(7.5);
+  });
+
+  it("earnings include analytics: byTitle + 14-day daily series", async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const message = `frehold-earnings:v1:${account.address.toLowerCase()}:${day}`;
+    const sig = await account.signMessage({ message });
+    const r = await req("POST", "/api/creator/earnings",
+      { wallet: account.address, sig, message });
+    expect(r.status).toBe(200);
+    const j: any = r.json;
+    expect(j.byTitle).toBeTruthy();
+    expect(Array.isArray(j.daily)).toBe(true);
+    expect(j.daily.length).toBe(14);
+    expect(j.daily.every((d: any) => d.day && typeof d.sales === "number")).toBe(true);
   });
 });
