@@ -3,7 +3,7 @@ primary_region = "ord"
 org = "personal"
 
 [build]
-  dockerfile = "Dockerfile"
+  image = "ghcr.io/wolfethyst/frehold:latest"
 
 [env]
   PORT = "8787"
