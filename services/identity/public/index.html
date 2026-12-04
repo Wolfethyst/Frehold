@@ -137,6 +137,25 @@ button.ghost:hover { border-color:var(--ink); }
 .followbtn:hover { border-color:var(--ink); color:var(--ink); }
 .followbtn.on { background:var(--wash); color:var(--ink); border-color:var(--border); font-weight:500; }
 
+/* ---------- creator tutorial ---------- */
+.tut-veil { position:fixed; inset:0; background:rgba(22,19,28,.45); z-index:200;
+  opacity:0; transition:opacity .25s; pointer-events:none; }
+.tut-veil.on { opacity:1; pointer-events:auto; }
+.tut-pop { position:absolute; background:var(--surface); border:1px solid var(--border);
+  border-radius:12px; padding:1rem 1.1rem; max-width:340px; box-shadow:0 12px 40px rgba(22,19,28,.25);
+  z-index:201; animation:fadein .25s ease; }
+.tut-pop h3 { font-size:.95rem; margin-bottom:.45rem; }
+.tut-pop p { font-size:.85rem; color:var(--soft); line-height:1.55; }
+.tut-pop .steps { font-size:.7rem; color:var(--soft); letter-spacing:.08em; margin-bottom:.3rem;
+  text-transform:uppercase; }
+.tut-row { display:flex; justify-content:space-between; align-items:center; margin-top:.9rem; gap:.6rem; }
+.tut-row .skip { border:none; background:none; font:inherit; font-size:.78rem; color:var(--soft);
+  cursor:pointer; padding:0; }
+.tut-row .skip:hover { text-decoration:underline; }
+.tut-dot { display:flex; gap:4px; }
+.tut-dot span { width:6px; height:6px; border-radius:99px; background:var(--border); }
+.tut-dot span.on { background:var(--ink); }
+
 .beta-tag { display:inline-block; font-size:.6rem; font-weight:600; letter-spacing:.14em;
   text-transform:uppercase; border:1px solid var(--ink); border-radius:3px;
   padding:.15rem .4rem; margin-left:.6rem; color:var(--soft); }
@@ -249,7 +268,7 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
         <text x="16.5" y="23" text-anchor="middle"
           font-family="Georgia, serif" font-size="19" font-weight="bold" fill="#faf9f6">F</text>
       </svg>
-      <div class="wordmark">Frehold<small>You bought it. You own it.</small></div>
+      <div class="wordmark">Frehold<small>You bought it. You should own it.</small></div>
         <span class="beta-tag">Beta</span>
     </div>
     <nav>
@@ -272,6 +291,8 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
   <section id="view-creator" class="view"></section>
 </main>
 
+<div class="tut-veil" id="tut-veil"></div>
+<div id="tut-root"></div>
 <footer>
   <b>You bought it. You should own it.</b><br>
   Every purchase is permanent: your copy lives on permanent storage that can never be revoked,

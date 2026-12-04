@@ -6,6 +6,7 @@ import { exportKeys, importKeys } from "./keys.js";
 import { getFollows, isFollowing } from "./helpers.js";
 import { state, SESSION_PROOF, sessionProofValid } from "./state.js";
 import { connectWallet } from "./wallet.js";
+import { startStudioTour } from "./tutorial.js";
 import { saveProfile, repriceTitle, saveCollection, myAddress } from "./followsync.js";
 
 export function show(name) {
@@ -331,6 +332,7 @@ export async function renderDashboard() {
         <input type="text" id="prof-tagline" maxlength="200" placeholder="One line readers will remember">
         <button class="primary" onclick="window.saveProfileUI()">Save</button>
         <button class="ghost" style="margin-left:.5rem" onclick="window.creatorPage(state_walletAddr())">View public page</button>
+        <button class="ghost" style="margin-left:.5rem" onclick="window.startStudioTour(true)">Replay tour</button>
       </div>
     </div>`;
 
@@ -360,6 +362,9 @@ export async function renderDashboard() {
   studioOverview();
   studioTitles();
   studioCollections();
+
+  // First-time creators get the guided tour.
+  setTimeout(() => startStudioTour(), 400);
 }
 
 // Loads the Overview stats (auto: no signature needed for counts from catalog;

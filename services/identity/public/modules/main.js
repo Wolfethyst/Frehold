@@ -15,6 +15,8 @@ import { read, renderLibraryAsync } from "./read.js";
 import { lockLibrary, unlockLibrary } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
 import { publishTitle } from "./publish.js";
+import { startStudioTour } from "./tutorial.js";
+window.startStudioTour = startStudioTour;
 import { downloadReceipt } from "./views.js";
 
 // WalletConnect project id — substituted at serve time by the identity service
