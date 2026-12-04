@@ -461,4 +461,43 @@ async function renderCollectionsList() {
   } catch { box.innerHTML = ""; }
 }
 
-
+// ---- Public creator page (#/creator/<address>) ----
+export async function renderCreatorPage(addr) {
+  const el = document.getElementById("view-creator");
+  document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+  el.classList.add("active");
+  let data = { titles: [] };
+  try {
+    const r = await fetch("/api/creator/titles/" + addr);
+    if (!r.ok) throw new Error("creator not found");
+    data = await r.json();
+  } catch {
+    el.innerHTML = `<h1 class="serif">Creator not found</h1>
+      <p class="sub">This creator isn't on Frehold (yet).</p>
+      <button class="ghost" style="margin-top:1rem" onclick="window.show('store')">Back to the store</button>`;
+    return;
+  }
+  const name = data.name || addr.slice(0, 10) + "…" + addr.slice(-6);
+  const tagline = data.tagline
+    ? `<p class="sub" style="margin-bottom:.4rem">${eh(data.tagline)}</p>`
+    : "";
+  const following = isFollowing(addr);
+  el.innerHTML = `
+    <div class="creator-head">
+      <div class="cover serif" style="width:72px;height:72px;font-size:2.2rem">${eh(initial(name))}</div>
+      <div style="flex:1">
+        <h1 class="serif" style="font-size:1.8rem">${eh(name)}</h1>
+        ${tagline}
+        <p class="sub" style="font-size:.82rem;max-width:34rem">Ownership registry: every purchase below
+        is public, permanent, and viewable by anyone.</p>
+      </div>
+      <button class="followbtn${following ? " on" : ""}" id="creator-follow"
+        onclick="window.toggleFollow('${addr.toLowerCase()}','${eh(name).replace(/'/g, "&#39;")}')">
+        ${following ? "Following" : "Follow"}</button>
+    </div>
+    <div class="label" style="margin-top:1.6rem">Works <span class="count">${data.titles.length || ""}</span></div>
+    ${data.titles.length ? `<div class="grid">${data.titles.map((t) =>
+      titleCard(t)).join("")}</div>`
+      : `<p class="sub">No published works yet.</p>`}
+    <button class="ghost" style="margin-top:1.6rem" onclick="window.show('store')">Back to the store</button>`;
+}
