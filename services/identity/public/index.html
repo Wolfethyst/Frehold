@@ -55,7 +55,7 @@ nav button:hover { color:var(--ink); }
 nav button.on { color:var(--ink); border-bottom-color:var(--ink); }
 nav button.connect-pill { color:var(--ink); border:1px solid var(--ink); border-radius:999px;
   padding:.45rem 1.1rem; font-weight:600; margin-left:.6rem; transition:all .15s; }
-nav button.connect-pill:hover { background:var(--ink); color:#fff; }
+nav button.connect-pill:hover { background:var(--accent); color:var(--paper); }
 nav button.connect-pill.connected { background:var(--wash); border-color:var(--border);
   max-width:9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
 
@@ -127,10 +127,10 @@ h1 { font-size:2rem; letter-spacing:-.02em; margin-bottom:.5rem; }
 .pickitem .opt { margin-left:auto; color:var(--soft); font-size:.78rem; }
 .opt { color:var(--soft); font-weight:400; }
 .dash-form label { font-size:.78rem; font-weight:600; letter-spacing:.04em; }
-button.primary { background:var(--ink); color:#fff; border:1px solid var(--ink);
+button.primary { background:var(--accent); color:var(--paper); border:1px solid var(--accent);
   border-radius:8px; padding:.55rem 1.1rem; font:inherit; font-weight:600; cursor:pointer;
   transition:background .15s; }
-button.primary:hover { background:var(--accent-press, #4a38c7); border-color:var(--accent-press,#4a38c7); }
+button.primary:hover { background:var(--accent-press); border-color:var(--accent-press); }
 
 /* ---------- sitewide studio elements ---------- */
 .acct-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:1rem; }
@@ -146,6 +146,24 @@ button.ghost { background:none; border:1px solid var(--border); border-radius:8p
   padding:.55rem 1.1rem; font:inherit; font-weight:500; cursor:pointer; color:var(--ink);
   transition:all .15s; }
 button.ghost:hover { border-color:var(--ink); }
+
+/* Publish dropzone: an actual visible, interactive target */
+#pub-filebox {
+  border:2px dashed var(--border); border-radius:var(--radius);
+  padding:1.6rem 1rem; text-align:center; cursor:pointer;
+  color:var(--soft); font-size:.9rem; transition:border-color .15s, color .15s;
+}
+#pub-filebox:hover { border-color:var(--accent); color:var(--ink); }
+#pub-filebox.has { border-style:solid; border-color:var(--accent); color:var(--ink); }
+#pub-filebox.drag { border-color:var(--accent); background:var(--wash); }
+
+/* Fix: primary buttons use --ink as bg which breaks on light-ink themes
+   (midnight/sepia invert ink). Buttons get their own solid-pair variables
+   instead, so text contrast stays guaranteed. */
+button.primary, .buybtn {
+  background:var(--accent); color:var(--paper); border:1px solid var(--accent);
+}
+button.primary:hover, .buybtn:hover { background:var(--accent-press); border-color:var(--accent-press); }
 .kv { font-family:ui-monospace,Menlo,monospace; font-size:.85rem; word-break:break-all; }
 
 /* .primary compact inside cards/pricerows */
@@ -253,6 +271,24 @@ button.followbtn.on { background:var(--wash); border-color:var(--border); color:
 button.ghost { background:none; border:1px solid var(--border); cursor:pointer; color:var(--ink);
   padding:.5rem 1rem; border-radius:8px; font:inherit; font-size:.84rem; transition:all .15s; }
 button.ghost:hover { border-color:var(--ink); }
+
+/* Publish dropzone: an actual visible, interactive target */
+#pub-filebox {
+  border:2px dashed var(--border); border-radius:var(--radius);
+  padding:1.6rem 1rem; text-align:center; cursor:pointer;
+  color:var(--soft); font-size:.9rem; transition:border-color .15s, color .15s;
+}
+#pub-filebox:hover { border-color:var(--accent); color:var(--ink); }
+#pub-filebox.has { border-style:solid; border-color:var(--accent); color:var(--ink); }
+#pub-filebox.drag { border-color:var(--accent); background:var(--wash); }
+
+/* Fix: primary buttons use --ink as bg which breaks on light-ink themes
+   (midnight/sepia invert ink). Buttons get their own solid-pair variables
+   instead, so text contrast stays guaranteed. */
+button.primary, .buybtn {
+  background:var(--accent); color:var(--paper); border:1px solid var(--accent);
+}
+button.primary:hover, .buybtn:hover { background:var(--accent-press); border-color:var(--accent-press); }
 
 /* ---------- reader ---------- */
 .readerwrap { max-width:42rem; margin:0 auto; }

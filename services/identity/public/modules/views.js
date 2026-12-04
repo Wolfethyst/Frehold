@@ -381,13 +381,26 @@ export async function renderDashboard() {
       kindSel.value === "music" ? "block" : "none";
   };
 
-  document.getElementById("pub-file").addEventListener("change", (e) => {
-    window.PENDING_FILE = e.target.files[0] ?? null;
-    const box = document.getElementById("pub-filebox");
-    box.classList.toggle("has", !!window.PENDING_FILE);
-    box.innerHTML = window.PENDING_FILE
+  const filebox = document.getElementById("pub-filebox");
+  const fileInput = document.getElementById("pub-file");
+  const syncFilebox = () => {
+    filebox.classList.toggle("has", !!window.PENDING_FILE);
+    filebox.innerHTML = window.PENDING_FILE
       ? `<b>${escapeHtml(window.PENDING_FILE.name)}</b><br><small>${(window.PENDING_FILE.size/1024).toFixed(1)} KB. click to change</small>`
       : `Drop a file here or click to choose`;
+  };
+  filebox.onclick = () => fileInput.click();
+  filebox.ondragover = (e) => { e.preventDefault(); filebox.classList.add("drag"); };
+  filebox.ondragleave = () => filebox.classList.remove("drag");
+  filebox.ondrop = (e) => {
+    e.preventDefault();
+    filebox.classList.remove("drag");
+    window.PENDING_FILE = e.dataTransfer.files[0] ?? null;
+    syncFilebox();
+  };
+  fileInput.addEventListener("change", (e) => {
+    window.PENDING_FILE = e.target.files[0] ?? null;
+    syncFilebox();
   });
 
   // Load tab data (non-blocking)
