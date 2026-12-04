@@ -47,17 +47,19 @@ export async function renderMarket() {
 
 // ---------- store ----------
 const MEDIA_SECTIONS = [
-  { key: "book",  label: "Books", empty: "The bookshelf awaits its first title." },
-  { key: "music", label: "Music", empty: "No music on the shelf yet." },
+  { key: "book",  label: "Books", empty: "Nothing published here yet." },
+  { key: "music", label: "Music", empty: "No music published here yet." },
+  { key: "video", label: "Film & Video", empty: "No film or video published here yet." },
+  { key: "art",  label: "Art", empty: "No art published here yet." },
 ];
-const mediaLabel = (t) => (t.mediaType === "music" ? "music" : "book"); // default book
+const mediaLabel = (t) => (MEDIA_SECTIONS.some((m) => m.key === t.mediaType) ? t.mediaType : "book");
 
 async function renderCatalog() {
   const el = document.getElementById("catalog");
   el.innerHTML = `
     <div class="hero">
       <div class="crest"><span class="dot"></span> permanent · non-revocable · yours</div>
-      <h1>The shelves</h1>
+      <h1>Browse</h1>
       <p class="sub">When you buy something here, you keep it. The file is yours to download and
       read forever, and no one can take that back.</p>
     </div>`;
@@ -65,7 +67,7 @@ async function renderCatalog() {
   try { cat = await (await fetch("/api/catalog")).json(); }
   catch { el.innerHTML += `<div class="empty">Couldn't reach the store. Try refreshing.</div>`; return; }
   if (!cat.titles.length) {
-    el.innerHTML += `<div class="empty">The shelves await their first title.</div>`;
+    el.innerHTML += `<div class="empty">Nothing published yet. The first creator could be you.</div>`;
     return;
   }
   // "From creators you follow" — client-side follow list (no account needed)
@@ -167,7 +169,7 @@ export async function renderLibrary() {
       <div class="meta"><b>${escapeHtml(r.title)}</b><span>purchased · yours forever</span></div>
       <div class="rowbtns">
         <button class="ghost" onclick="window.downloadReceipt(${i})">Receipt</button>
-        <button class="primary" onclick="window.read(${i})">Read</button>
+        <button class="primary" onclick="window.read(${i})">${({music:"Listen", video:"Watch"}[r.mediaType] ?? "Read")}</button>
       </div>
     </div>`).join("");
 }
@@ -193,7 +195,7 @@ export async function renderAccount() {
       <div class="statcard"><div class="statcard-head">Using an existing wallet?</div>
         <p>Any standard wallet works here: browser extensions, mobile apps, hardware wallets. You're never locked into one.</p></div>
       <div class="statcard"><div class="statcard-head">Keys &amp; backup (this device)</div>
-        <p>A backup file restores your whole library on any device. Just remember: anyone who has it can read your books, so keep it somewhere safe.</p>
+        <p>A backup file restores your whole library on any device. Just remember: anyone who has it can open your library, so keep it somewhere safe.</p>
         <div style="margin-top:.8rem;display:flex;gap:.7rem;flex-wrap:wrap">
           <button class="primary" onclick="window.exportKeys()">Export backup</button>
           <label class="ghost" style="display:inline-flex;align-items:center;cursor:pointer">
@@ -283,11 +285,13 @@ export async function renderDashboard() {
         <select id="pub-media">
           <option value="book">Book</option>
           <option value="music">Music</option>
+          <option value="video">Film &amp; Video</option>
+          <option value="art">Art</option>
         </select>
         <label>Title</label>
         <input type="text" id="pub-title" maxlength="80" placeholder="The Ember Archive">
         <label>Blurb</label>
-        <textarea id="pub-blurb" rows="2" maxlength="280" placeholder="One or two sentences to draw a reader in."></textarea>
+        <textarea id="pub-blurb" rows="2" maxlength="280" placeholder="One or two sentences to draw people in."></textarea>
         <label>Price (USD)</label>
         <input type="number" id="pub-price" min="0" step="0.01" value="0.00">
         <label>Payout address <span class="opt">(optional, defaults to your wallet)</span></label>
@@ -321,11 +325,11 @@ export async function renderDashboard() {
     <div class="tabpane" id="pane-identity" hidden>
       <div class="dash-form">
         <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">Public identity</h2></div>
-        <p class="sub" style="margin-bottom:.8rem">How readers see you. Pen names welcome.</p>
+        <p class="sub" style="margin-bottom:.8rem">How people see you. Pen names and artist names welcome.</p>
         <label>Display name</label>
         <input type="text" id="prof-name" maxlength="60" placeholder="Your name or pen name">
         <label>Tagline <span class="opt">(optional)</span></label>
-        <input type="text" id="prof-tagline" maxlength="200" placeholder="One line readers will remember">
+        <input type="text" id="prof-tagline" maxlength="200" placeholder="One line people will remember">
         <button class="primary" onclick="window.saveProfileUI()">Save</button>
         <button class="ghost" style="margin-left:.5rem" onclick="window.creatorPage(state_walletAddr())">View public page</button>
         <button class="ghost" style="margin-left:.5rem" onclick="window.startStudioTour(true)">Replay tour</button>

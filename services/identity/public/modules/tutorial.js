@@ -14,24 +14,24 @@ const STEPS = [
     sel: "#studio-tabs .tab[data-tab=publish]",
     title: "Publishing",
     why: "When you publish here, your file gets encrypted and stored somewhere permanent. Nobody can take it down. Not a hosting company, not us, not anyone.",
-    how: "Fill in the basics, drop your file in, set your price. The payout address is optional; most creators just leave it on their wallet.",
+    how: "Fill in the basics, drop your file in, set your price. The payout address is optional; most creators just leave it on their own wallet.",
   },
   {
     sel: "#studio-tabs .tab[data-tab=titles]",
     title: "Your titles",
-    why: "Your price is yours. We will never put your book on sale behind your back or change what you charge.",
+    why: "Your price is yours. We will never put your work on sale behind your back or change what you charge.",
     how: "If you want to adjust a price later, the button is right there and it takes effect immediately.",
   },
   {
     sel: "#studio-tabs .tab[data-tab=collections]",
     title: "Collections",
     why: "A bundle is just your own pricing choice, like selling a boxed set at the register. The discount stays at whatever you set, for as long as you set it.",
-    how: "Choose your titles, slide the discount where you want it, save. Readers see the savings spelled out plainly.",
+    how: "Pick your titles, slide the discount where you want it, save. Buyers see the savings spelled out plainly.",
   },
   {
     sel: "#studio-tabs .tab[data-tab=identity]",
     title: "Identity",
-    why: "Lots of authors use pen names, and that's completely fine here. Readers will know you by whatever name you give them.",
+    why: "Lots of creators use pen names or artist names, and that's completely fine here. People will know you by whatever name you give them.",
     how: "Your name and tagline appear on your public page. Take a look with the button below once you've set it.",
   },
 ];

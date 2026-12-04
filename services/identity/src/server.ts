@@ -753,7 +753,9 @@ app.post("/api/creator/upload", async (c) => {
   const title = String(form.get("title") ?? "");
   const blurb = String(form.get("blurb") ?? "");
   const priceUsd = Number(form.get("priceUsd") ?? 0);
-  const mediaType = String(form.get("mediaType") ?? "book") === "music" ? "music" : "book";
+  const VALID_MEDIA = ["book", "music", "video", "art"];
+  const mediaRaw = String(form.get("mediaType") ?? "book");
+  const mediaType = (VALID_MEDIA as string[]).includes(mediaRaw) ? mediaRaw : "book";
   const payoutAddress = String(form.get("payoutAddress") ?? "");
   const creatorAddress = String(form.get("creatorAddress") ?? "") as `0x${string}`;
   const creatorSig = String(form.get("creatorSig") ?? "") as `0x${string}`;
