@@ -87,6 +87,43 @@ function getTurboClient() {
   return turboClient;
 }
 
+// DUAL-WRITE (permanence rung 3): at purchase, the wrapped key ALSO goes to
+// Arweave, tagged to title+buyer. The escrow service becomes a cache: a rebuilt
+// service reconstructs every buyer's wrapped key from Arweave transaction
+// history. The buyer-readable ciphertext harms nothing at resale time — resale
+// mints a NEW wrapped key to the NEW buyer; old ciphertext persists uselessly,
+// per the "ledger governs economics, keys govern convenience" doctrine.
+async function uploadWrappedKeyToArweave(
+  wrappedB64: any, titleId: string, buyerAddress: string,
+): Promise<ArweaveResult> {
+  const turbo = getTurboClient();
+  if (!turbo) return { arweaveTx: null, storageMode: "local" };
+  try {
+    const buf = Buffer.from(JSON.stringify({
+      v: 1, kind: "wrapped-key", titleId, buyerAddress: buyerAddress.toLowerCase(),
+      wrappedContentKey: wrappedB64,
+    }));
+    const result = await turbo.uploadFile({
+      fileStreamFactory: () => buf,
+      fileSizeFactory: () => buf.byteLength,
+      dataItemOpts: { tags: [
+        { name: "Content-Type", value: "application/json" },
+        { name: "App-Name", value: "Frehold" },
+        { name: "Frehold-Type", value: "wrapped-key" },
+        { name: "Frehold-Title-Id", value: titleId },
+        { name: "Frehold-Buyer", value: buyerAddress.toLowerCase() },
+      ] },
+    });
+    const tx = result?.id ?? null;
+    if (!tx) throw new Error("no txId from Turbo upload");
+    return { arweaveTx: tx, storageMode: "arweave" };
+  } catch (e: any) {
+    // Never fail a purchase over the backup leg.
+    console.warn("[dualwrite] wrapped-key Arweave upload failed:", e?.message);
+    return { arweaveTx: null, storageMode: "local" };
+  }
+}
+
 async function uploadEnvelopeToArweave(envBytes: Uint8Array, _titleId: string): Promise<ArweaveResult> {
   // Official SDK path: uploadFile signs the data item with the operator
   // wallet and posts via Turbo (credits spent automatically). Tags make the
@@ -342,6 +379,14 @@ app.post("/api/purchase/:titleId", async (c) => {
   const wrapped = wrapContentKeyFor(
     b64(vault.contentKeyBase64),
     b64(buyerPublicKeyBase64));
+  const wrappedB64 = {
+    ephemeralPublicKey: bufToB64(wrapped.ephemeralPublicKey),
+    nonce: bufToB64(wrapped.nonce),
+    wrapped: bufToB64(wrapped.wrapped),
+  };
+  // Dual-write: permanent backup of this buyer's wrapped key (never blocks
+  // the purchase; response reports where the backup landed).
+  const dw = await uploadWrappedKeyToArweave(wrappedB64, title.id, buyerAddress);
   return c.json({
     v: 1,
     titleId: title.id,
@@ -349,11 +394,8 @@ app.post("/api/purchase/:titleId", async (c) => {
     license,
     arweaveTxId: title.arweaveTxId ?? null,
     mirrors: title.mirrors ?? [],
-    wrappedContentKey: {
-      ephemeralPublicKey: bufToB64(wrapped.ephemeralPublicKey),
-      nonce: bufToB64(wrapped.nonce),
-      wrapped: bufToB64(wrapped.wrapped),
-    },
+    wrappedContentKey: wrappedB64,
+    keyBackupTx: dw.arweaveTx,
   });
 });
 

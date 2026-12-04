@@ -5,6 +5,7 @@ import { state, sessionProofValid, saveSessionProof, SESSION_PROOF } from "./sta
 import { connectWallet, requestWithTimeout } from "./wallet.js";
 import { show } from "./views.js";
 import { ensureKeyPair } from "./keys.js";
+import { openMediaPlayer, openReader } from "./player.js";
 
 export async function read(idx) {
   const lib = JSON.parse(localStorage.getItem("frehold.library"));
@@ -42,36 +43,12 @@ export async function read(idx) {
         nonce: b64d(envJson.nonce), salt: b64d(envJson.salt),
         ciphertext: b64d(envJson.ciphertext) },
     });
-    // Media-aware rendering: music plays, video plays, everything else reads.
+    // Media-aware rendering: full players live in ./player.js
     const kind = receipt.mediaType ?? "book";
     if (kind === "music" || kind === "video") {
-      const mime = kind === "music" ? "audio/mpeg" : "video/mp4";
-      const url = URL.createObjectURL(new Blob([plaintext], { type: mime }));
-      el.innerHTML = `<div class="readerwrap">
-        <div class="readertop"><h1 style="margin:0">${escapeHtml(receipt.title)}</h1>
-          <button class="ghost" onclick="window.renderLibraryAsync()">← Library</button></div>
-        ${kind === "music"
-          ? `<div class="player card-look">
-              <div class="player-art serif">${escapeHtml((receipt.title ?? "?").charAt(0))}</div>
-              ${receipt.tracks?.length ? `<div class="tracklist player-tracks">${receipt.tracks.map((tr, i) =>
-                `<div class="trow" data-i="${i}"><span class="tnum">${i + 1}</span>
-                 <span class="tname">${escapeHtml(tr.name)}</span></div>`).join("")}</div>` : ""}
-              <audio controls autoplay src="${url}" style="width:100%"></audio>
-              <p class="hint" style="margin-top:.6rem">Playing your permanent copy. This works offline,
-              and nobody can switch it off.</p>
-            </div>`
-          : `<div class="player card-look">
-              <video controls autoplay src="${url}" style="width:100%;border-radius:8px;background:#000"></video>
-              <p class="hint" style="margin-top:.6rem">Playing your permanent copy. This works offline,
-              and nobody can switch it off.</p>
-            </div>`}
-      </div>`;
+      await openMediaPlayer(el, receipt, plaintext);
     } else {
-      el.innerHTML = `<div class="readerwrap">
-        <div class="readertop"><h1 style="margin:0">${escapeHtml(receipt.title)}</h1>
-          <button class="ghost" onclick="window.renderLibraryAsync()">← Library</button></div>
-        <div class="reader">${escapeHtml(new TextDecoder().decode(plaintext))}</div>
-      </div>`;
+      await openReader(el, receipt, plaintext);
     }
     msg("");
   } catch (e) { msg("Could not read: " + e.message); }

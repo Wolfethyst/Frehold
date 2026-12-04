@@ -175,6 +175,31 @@ button.ghost:hover { border-color:var(--ink); }
 .player-tracks { margin:.2rem 0 1rem; max-height:200px; overflow:auto; }
 .player-tracks .trow { cursor:default; }
 
+/* ---------- full reader + player v2 ---------- */
+.reader-shell { border-radius:var(--radius); padding:1.5rem 0 0; transition:background .2s; }
+.reader-tools { display:flex; gap:.4rem; align-items:center; }
+.reader-tools .ghost { padding:.35rem .7rem; font-size:.85rem; }
+.reader-body { max-width:42rem; margin:0 auto; padding:1rem 1.5rem 5rem;
+  overflow-y:auto; max-height:calc(100vh - 220px); font-size:18px; transition:color .2s; }
+.reader-body p { margin-bottom:1.2em; }
+.progress-rail { max-width:42rem; margin:0 auto; height:3px; background:var(--border);
+  border-radius:2px; overflow:hidden; }
+.progress-fill { height:100%; width:0; background:var(--accent); transition:width .15s linear; }
+
+.player-head { display:flex; gap:1rem; align-items:center; margin-bottom:1rem; }
+.player-meta { flex:1; }
+.player-title { font-weight:600; font-size:1.05rem; }
+.transport { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; }
+.transport input[type=range] { flex:1; min-width:120px; accent-color:var(--accent); }
+.tbtn { padding:.5rem .8rem !important; font-size:.95rem; line-height:1; }
+.tbig { border-radius:999px !important; width:2.6rem; height:2.6rem; padding:0 !important;
+  display:grid; place-items:center; font-size:1.1rem; }
+.ttime { font-size:.78rem; color:var(--soft); font-variant-numeric:tabular-nums; min-width:2.6rem; text-align:center; }
+.player-tracks .trow { cursor:pointer; border-radius:4px; padding-left:.3rem; padding-right:.3rem; }
+.player-tracks .trow:hover { background:var(--wash); }
+.player-tracks .trow.playing { font-weight:600; color:var(--accent); }
+.player-tracks .trow.playing .tnum { color:var(--accent); }
+
 .beta-tag { display:inline-block; font-size:.6rem; font-weight:600; letter-spacing:.14em;
   text-transform:uppercase; border:1px solid var(--ink); border-radius:3px;
   padding:.15rem .4rem; margin-left:.6rem; color:var(--soft); }
