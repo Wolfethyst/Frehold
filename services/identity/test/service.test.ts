@@ -362,12 +362,12 @@ it("publishes a music title with tracklist and capped royalty", async () => {
   form.append("resaleRoyaltyPct", "99"); // above the cap -> clamps to 10
   form.append("tracks", "01-intro.mp3::Intro\n02-hollow.mp3::Hollow");
   const r = await app.request("/api/creator/upload", { method: "POST", body: form });
-  assert.equal(r.status, 200);
+  expect(r.status).toBe(200);
   const cat = await (await app.request("/api/catalog")).json();
   const lp = cat.titles.find((t: any) => t.title === "Hollow LP");
-  assert.ok(lp, "LP in catalog");
-  assert.equal(lp.resaleRoyaltyPct, 10, "royalty clamped to 10");
-  assert.equal(lp.tracks.length, 2);
-  assert.equal(lp.tracks[0].name, "Intro");
+  expect(lp).toBeTruthy();
+  expect(lp.resaleRoyaltyPct).toBe(10);
+  expect(lp.tracks.length).toBe(2);
+  expect(lp.tracks[0].name).toBe("Intro");
 });
 
