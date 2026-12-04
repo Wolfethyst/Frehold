@@ -347,14 +347,18 @@ describe("collections, self-service profile, reprice, analytics", () => {
 
 // ---- music tracklist + resale royalty survive publish ----
 it("publishes a music title with tracklist and capped royalty", async () => {
+  const bytes = new Uint8Array([1,2,3]);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const digestHex = [...new Uint8Array(digest)].map((b: any) => b.toString(16).padStart(2, "0")).join("");
+  const creatorSig = await account.signMessage({ message: { raw: digest } });
   const form = new FormData();
-  form.append("file", new Blob([new Uint8Array([1,2,3])]), "album.bin");
+  form.append("file", new Blob([bytes]), "album.bin");
   form.append("title", "Hollow LP");
   form.append("blurb", "An album.");
   form.append("priceUsd", "9.99");
   form.append("mediaType", "music");
-  form.append("creatorAddress", CREATOR);
-  form.append("creatorSig", VALID_SIG);
+  form.append("creatorAddress", account.address);
+  form.append("creatorSig", creatorSig);
   form.append("resaleRoyaltyPct", "99"); // above the cap -> clamps to 10
   form.append("tracks", "01-intro.mp3::Intro\n02-hollow.mp3::Hollow");
   const r = await app.request("/api/creator/upload", { method: "POST", body: form });
