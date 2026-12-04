@@ -14,4 +14,7 @@ dist/
 
 # operator runtime data (vaults contain content keys!) — but test title OK to track for now
 # operator runtime data (vaults contain content keys!) — never tracked
-services/identity/data/
+services/identity/data/*
+# EXCEPT the creator allowlist seed (addresses only, no secrets) — baked into
+# the Docker image to seed fresh volumes' creator gate on first boot
+!services/identity/data/creators.json
