@@ -153,6 +153,118 @@ app.get("/api/envelope/:titleId", async (c) => {
 import { wrapContentKeyFor } from "@frehold/license-verifier";
 import { b64 } from "./util.js";
 function bufToB64(u: Uint8Array): string { return Buffer.from(u).toString("base64"); }
+
+// ---- Lane 1 payments: USDC intents + verification (services never hold funds)
+import { usdcAddress, splitFor, findTransfer, usdcUnits, formatUsdc,
+         publicClient, DEFAULT_USDC_MAINNET } from "./payments.js";
+
+const PAYMENT_INTENT_TTL_MS = 60 * 60 * 1000; // 1 hour to pay
+const WATCH_CONFIRMATIONS = 5;
+
+async function paymentsLedger(): Promise<any> {
+  try {
+    return JSON.parse(await rf(resolvePath(DATA_ROOT, "payments.json"), "utf8"));
+  } catch { return { v: 1, intents: [] }; }
+}
+async function savePayments(p: any) {
+  await wf(resolvePath(DATA_ROOT, "payments.json"), JSON.stringify(p, null, 2));
+}
+
+function feeDestination(): `0x${string}` | null {
+  const env = process.env.FREHOLD_OPERATOR_EVM_ADDRESS;
+  if (env && /^0x[0-9a-fA-F]{40}$/.test(env)) return env as `0x${string}`;
+  // Interim: fall back to the publisher key's address (TEMPORARY, moves to
+  // Tangem via FREHOLD_OPERATOR_EVM_ADDRESS when the card set arrives).
+  const pub = process.env.FREHOLD_PUBLISHER_KEY;
+  if (pub) { try { return privateKeyToAccount(pub as `0x${string}`).address; } catch {} }
+  return null; // 0% interim: 100% to creator, loud in the ledger
+}
+
+// Create a payment intent: computes the split, records the buyer, returns
+// payment instructions (who to pay, how much, on what chain). No funds move.
+app.post("/api/payments/intent", async (c) => {
+  const { titleId, buyerAddress } = await c.req.json<{ titleId: string; buyerAddress: `0x${string}` }>();
+  const cat = await catalog();
+  const title = cat.titles.find((t: any) => t.id === titleId);
+  if (!title || !title.vaultPath) return c.json({ error: "no such title" }, 404);
+  let vault: any;
+  try { vault = JSON.parse(await rf(resolvePath(DATA_ROOT, title.vaultPath), "utf8")); }
+  catch { return c.json({ error: "operator vault unavailable" }, 503); }
+
+  const payout = (vault.payoutAddress ?? vault.creatorAddress ?? "") as string;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(payout))
+    return c.json({ error: "creator payout address not configured for this title" }, 422);
+
+  const feeDest = feeDestination();
+  const split = splitFor(Number(vault.priceUsd ?? 0), feeDest);
+  const chainId = Number(process.env.FREHOLD_CHAIN_ID ?? 137);
+  const id = "pi_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+  const createdAt = Date.now();
+
+  const p = await paymentsLedger();
+  const intent = {
+    id, titleId, title: vault.title, chainId,
+    usdc: usdcAddress(chainId, process.env.FREHOLD_USDC_ADDRESS),
+    buyerAddress, creatorPayoutAddress: payout,
+    feeDestination: feeDest, feeBps: split.feeBps,
+    priceUsd: Number(vault.priceUsd ?? 0),
+    creatorAmountUnits: split.creator.toString(),
+    feeAmountUnits: split.fee.toString(),
+    totalUnits: (split.creator + split.fee).toString(),
+    status: "pending", createdAt, expiresAt: createdAt + PAYMENT_INTENT_TTL_MS,
+    txHash: null, paidUnits: null,
+  };
+  p.intents.push(intent);
+  await savePayments(p);
+  return c.json({
+    id, chainId, usdc: intent.usdc,
+    to: intent.creatorPayoutAddress,
+    amount: formatUsdc(split.creator),
+    amountUnits: split.creator.toString(),
+    totalUnits: (split.creator + split.fee).toString(),
+    // If a fee applies, the buyer sends TWO transfers (creator + fee).
+    // Simpler beta default below: single total to creator, fee carved
+    // out at settlement — see "singleTransfer" note in STATUS doctrine.
+    fee: split.fee ? { to: feeDest, amount: formatUsdc(split.fee) } : null,
+    singleTransfer: !feeDest || true,
+    expiresAt: intent.expiresAt,
+  });
+});
+
+// Poll an intent: the watcher checks the chain in a bounded window.
+app.get("/api/payments/intent/:id", async (c) => {
+  const p = await paymentsLedger();
+  const it = p.intents.find((i: any) => i.id === c.req.param("id"));
+  if (!it) return c.json({ error: "no such intent" }, 404);
+  if (it.status === "paid") return c.json(it);
+  if (Date.now() > it.expiresAt) { it.status = "expired"; await savePayments(p); return c.json(it); }
+
+  // Watch: current block back to intent creation (+ a little slack).
+  try {
+    const client = publicClient(it.chainId);
+    const head = await client.getBlockNumber();
+    const fromBlock = BigInt(Math.max(0, Number(head) - 600)); // ~20 min of Polygon
+    const hit = await findTransfer({
+      chainId: it.chainId,
+      usdc: it.usdc,
+      fromBlock, toBlock: head,
+      sender: it.buyerAddress as `0x${string}`,
+      recipient: it.creatorPayoutAddress as `0x${string}`,
+      minAmountUnits: BigInt(it.totalUnits),
+    });
+    if (hit) {
+      it.status = "paid"; it.txHash = hit.txHash; it.paidUnits = hit.valueUnits.toString();
+      // 0% interim (no fee dest) or fee sent as second transfer: record
+      // faithfully; settlement of the fee carve-out is manual until the
+      // payment-contract era encodes it.
+      await savePayments(p);
+    }
+    return c.json(it);
+  } catch (e) {
+    return c.json({ ...it, watcherError: (e as Error)?.message });
+  }
+});
+
 app.post("/api/purchase/:titleId", async (c) => {
   const { buyerPublicKeyBase64, buyerAddress } = await c.req.json<{
     buyerPublicKeyBase64: string; buyerAddress: `0x${string}`;
@@ -323,8 +435,20 @@ import { encryptForPublish, sha256Hex, recoverFromSig } from "./creator-crypto.j
 
 async function creatorsList(): Promise<string[]> {
   try {
-    return JSON.parse(await rf(resolvePath(DATA_ROOT, "creators.json"), "utf8"));
+    const l = JSON.parse(await rf(resolvePath(DATA_ROOT, "creators.json"), "utf8"));
+    // Allowlist entries may be bare addresses (legacy) or {address,name,tagline}.
+    return l.map((e: any) => (typeof e === "string" ? e : e?.address ?? ""));
   } catch { return []; }
+}
+
+async function creatorMeta(addr: string): Promise<{ name: string | null; tagline: string | null }> {
+  try {
+    const l: any[] = JSON.parse(await rf(resolvePath(DATA_ROOT, "creators.json"), "utf8"));
+    const e = l.find((x: any) =>
+      (typeof x === "string" ? x : x?.address ?? "").toLowerCase() === addr.toLowerCase());
+    if (e && typeof e === "object") return { name: e.name ?? null, tagline: e.tagline ?? null };
+  } catch {}
+  return { name: null, tagline: null };
 }
 const isAuthorizedCreator = (addr: string, list: string[]) =>
   list.map((a) => a.toLowerCase()).includes(addr.toLowerCase());
@@ -336,10 +460,13 @@ app.post("/api/creator/upload", async (c) => {
   const blurb = String(form.get("blurb") ?? "");
   const priceUsd = Number(form.get("priceUsd") ?? 0);
   const mediaType = String(form.get("mediaType") ?? "book") === "music" ? "music" : "book";
+  const payoutAddress = String(form.get("payoutAddress") ?? "");
   const creatorAddress = String(form.get("creatorAddress") ?? "") as `0x${string}`;
   const creatorSig = String(form.get("creatorSig") ?? "") as `0x${string}`;
   if (!file || !title || !creatorAddress || !creatorSig)
     return c.json({ error: "file, title, creatorAddress, creatorSig required" }, 400);
+  const payoutOk = !payoutAddress || /^0x[0-9a-fA-F]{40}$/.test(payoutAddress);
+  if (!payoutOk) return c.json({ error: "payoutAddress must be a 0x… address" }, 400);
   if (!/^[a-zA-Z0-9 ._'-]{1,80}$/.test(title))
     return c.json({ error: "title: letters/digits/space ._'-, max 80 chars" }, 400);
   if (!(await isAuthorizedCreator(creatorAddress, await creatorsList())))
@@ -383,13 +510,13 @@ app.post("/api/creator/upload", async (c) => {
   } catch (e) { console.error("Arweave upload failed, staying local:", (e as Error)?.message); }
 
   await wf(resolvePath(dir, "vault.json"), JSON.stringify({
-    v: 1, title, blurb, priceUsd, mediaType, creatorAddress, license,
+    v: 1, title, blurb, priceUsd, mediaType, creatorAddress, payoutAddress, license,
     contentKeyBase64: Buffer.from(contentKey).toString("base64"),
     arweaveTx, storageMode }, null, 2));
 
   const cat = await catalog();
   cat.titles = cat.titles.filter((t: any) => t.id !== id);
-  cat.titles.push({ id, title, blurb, priceUsd, mediaType, creatorAddress,
+  cat.titles.push({ id, title, blurb, priceUsd, mediaType, creatorAddress, payoutAddress,
     envelopePath: `titles/${id}/envelope.json`, vaultPath: `titles/${id}/vault.json`,
     arweaveTx, storageMode });
   await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
@@ -410,7 +537,8 @@ app.get("/api/creator/titles/:wallet", async (c) => {
         mine.push({ id: t.id, title: t.title, blurb: t.blurb, priceUsd: t.priceUsd });
     } catch { /* skip unreadable vault */ }
   }
-  return c.json({ titles: mine });
+  const meta = await creatorMeta(wallet);
+  return c.json({ titles: mine, ...meta });
 });
 
 

@@ -1,6 +1,6 @@
 // View switching + the five views: store, library, account, dashboard.
 // Each sub-view lives in its own module; this file only routes.
-import { escapeHtml, coverStyle, initial } from "./helpers.js";
+import { escapeHtml as eh, coverStyle, initial } from "./helpers.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
 import { getFollows, isFollowing } from "./helpers.js";
@@ -239,6 +239,9 @@ export async function renderDashboard() {
       <label for="pub-price">Price (USD)</label>
       <input type="number" id="pub-price" min="0" step="0.01" value="0.00">
       <div class="pricehint">List price includes processing — you keep the list price minus the platform fee. One payment, buyer owns forever.</div>
+      <label for="pub-payout" style="margin-top:.8rem">Payout address (optional)</label>
+      <input type="text" id="pub-payout" placeholder="0x… — leave blank to use your wallet">
+      <div class="pricehint">Where sales revenue lands, instantly, on every purchase. Leave blank to get paid to your connected wallet.</div>
       <label>Your manuscript</label>
       <div class="filebox" id="pub-filebox" onclick="document.getElementById('pub-file').click()">
         Drop a file here or click to choose<br><small>books: .pdf .txt .epub — music: .mp3 .flac .wav — encrypted on upload</small>
@@ -269,6 +272,8 @@ export async function renderDashboard() {
       <div class="librow">
         <div class="thumb" style="${coverStyle(t.title)}">${initial(t.title)}</div>
         <div class="meta"><b>${escapeHtml(t.title)}</b><span>$${t.priceUsd.toFixed(2)} · live on the store</span></div>
+        <button class="ghost" style="font-size:.72rem;padding:.25rem .5rem"
+          onclick="window.creatorPage('${(t.creatorAddress ?? "").toLowerCase()}')">View public page</button>
         <div class="rowbtns"><button class="ghost" onclick="window.show('store')">View</button></div>
       </div>`).join("");
   } catch (e) {
@@ -276,3 +281,43 @@ export async function renderDashboard() {
   }
 }
 
+// ---- Public creator page (#/creator/<address>) ----
+export async function renderCreatorPage(addr) {
+  const el = document.getElementById("view-creator");
+  document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+  el.classList.add("active");
+  let data = { titles: [] };
+  try {
+    const r = await fetch("/api/creator/titles/" + addr);
+    if (!r.ok) throw new Error("creator not found");
+    data = await r.json();
+  } catch {
+    el.innerHTML = `<h2 class="serif">Creator not found</h2>
+      <p>This creator isn't on Frehold (yet).</p>
+      <button class="ghost" onclick="window.show('store')">Back to the store</button>`;
+    return;
+  }
+  const name = data.name || addr.slice(0, 10) + "…" + addr.slice(-6);
+  const tagline = data.tagline
+    ? `<p class="hint">${eh(data.tagline)}</p>`
+    : "";
+  const following = isFollowing(addr);
+  el.innerHTML = `
+    <div class="creator-head">
+      <div class="cover serif" style="width:72px;height:72px;font-size:2.2rem">${eh(initial(name))}</div>
+      <div>
+        <h2 class="serif">${eh(name)}</h2>
+        ${tagline}
+        <p class="hint">Ownership registry: every purchase below is public,
+        permanent, and viewable by anyone.</p>
+      </div>
+      <button class="followbtn${following ? " on" : ""}" id="creator-follow"
+        onclick="window.toggleFollow('${addr}','${eh(name).replace(/'/g, "&#39;")}')">
+        ${following ? "Following" : "Follow"}</button>
+    </div>
+    <div class="label" style="margin-top:1.4rem">Works</div>
+    ${data.titles.length ? `<div class="grid">${data.titles.map((t) =>
+      titleCard(t)).join("")}</div>`
+      : `<p>No published works yet.</p>`}
+    <button class="ghost" style="margin-top:1.2rem" onclick="window.show('store')">Back to the store</button>`;
+}

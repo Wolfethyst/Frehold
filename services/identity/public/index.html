@@ -72,6 +72,13 @@ h1 { font-size:2rem; letter-spacing:-.02em; margin-bottom:.5rem; }
 .book h2 { font-size:1rem; font-weight:600; letter-spacing:-.01em; }
 .blurb { color:var(--soft); font-size:.85rem; line-height:1.5; flex:1; }
 .pricerow { display:flex; justify-content:space-between; align-items:center; gap:.5rem; }
+.beta-tag { display:inline-block; font-size:.6rem; font-weight:600; letter-spacing:.14em;
+  text-transform:uppercase; border:1px solid var(--ink); border-radius:3px;
+  padding:.15rem .4rem; margin-left:.6rem; color:var(--soft); }
+.creator-head { display:flex; gap:1rem; align-items:flex-start; }
+.creator-head .cover { flex:none; }
+.creator-head h2 { margin:.1rem 0 .3rem; }
+.followbtn.on { background:var(--ink); color:var(--paper); }
 .price { font-weight:700; font-size:1rem; }
 .price small { font-weight:400; color:var(--soft); font-size:.68rem; display:block; }
 button.buy { background:var(--ink); color:#fff; border:none; cursor:pointer;
@@ -178,6 +185,7 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
           font-family="Georgia, serif" font-size="19" font-weight="bold" fill="#faf9f6">F</text>
       </svg>
       <div class="wordmark">Frehold<small>You bought it. You own it.</small></div>
+        <span class="beta-tag">Beta</span>
     </div>
     <nav>
       <button id="nav-store" class="on" onclick="show('store')">Store</button>
@@ -196,6 +204,7 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
   <section id="view-account" class="view"><div id="account"></div></section>
   <section id="view-dashboard" class="view"><div id="dashboard"></div></section>
   <section id="view-market" class="view"><div id="market"></div></section>
+  <section id="view-creator" class="view"></section>
 </main>
 
 <footer>

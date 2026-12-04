@@ -2,12 +2,13 @@
 // the previous session, and land on the store.
 import { state } from "./state.js";
 import { msg } from "./helpers.js";
-import { show } from "./views.js";
+import { show, renderCreatorPage } from "./views.js";
 import {
   openWalletModal, closeWalletModal, connectWC, restoreWallet,
   showEmailDoor, emailDoorGo,
 } from "./wallet.js";
 import { buy } from "./buy.js";
+import { buyWithPayment } from "./payments.js";
 import { toggleFollow } from "./helpers.js";
 import { read, renderLibraryAsync } from "./read.js";
 import { lockLibrary, unlockLibrary } from "./lock.js";
@@ -25,7 +26,7 @@ window.closeWalletModal = closeWalletModal;
 window.connectWC = connectWC;
 window.showEmailDoor = showEmailDoor;
 window.emailDoorGo = emailDoorGo;
-window.buy = buy;
+window.buy = buyWithPayment; // Lane 1 USDC checkout
 window.read = read;
 window.renderLibraryAsync = renderLibraryAsync;
 window.lockLibrary = lockLibrary;
@@ -48,5 +49,16 @@ try {
     if (nb) nb.style.display = "";
   }
 } catch { /* flags unreachable -> keep everything hidden */ }
+
+// Hash routing: #/creator/<address> = public creator page.
+window.routeCreator = () => {
+  const h = decodeURIComponent(location.hash || "");
+  const mm = h.match(/^#\/creator\/(0x[0-9a-fA-F]{40})$/);
+  if (mm) renderCreatorPage(mm[1]);
+};
+addEventListener("hashchange", window.routeCreator);
+window.routeCreator();
+// Expose for dashboard "View public page" buttons.
+window.creatorPage = (addr) => { location.hash = "#/creator/" + addr; };
 
 show("store");

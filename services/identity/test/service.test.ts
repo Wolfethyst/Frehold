@@ -100,3 +100,88 @@ describe("frehold identity service", () => {
     expect(t.arweaveTx).toBeNull();
   });
 });
+
+
+describe("Lane 1 payments", () => {
+  const buyer = privateKeyToAccount(("0x" + "55".repeat(32)) as `0x${string}`);
+
+  it("creates an intent with the honest split and payout fallback", async () => {
+    // Publish first (reuse the working upload helper pattern from above suite
+    // would need the full form; simpler: craft catalog + vault directly).
+    const { readFileSync, writeFileSync: wf } = await import("node:fs");
+    const dir = join(TEST_DATA, "titles", "pay-test");
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(dir, { recursive: true });
+    wf(join(dir, "vault.json"), JSON.stringify({
+      v: 1, title: "Pay Test", blurb: "b", priceUsd: 10,
+      mediaType: "book", creatorAddress: account.address,
+      payoutAddress: account.address,
+      license: {}, contentKeyBase64: "AA==" }));
+    wf(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [{
+      id: "pay-test", title: "Pay Test", blurb: "b", priceUsd: 10,
+      mediaType: "book", creatorAddress: account.address,
+      payoutAddress: account.address,
+      envelopePath: "titles/pay-test/envelope.json",
+      vaultPath: "titles/pay-test/vault.json" }] }));
+
+    const r = await req("POST", "/api/payments/intent", {
+      titleId: "pay-test", buyerAddress: buyer.address });
+    expect(r.status).toBe(200);
+    const j: any = r.json;
+    expect(j.id).toMatch(/^pi_/);
+    expect(j.amount).toBe("9.5");       // creator cut at 5% fee (publisher key set)
+    expect(j.to.toLowerCase()).toBe(account.address.toLowerCase());
+    expect(Number(j.totalUnits)).toBe(10_000_000); // $10 in 6-dec units
+    // publisher key present in test env => fee destination = publisher address
+    expect(j.fee).toBeTruthy();
+    expect(j.fee.amount).toBe("0.5");
+
+    const poll = await req("GET", "/api/payments/intent/" + j.id);
+    expect(poll.status).toBe(200);
+    expect([poll.json.status, poll.json.watcherError !== undefined]).toContain(true);
+  });
+
+  it("falls back to creatorAddress payout; 422 only when neither exists", async () => {
+    const { writeFileSync: wf, mkdirSync } = await import("node:fs");
+    // Case A: payout missing -> falls back to creatorAddress (designed).
+    let dir = join(TEST_DATA, "titles", "nopay");
+    mkdirSync(dir, { recursive: true });
+    wf(join(dir, "vault.json"), JSON.stringify({
+      v: 1, title: "No Pay", blurb: "", priceUsd: 5, mediaType: "book",
+      creatorAddress: account.address, license: {}, contentKeyBase64: "AA==" }));
+    wf(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [{
+      id: "nopay", title: "No Pay", blurb: "", priceUsd: 5,
+      mediaType: "book", creatorAddress: account.address,
+      envelopePath: "titles/nopay/envelope.json",
+      vaultPath: "titles/nopay/vault.json" }]}));
+    let r = await req("POST", "/api/payments/intent", {
+      titleId: "nopay", buyerAddress: buyer.address });
+    expect(r.status).toBe(200); // fallback: creator wallet is the payout
+    expect((r.json as any).to.toLowerCase()).toBe(account.address.toLowerCase());
+
+    // Case B: neither payout nor creator address -> unusable for payment.
+    dir = join(TEST_DATA, "titles", "void");
+    mkdirSync(dir, { recursive: true });
+    wf(join(dir, "vault.json"), JSON.stringify({
+      v: 1, title: "Void", blurb: "", priceUsd: 5, mediaType: "book",
+      license: {}, contentKeyBase64: "AA==" }));
+    wf(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [{
+      id: "void", title: "Void", blurb: "", priceUsd: 5,
+      mediaType: "book",
+      envelopePath: "titles/void/envelope.json",
+      vaultPath: "titles/void/vault.json" }]}));
+    r = await req("POST", "/api/payments/intent", {
+      titleId: "void", buyerAddress: buyer.address });
+    expect(r.status).toBe(422);
+  });
+
+  it("split math: 0% interim and 5% cap", async () => {
+    const m = await import("../src/payments.js");
+    const zero = m.splitFor(15, null);
+    expect(zero.creator).toBe(15_000_000n);
+    expect(zero.fee).toBe(0n);
+    const five = m.splitFor(15, account.address);
+    expect(five.creator).toBe(14_250_000n);
+    expect(five.fee).toBe(750_000n);
+  });
+});

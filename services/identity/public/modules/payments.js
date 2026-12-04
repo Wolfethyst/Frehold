@@ -1,0 +1,89 @@
+// Lane 1 checkout: USDC payment with honest split, then existing key-wrap.
+// Money never pools: the buyer's wallet pays the creator's address directly.
+// This module only VERIFIES and orchestrates — crypto's only sanctioned
+// appearance in the flow, with the checkout dialogue per copy doctrine.
+import { msg } from "./helpers.js";
+import { state } from "./state.js";
+import { connectWallet } from "./wallet.js";
+import { ensureKeyPair } from "./keys.js";
+import { show, saveReceipt, downloadReceipt } from "./views.js";
+
+const ERC20_ABI = [
+  { name: "transfer", type: "function", stateMutability: "nonpayable",
+    inputs: [{ name: "to", type: "address" }, { name: "value", type: "uint256" }],
+    outputs: [{ name: "", type: "bool" }] },
+];
+
+export async function buyWithPayment(titleId) {
+  try {
+    await ensureKeyPair();
+    const addr = await connectWallet();
+    msg("Preparing your purchase…", true);
+
+    // 1. Intent: server computes the split and returns pay-to addresses.
+    const ir = await fetch("/api/payments/intent", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ titleId, buyerAddress: addr }),
+    });
+    if (!ir.ok) { msg("Checkout failed: " + (await ir.text())); return; }
+    const intent = await ir.json();
+
+
+    // 2. Buyer's wallet sends USDC direct to the creator — money never pools.
+    //    state.provider works for injected wallets AND WalletConnect sessions.
+    //    Raw JSON-RPC: USDC contract call, calldata = transfer(to, total).
+    //    Beta interim: full price in one transfer to the creator's payout
+    //    address; the 5% fee is settled from the ledger manually until the
+    //    payment-contract era encodes the split. Simple, honest, visible.
+    msg("Approve the payment in your wallet — " +
+        "$" + intent.amount + " USDC (a digital dollar, always worth exactly $1) " +
+        "goes straight to the creator. All sales final; your license can be " +
+        "resold later through the marketplace.", true);
+    const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
+    const txHash = await state.provider.request({
+      method: "eth_sendTransaction",
+      params: [{ from: addr, to: intent.usdc, value: "0x0", data: calldata }],
+    });
+
+    msg("Confirming your payment on-chain (usually within a minute or two)…", true);
+
+    // 3. Poll the watcher until the server sees the transfer.
+    let paid = false;
+    for (let i = 0; i < 60; i++) {
+      const pr = await fetch("/api/payments/intent/" + intent.id);
+      const pi = await pr.json();
+      if (pi.status === "paid") { paid = true; break; }
+      if (pi.status === "expired") { msg("Payment window expired — please try again."); return; }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    if (!paid) { msg("We haven't seen your payment yet — if you sent it, it will confirm; contact support otherwise."); return; }
+
+    // 4. Paid: existing purchase flow wraps the key to the buyer.
+    const r = await fetch("/api/purchase/" + titleId, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ buyerPublicKeyBase64: b64ePub(), buyerAddress: addr }),
+    });
+    if (!r.ok) { msg("Purchase failed after payment: " + (await r.text())); return; }
+    const receipt = await r.json();
+    receipt.titleId = titleId;
+    receipt.paymentTx = txHash || null;
+    saveReceipt(receipt);
+    downloadReceipt(receipt);
+    msg("Purchased — receipt downloaded. It never expires.");
+    show("library");
+  } catch (e) { msg(e.message); }
+}
+
+function b64ePub() {
+  // encode the X25519 public key to base64 (same as helpers.b64e)
+  return btoa(String.fromCharCode(...state.keypair.publicKey));
+}
+
+// ABI-encoded transfer(address,uint256) — pure JS, no deps.
+function erc20TransferCalldata(to, unitsStr) {
+  const pad = (hex, len) => hex.replace(/^0x/, "").padStart(len * 2, "0");
+  const addrHex = pad(to, 32);
+  const amt = BigInt(unitsStr).toString(16);
+  const amtHex = amt.padStart(64, "0");
+  return "0xa9059cbb" + addrHex + amtHex;
+}

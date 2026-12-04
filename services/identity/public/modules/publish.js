@@ -33,6 +33,11 @@ export async function publishTitle() {
     form.append("priceUsd", String(priceUsd));
     form.append("mediaType", mediaType);
     form.append("creatorAddress", state.walletAddr);
+    // Payout address for sales revenue (defaults to this wallet; creators
+    // can point it at any address — per the money-never-pools doctrine).
+    const payoutInput = document.getElementById("pub-payout");
+    const payout = (payoutInput && payoutInput.value.trim()) || state.walletAddr;
+    form.append("payoutAddress", payout);
     form.append("creatorSig", sig);
     const r = await fetch("/api/creator/upload", { method: "POST", body: form });
     const j = await r.json();
