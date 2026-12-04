@@ -346,7 +346,7 @@ describe("collections, self-service profile, reprice, analytics", () => {
 });
 
 // ---- music tracklist + resale royalty survive publish ----
-test("publishes a music title with tracklist and capped royalty", async () => {
+it("publishes a music title with tracklist and capped royalty", async () => {
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array([1,2,3])]), "album.bin");
   form.append("title", "Hollow LP");
