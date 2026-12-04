@@ -414,7 +414,7 @@ MODEL: all-USDC, wallet-to-wallet, MONEY NEVER POOLS. Buyer pays ->
 PURCHASE TIME. Frehold never holds creator funds (extends the
 zero-touch tip doctrine to ALL revenue); no payout queues, no
 thresholds, no custody, no money-transmitter gray zone. The fiat/
-crypto desire matrix is solved by DELETEION: creators off-ramp via
+crypto desire matrix is solved by DELETION: creators off-ramp via
 their own exchange, their KYC, their jurisdiction. Ledger stores USDC
 amount + indicative USD value per sale (informational, for accounting).
 - FEE LANE 1 (ship first): direct USDC transfer on Polygon — checkout
