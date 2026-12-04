@@ -348,8 +348,9 @@ describe("collections, self-service profile, reprice, analytics", () => {
 // ---- music tracklist + resale royalty survive publish ----
 it("publishes a music title with tracklist and capped royalty", async () => {
   const bytes = new Uint8Array([1,2,3]);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  const digestHex = [...new Uint8Array(digest)].map((b: any) => b.toString(16).padStart(2, "0")).join("");
+  const digestBuf = await crypto.subtle.digest("SHA-256", bytes);
+  const digest = "0x" + [...new Uint8Array(digestBuf)]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
   const creatorSig = await account.signMessage({ message: { raw: digest } });
   const form = new FormData();
   form.append("file", new Blob([bytes]), "album.bin");
