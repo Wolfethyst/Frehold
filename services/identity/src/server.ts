@@ -1042,6 +1042,11 @@ async function deployStorefront() {
   const turbo = await getTurboClient();
   if (!turbo) { console.error("deploy-storefront: no Arweave keyfile configured"); process.exit(1); }
   const pubRoot = resolvePath(process.cwd(), new URL("../public/", import.meta.url).pathname);
+  // Static copies must be SELF-CONTAINED: the identity service substitutes
+  // {{WC_PROJECT_ID}} at serve time on Fly, but Arweave serves raw bytes —
+  // bake the substitution in before upload or wallet.js throws on the placeholder.
+  const wcProjectId = process.env.WC_PROJECT_ID ?? "";
+  if (!wcProjectId) { console.error("deploy-storefront: WC_PROJECT_ID not set"); process.exit(1); }
   const files: { path: string; tx: string }[] = [];
   const walk = (dir: string, prefix = "") => {
     for (const name of readdirSync(dir)) {
@@ -1053,7 +1058,12 @@ async function deployStorefront() {
   walk(pubRoot);
   console.log(`deploy-storefront: uploading ${files.length} files...`);
   for (const f of files) {
-    const bytes = new Uint8Array(await rf(resolvePath(pubRoot, f.path)));
+    let bytes = new Uint8Array(await rf(resolvePath(pubRoot, f.path)));
+    if ((f.path === "modules/main.js" || f.path === "index.html") && wcProjectId) {
+      bytes = new Uint8Array(Buffer.from(
+        Buffer.from(bytes).toString("utf8").replaceAll("{{WC_PROJECT_ID}}", wcProjectId),
+        "utf8"));
+    }
     const contentType = f.path.endsWith(".html") ? "text/html"
       : f.path.endsWith(".js") ? "text/javascript"
       : f.path.endsWith(".css") ? "text/css"
