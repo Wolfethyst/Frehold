@@ -68,7 +68,21 @@ window.routeCreator = () => {
 addEventListener("hashchange", window.routeCreator);
 window.routeCreator();
 window.loadEarnings = loadEarnings;
-// Expose for dashboard "View public page" buttons.
-window.creatorPage = (addr) => { location.hash = "#/creator/" + addr; };
+// Expose for dashboard "View public page" buttons. Renders directly so repeat
+// clicks work (setting an identical hash fires no hashchange), and tolerates
+// being called while already on the page.
+window.creatorPage = (addr) => {
+  const target = "#/creator/" + addr;
+  if (location.hash === target) renderCreatorPage(addr); // same hash: no event, render manually
+  else location.hash = target;                             // new hash: hashchange renders
+};
+// Leaving the creator page (e.g. "Back to the store") clears the route so the
+// next creator-page click isn't swallowed as a duplicate hash.
+const _show = window.show;
+window.show = (name) => {
+  if (name !== "creator" && /^#\/creator\//.test(location.hash || ""))
+    history.replaceState(null, "", location.pathname + location.search);
+  _show(name);
+};
 
 show("store");
