@@ -32,7 +32,7 @@ app.use("*", cors({
   // call the API cross-origin. Origins are configurable; default: allow the
   // ArNS name and localhost for development.
   origin: (process.env.FREHOLD_CORS_ORIGINS ??
-    "https://frehold.ar.io,http://localhost:8787,https://frehold.fly.dev").split(","),
+    "https://frehold.ar.io,https://ops_frehold.ar.io,http://localhost:8787,https://frehold.fly.dev").split(","),
   allowMethods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
   allowHeaders: ["Content-Type"],
 }));
@@ -245,7 +245,15 @@ async function catalog() {
     return cat;
   } catch (e) { console.error("catalog read failed:", e?.message, "DATA_ROOT:", DATA_ROOT); return { titles: [] }; }
 }
-app.get("/api/catalog", async (c) => c.json(await catalog()));
+async function saveCatalog(cat: any) {
+  await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
+}
+
+// Storefront catalog HIDES delisted titles (commerce-off; buyers' data intact).
+app.get("/api/catalog", async (c) => {
+  const cat = await catalog();
+  return c.json({ ...cat, titles: cat.titles.filter((t: any) => !t.delisted) });
+});
 // ---- Envelope serving: ciphertext is PUBLIC — anyone may fetch it; only
 // ---- wrapped-key holders can decrypt. Serving it here is a convenience
 // ---- mirror; Arweave is the permanent copy (catalog lists both).
@@ -439,6 +447,9 @@ app.post("/api/purchase/:titleId", async (c) => {
     buyerPublicKeyBase64: string; buyerAddress: `0x${string}`;
   }>();
   const cat = await catalog();
+  const t2 = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
+  if (t2?.delisted)
+    return c.json({ error: "this title is no longer for sale (existing buyers keep their copies — permanently)" }, 410);
   const title = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
   if (!title || !title.vaultPath) return c.json({ error: "no such title" }, 404);
   let vault: any;
@@ -1046,6 +1057,117 @@ app.get("/api/creator/titles/:wallet", async (c) => {
 
 import { serve } from "@hono/node-server";
 // ---------------------------------------------------------------------------
+// OPERATOR API (ops dashboard: ops_frehold.ar.io). Auth = wallet signature
+// from the operator EVM address (FREHOLD_OPERATOR_EVM_ADDRESS or publisher
+// key address). Session token = HMAC of the wallet over a time window.
+// ---------------------------------------------------------------------------
+import { createHmac } from "node:crypto";
+
+const OPERATOR_WALLETS: string[] = (() => {
+  const list = new Set<string>();
+  const o = process.env.FREHOLD_OPERATOR_EVM_ADDRESS;
+  if (o && /^0x[0-9a-fA-F]{40}$/.test(o)) list.add(o.toLowerCase());
+  const fd = feeDestination();
+  if (fd) list.add(fd.toLowerCase());
+  return [...list];
+})();
+
+function opsSessionToken(wallet: string): string {
+  return createHmac("sha256", process.env.FREHOLD_OPS_SECRET ?? "frehold-ops-v1")
+    .update(wallet.toLowerCase() + ":" + Math.floor(Date.now() / 3_600_000))
+    .digest("hex");
+}
+
+function opsAuthorized(token: string | undefined): boolean {
+  if (!token) return false;
+  const win = Math.floor(Date.now() / 3_600_000);
+  const prev = Math.floor((Date.now() - 3_600_000) / 3_600_000);
+  return OPERATOR_WALLETS.some((w) =>
+    [win, prev].some((wi) =>
+      createHmac("sha256", process.env.FREHOLD_OPS_SECRET ?? "frehold-ops-v1")
+        .update(w + ":" + wi).digest("hex") === token));
+}
+
+app.post("/api/ops/auth", async (c) => {
+  const { wallet, sig, message } = await c.req.json<{ wallet: string; sig: string; message: string }>();
+  // Operator sign-in message: frehold-ops:v1:<wallet>:<hourwindow>
+  if (!OPERATOR_WALLETS.includes((wallet ?? "").toLowerCase()))
+    return c.json({ error: "not an operator wallet" }, 403);
+  const ok = await sigGate(c, wallet, sig, message, "frehold-ops:v1:", 3_600_000);
+  if (!ok) return c.json({ error: "bad signature or stale message" }, 401);
+  return c.json({ token: opsSessionToken(wallet), wallet });
+});
+
+function opsGate(c: any): boolean {
+  return opsAuthorized(c.req.header("authorization")?.replace(/^Bearer\s+/i, ""));
+}
+
+app.get("/api/ops/overview", async (c) => {
+  if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
+  const cat = await catalog();
+  const payments = await paymentsLedger();
+  // Balance reads: free public RPC eth_getBalance for the fee destination.
+  // On-chain balance of the fee-destination wallet (Polygon native POL).
+  let feeBalWei: string | null = null;
+  const fd = feeDestination();
+  if (fd) {
+    try {
+      const { createPublicClient, http } = await import("viem");
+      const { polygon } = await import("viem/chains");
+      const pc = createPublicClient({ chain: polygon, transport: http(rpcUrl) });
+      feeBalWei = (await pc.getBalance({ address: fd })).toString();
+    } catch { /* RPC down -> report null rather than fail the panel */ }
+  }
+  return c.json({
+    operatorWallets: OPERATOR_WALLETS,
+    feeBalancePol: feeBalWei ? Number(BigInt(feeBalWei) / 10n**12n) / 1e6 : null,
+    catalog: {
+      total: cat.titles.length,
+      delisted: cat.titles.filter((t: any) => t.delisted).length,
+      titles: cat.titles.map((t: any) => ({
+        id: t.id, title: t.title, priceUsd: t.priceUsd,
+        delisted: !!t.delisted, creatorAddress: t.creatorAddress })),
+    },
+    payments: { count: (payments.intents ?? []).length },
+    generatedAt: new Date().toISOString(),
+  });
+});
+
+// DELIST: commerce-off, NOT recall. Removes a title from the store and every
+// sale path. Buyer libraries are structurally untouched: content keys are
+// client-held, purchased bytes live immutably on Arweave. This is the
+// doctrine — delisted ≠ removed, and never can be.
+app.post("/api/ops/delist", async (c) => {
+  if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
+  const { titleId, reason } = await c.req.json<{ titleId: string; reason?: string }>();
+  const cat = await catalog();
+  const t = cat.titles.find((x: any) => x.id === titleId);
+  if (!t) return c.json({ error: "no such title" }, 404);
+  if (!t.delisted) {
+    t.delisted = true;
+    t.delistedAt = new Date().toISOString();
+    if (reason) t.delistReason = reason;
+    await saveCatalog(cat);
+  }
+  return c.json({ ok: true, titleId, delisted: true,
+    doctrine: "Delisted: no longer sellable, search-visible, or listed. Buyers' libraries are permanent and cannot be revoked — that is Frehold's promise." });
+});
+
+app.post("/api/ops/undelist", async (c) => {
+  if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
+  const { titleId } = await c.req.json<{ titleId: string }>();
+  const cat = await catalog();
+  const t = cat.titles.find((x: any) => x.id === titleId);
+  if (!t) return c.json({ error: "no such title" }, 404);
+  t.delisted = false;
+  delete t.delistedAt; delete t.delistReason;
+  await saveCatalog(cat);
+  return c.json({ ok: true, titleId, delisted: false });
+});
+
+// Storefront enforcement: catalog omits delisted; purchase refuses delisted.
+
+// ---------------------------------------------------------------------------
 // PERMAWEB SITE DEPLOYMENT (operator tool, runs on demand via env flag).
 // ---------------------------------------------------------------------------
 // ArNS record pointing: uses the ARIO SDK v3 (Solana mainnet). The signer is
@@ -1171,6 +1293,50 @@ async function deployStorefront() {
   console.log("\nFile TXIDs for reference:");
   for (const f of files) console.log(" ", f.path, f.tx);
   process.exit(0);
+}
+
+// FREHOLD_DEPLOY_OPS=1: upload public/ops.html as ONE data item, then point
+// the ANT undername "ops" at it. Result: ops_frehold.ar.io
+if (process.env.FREHOLD_DEPLOY_OPS === "1") {
+  (async () => {
+    const turbo = await getTurboClient();
+    if (!turbo) { console.error("deploy-ops: no Arweave keyfile configured"); process.exit(1); }
+    const html = await rf(resolvePath(process.cwd(), new URL("../public/ops.html", import.meta.url).pathname));
+    const up = await turbo.uploadFile({
+      fileStreamFactory: () => Buffer.from(html),
+      fileSizeFactory: () => Buffer.byteLength(html),
+      fundingMode: await x402Funding(),
+      dataItemOpts: { tags: [
+        { name: "Content-Type", value: "text/html" },
+        { name: "App-Name", value: "Frehold" },
+        { name: "Frehold-Type", value: "ops-dashboard" },
+      ] },
+    });
+    console.log("OPS PAGE TXID:", up.id);
+    const antProcess = process.env.FREHOLD_ANT_PROCESS ?? "";
+    const antKeyfile = process.env.FREHOLD_ANT_KEYFILE ?? "";
+    if (antProcess && antKeyfile) {
+      try {
+        const { SolanaANTWriteable } = await import("@ar.io/sdk");
+        const { createSolanaRpc, createSolanaRpcSubscriptions, createKeyPairSignerFromBytes } = await import("@solana/kit");
+        const keyfile: number[] = JSON.parse(readFileSync(antKeyfile, "utf8"));
+        const signer = await createKeyPairSignerFromBytes(new Uint8Array(keyfile.slice(0, 64)));
+        const rpc = createSolanaRpc("https://api.mainnet-beta.solana.com");
+        const rpcSubscriptions = createSolanaRpcSubscriptions("wss://api.mainnet-beta.solana.com");
+        const ant = new SolanaANTWriteable({ rpc, rpcSubscriptions, processId: antProcess, signer });
+        const ttl = Math.min(Math.max(Number(process.env.FREHOLD_ANT_TTL ?? 3600), 60), 86400);
+        await ant.setRecord({ undername: "ops", transactionId: up.id, ttlSeconds: ttl });
+        console.log("arns: undername 'ops' pointed at", up.id);
+        console.log("LIVE AT: https://ops_frehold.ar.io");
+      } catch (e: any) {
+        console.error("arns: undername pointing FAILED:", e?.message ?? e);
+        console.error("Set record 'ops' ->", up.id, "manually in the ar.io console.");
+      }
+    } else {
+      console.log("No ANT config: set undername 'ops' ->", up.id, "manually.");
+    }
+    process.exit(0);
+  })().catch((e) => { console.error(e); process.exit(1); });
 }
 
 if (process.env.FREHOLD_DEPLOY_STOREFRONT === "1") {

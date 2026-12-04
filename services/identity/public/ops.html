@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frehold Ops</title>
+<style>
+  :root { --ink:#e8e6f0; --paper:#0f0d16; --surface:#1a1725; --accent:#8b78ff;
+    --accent-press:#a594ff; --border:#2c2740; --soft:#8f88a3; --wash:#211d33;
+    --danger:#e05b5b; --ok:#5bc98a; --radius:10px; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--paper); color:var(--ink); font-family:ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif; padding:2rem 1rem; }
+  .wrap { max-width:64rem; margin:0 auto; }
+  h1 { font-size:1.3rem; letter-spacing:.06em; margin-bottom:.2rem; }
+  h2 { font-size:.95rem; }
+  .sub { color:var(--soft); font-size:.85rem; margin-bottom:1.6rem; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(13rem,1fr)); gap:1rem; margin-bottom:1.6rem; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:1rem 1.1rem; }
+  .card .head { color:var(--soft); font-size:.72rem; text-transform:uppercase; letter-spacing:.1em; margin-bottom:.4rem; }
+  .card .val { font-size:1.4rem; font-weight:700; }
+  .card .note { color:var(--soft); font-size:.75rem; margin-top:.3rem; word-break:break-all; }
+  table { width:100%; border-collapse:collapse; font-size:.85rem; }
+  th { text-align:left; color:var(--soft); font-size:.72rem; text-transform:uppercase; letter-spacing:.08em; padding:.5rem .6rem; border-bottom:1px solid var(--border); }
+  td { padding:.5rem .6rem; border-bottom:1px solid var(--border); }
+  tr.delisted td { opacity:.55; text-decoration:line-through; }
+  .pill { font-size:.68rem; font-weight:700; padding:.15rem .5rem; border-radius:999px; border:1px solid var(--border); }
+  .pill.live { color:var(--ok); border-color:var(--ok); }
+  .pill.off { color:var(--danger); border-color:var(--danger); }
+  button { font:inherit; border:1px solid var(--border); background:var(--wash); color:var(--ink); border-radius:8px; padding:.35rem .8rem; cursor:pointer; font-size:.8rem; }
+  button:hover { border-color:var(--accent); }
+  button.danger { color:var(--danger); border-color:var(--danger); }
+  #gate { text-align:center; padding:4rem 1rem; max-width:64rem; margin:0 auto; }
+  #gate button { font-size:1rem; padding:.7rem 1.4rem; background:var(--accent); color:var(--paper); border:none; }
+  #err { color:var(--danger); font-size:.85rem; margin-top:1rem; min-height:1.2rem; }
+  .doctrine { border:1px solid var(--border); background:var(--wash); border-radius:var(--radius); padding:1rem 1.2rem; font-size:.85rem; color:var(--soft); margin:1.6rem 0; }
+  .doctrine b { color:var(--ink); }
+</style>
+</head>
+<body>
+<div id="gate" hidden>
+  <h1>Frehold Ops</h1>
+  <p class="sub" style="margin-bottom:2rem">Operator access only. Sign in with the operator wallet.</p>
+  <button onclick="opsSignIn()">Connect wallet &amp; sign in</button>
+  <p id="err"></p>
+</div>
+<div id="panel" class="wrap" hidden>
+  <h1>FREHOLD OPS</h1>
+  <p class="sub">Generated <span id="gen"></span> · <span id="wallets"></span></p>
+
+  <div class="grid">
+    <div class="card"><div class="head">Fee wallet (Polygon POL)</div>
+      <div class="val" id="fee-bal">—</div><div class="note" id="fee-addr"></div></div>
+    <div class="card"><div class="head">Titles listed</div>
+      <div class="val" id="cat-listed">—</div><div class="note" id="cat-total"></div></div>
+    <div class="card"><div class="head">Delisted</div>
+      <div class="val" id="cat-delisted">—</div><div class="note">libraries unaffected — permanent</div></div>
+    <div class="card"><div class="head">Payment intents</div>
+      <div class="val" id="pay-count">—</div><div class="note">recorded in payments.json</div></div>
+  </div>
+
+  <div class="doctrine">
+    <b>Delist doctrine:</b> delisting turns commerce off — the title stops being sellable, searchable, or listed.
+    It can never touch a buyer's library: keys are held client-side and purchased copies live immutably on Arweave.
+    <b>Delisted is not removed, and never can be.</b> That is the point of Frehold.
+  </div>
+
+  <h2 style="margin:1.4rem 0 .6rem">Titles</h2>
+  <table><thead><tr><th>Title</th><th>Price</th><th>Creator</th><th>Status</th><th></th></tr></thead>
+  <tbody id="titles"></tbody></table>
+</div>
+
+<script type="module">
+const API = window.location.hostname === "frehold.fly.dev" ||
+            window.location.hostname.startsWith("localhost")
+  ? "" : "https://frehold.fly.dev";
+let TOKEN = null;
+
+async function opsSignIn() {
+  const err = document.getElementById("err");
+  err.textContent = "";
+  try {
+    let addr = null, provider = null;
+    if (window.ethereum) { provider = window.ethereum;
+      const accs = await provider.request({ method: "eth_requestAccounts" });
+      addr = accs[0];
+    } else {
+      err.textContent = "No EVM wallet detected. Install MetaMask or use a wallet browser.";
+      return;
+    }
+    const win = Math.floor(Date.now() / 3_600_000);
+    const message = "frehold-ops:v1:" + addr.toLowerCase() + ":" + win;
+    const sig = await provider.request({ method: "personal_sign", params: [message, addr] });
+    const r = await fetch(API + "/api/ops/auth", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ wallet: addr, sig, message }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { err.textContent = j.error || ("auth failed: " + r.status); return; }
+    TOKEN = j.token;
+    localStorage.setItem("frehold.ops.token", TOKEN);
+    loadPanel();
+  } catch (e) { err.textContent = e.message ?? String(e); }
+}
+
+async function opsFetch(path, opts = {}) {
+  return fetch(API + path, {
+    ...opts,
+    headers: { ...(opts.headers ?? {}), authorization: "Bearer " + TOKEN },
+  });
+}
+
+async function loadPanel() {
+  const r = await opsFetch("/api/ops/overview");
+  if (r.status === 401) { localStorage.removeItem("frehold.ops.token"); showGate(); return; }
+  const j = await r.json();
+  document.getElementById("gate").hidden = true;
+  document.getElementById("panel").hidden = false;
+  document.getElementById("gen").textContent = j.generatedAt;
+  document.getElementById("wallets").textContent = j.operatorWallets.join(", ");
+  const fd = j.operatorWallets[0] ?? "";
+  document.getElementById("fee-addr").textContent = fd;
+  document.getElementById("fee-bal").textContent =
+    j.feeBalancePol != null ? Number(j.feeBalancePol).toFixed(4) + " POL" : "RPC unavailable";
+  document.getElementById("cat-listed").textContent = j.catalog.total - j.catalog.delisted;
+  document.getElementById("cat-total").textContent = j.catalog.total + " total";
+  document.getElementById("cat-delisted").textContent = j.catalog.delisted;
+  document.getElementById("pay-count").textContent = j.payments.count;
+  document.getElementById("titles").innerHTML = j.catalog.titles.map((t) => `
+    <tr class="${t.delisted ? "delisted" : ""}">
+      <td>${t.title}</td>
+      <td>$${t.priceUsd}</td>
+      <td title="${t.creatorAddress ?? ""}">${(t.creatorAddress ?? "").slice(0, 10)}…</td>
+      <td><span class="pill ${t.delisted ? "off" : "live"}">${t.delisted ? "delisted" : "live"}</span></td>
+      <td>${t.delisted
+        ? `<button onclick="undelist('${t.id}')">Restore</button>`
+        : `<button class="danger" onclick="delist('${t.id}')">Delist</button>`}</td>
+    </tr>`).join("");
+}
+
+async function delist(id) {
+  if (!confirm("Delist this title? It stops being sellable immediately. " +
+    "Existing buyers keep their copies — permanently. This cannot and will not touch any library.")) return;
+  const r = await opsFetch("/api/ops/delist", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ titleId: id }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) loadPanel(); else alert(j.error || "delist failed");
+}
+async function undelist(id) {
+  const r = await opsFetch("/api/ops/undelist", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ titleId: id }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) loadPanel(); else alert(j.error || "undelist failed");
+}
+window.opsSignIn = opsSignIn; window.delist = delist; window.undelist = undelist;
+
+// boot: resume session or show the gate
+TOKEN = localStorage.getItem("frehold.ops.token");
+if (TOKEN) loadPanel().catch(showGate); else showGate();
+function showGate() {
+  document.getElementById("panel").hidden = true;
+  document.getElementById("gate").hidden = false;
+}
+</script>
+</body>
+</html>
