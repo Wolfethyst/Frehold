@@ -3,7 +3,7 @@
 // following on your phone shows up on your laptop. Wallet users sync by
 // their connected address. Writes are signed (recovered server-side).
 import { state } from "./state.js";
-import { getFollows, saveFollowsCache } from "./helpers.js";
+import { getFollows, saveFollowsCache, api} from "./helpers.js";
 import { msg } from "./helpers.js";
 
 export function myAddress() {
@@ -15,7 +15,7 @@ export async function hydrateFollows() {
   const addr = myAddress();
   if (!addr) return;
   try {
-    const r = await fetch("/api/follows/" + addr);
+    const r = await fetch(api("/api/follows/" + addr));
     if (!r.ok) return;
     const { follows } = await r.json();
     const local = getFollows();
@@ -45,7 +45,7 @@ export async function toggleFollowSync(creatorAddr, name) {
     const sig = await provider.request({
       method: "personal_sign", params: [message, addr],
     });
-    const r = await fetch("/api/follows/" + addr, {
+    const r = await fetch(api("/api/follows/" + addr), {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ sig, message, action, follow: creator, name }),
     });
@@ -71,7 +71,7 @@ export async function loadEarnings() {
   const sig = await provider.request({
     method: "personal_sign", params: [message, addr],
   });
-  const r = await fetch("/api/creator/earnings", {
+  const r = await fetch(api("/api/creator/earnings"), {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ wallet: addr, sig, message }),
   });

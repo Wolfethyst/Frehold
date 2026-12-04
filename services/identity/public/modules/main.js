@@ -1,7 +1,7 @@
 // Entrypoint: wire everything to window (inline onclicks need these), restore
 // the previous session, and land on the store.
 import { state } from "./state.js";
-import { msg } from "./helpers.js";
+import { msg, api} from "./helpers.js";
 import { show, renderCreatorPage } from "./views.js";
 import {
   openWalletModal, closeWalletModal, connectWC, restoreWallet,
@@ -52,7 +52,7 @@ setTimeout(() => hydrateFollows().catch(() => {}), 1500);
 
 // Feature flags: unhide opt-in surfaces (resale marketplace ships dark).
 try {
-  const f = await (await fetch("/api/features")).json();
+  const f = await (await fetch(api("/api/features"))).json();
   if (f.marketplace) {
     const nb = document.getElementById("nav-market");
     if (nb) nb.style.display = "";

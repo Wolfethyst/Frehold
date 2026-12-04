@@ -1,6 +1,6 @@
 // Creator publish flow: sign ownership proof with the creator wallet, then
 // upload to the identity service, which encrypts and stores permanently.
-import { msg } from "./helpers.js";
+import { msg, api} from "./helpers.js";
 import { state } from "./state.js";
 import { connectWallet, requestWithTimeout } from "./wallet.js";
 import { renderDashboard } from "./views.js";
@@ -45,7 +45,7 @@ export async function publishTitle() {
       if (tr && tr.value.trim()) form.append("tracks", tr.value.trim());
     }
     form.append("creatorSig", sig);
-    const r = await fetch("/api/creator/upload", { method: "POST", body: form });
+    const r = await fetch(api("/api/creator/upload"), { method: "POST", body: form });
     const j = await r.json();
     if (!r.ok) return say("Publish failed: " + (j.error ?? r.status));
     say("");

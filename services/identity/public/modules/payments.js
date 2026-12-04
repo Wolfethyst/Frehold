@@ -2,7 +2,7 @@
 // Money never pools: the buyer's wallet pays the creator's address directly.
 // This module only VERIFIES and orchestrates — crypto's only sanctioned
 // appearance in the flow, with the checkout dialogue per copy doctrine.
-import { msg } from "./helpers.js";
+import { msg, api} from "./helpers.js";
 import { state } from "./state.js";
 import { connectWallet } from "./wallet.js";
 import { ensureKeyPair } from "./keys.js";
@@ -13,7 +13,7 @@ import { show, saveReceipt, downloadReceipt } from "./views.js";
 // and player can render the right thing without extra fetches.
 async function stampMeta(receipt, titleId) {
   try {
-    const cat = await (await fetch("/api/catalog")).json();
+    const cat = await (await fetch(api("/api/catalog"))).json();
     const t = cat.titles.find((x) => x.id === titleId);
     if (t) {
       receipt.title = t.title;
@@ -37,7 +37,7 @@ export async function buyWithPayment(titleId) {
     msg("Preparing your purchase…", true);
 
     // 1. Intent: server computes the split and returns pay-to addresses.
-    const ir = await fetch("/api/payments/intent", {
+    const ir = await fetch(api("/api/payments/intent"), {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ titleId, buyerAddress: addr }),
     });
@@ -66,7 +66,7 @@ export async function buyWithPayment(titleId) {
     // 3. Poll the watcher until the server sees the transfer.
     let paid = false;
     for (let i = 0; i < 60; i++) {
-      const pr = await fetch("/api/payments/intent/" + intent.id);
+      const pr = await fetch(api("/api/payments/intent/" + intent.id));
       const pi = await pr.json();
       if (pi.status === "paid") { paid = true; break; }
       if (pi.status === "expired") { msg("That payment window expired. Please try again."); return; }
@@ -75,7 +75,7 @@ export async function buyWithPayment(titleId) {
     if (!paid) { msg("We haven't seen your payment yet. If you sent it, it will confirm on its own shortly. Contact support if it doesn't."); return; }
 
     // 4. Paid: existing purchase flow wraps the key to the buyer.
-    const r = await fetch("/api/purchase/" + titleId, {
+    const r = await fetch(api("/api/purchase/" + titleId), {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ buyerPublicKeyBase64: b64ePub(), buyerAddress: addr }),
     });
@@ -112,7 +112,7 @@ export async function buyCollection(collectionId) {
     await ensureKeyPair();
     const addr = await connectWallet();
     msg("Preparing your bundle…", true);
-    const ir = await fetch("/api/payments/intent", {
+    const ir = await fetch(api("/api/payments/intent"), {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ collectionId, buyerAddress: addr }),
     });
@@ -131,7 +131,7 @@ export async function buyCollection(collectionId) {
 
     let paid = false;
     for (let i = 0; i < 60; i++) {
-      const pi = await (await fetch("/api/payments/intent/" + intent.id)).json();
+      const pi = await (await fetch(api("/api/payments/intent/" + intent.id))).json();
       if (pi.status === "paid") { paid = true; break; }
       if (pi.status === "expired") { msg("That payment window expired. Please try again."); return; }
       await new Promise((r) => setTimeout(r, 3000));
@@ -139,9 +139,9 @@ export async function buyCollection(collectionId) {
     if (!paid) { msg("We haven't seen your payment yet."); return; }
 
     // Unwrap each title in the bundle.
-    const pi = await (await fetch("/api/payments/intent/" + intent.id)).json();
+    const pi = await (await fetch(api("/api/payments/intent/" + intent.id))).json();
     for (const tid of pi.titleIds ?? []) {
-      const r = await fetch("/api/purchase/" + tid, {
+      const r = await fetch(api("/api/purchase/" + tid), {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ buyerPublicKeyBase64: b64ePub(), buyerAddress: addr }),
       });

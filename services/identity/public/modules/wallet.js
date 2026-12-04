@@ -1,6 +1,6 @@
 // Wallet: AGNOSTIC by design (EIP-6963 injected + WalletConnect + invisible).
 // Any EIP-1193 provider plugs in; the storefront never requires a wallet brand.
-import { msg, escapeHtml, b64e, b64d } from "./helpers.js";
+import { msg, escapeHtml, b64e, b64d, api} from "./helpers.js";
 import { state, setWallet, setInvisible } from "./state.js";
 import { show } from "./views.js";
 
@@ -197,7 +197,7 @@ export async function emailDoorGo() {
   try {
     hint.textContent = "Checking…";
     let existing = null;
-    const r = await fetch("/api/wallet/escrow/" + encodeURIComponent(email));
+    const r = await fetch(api("/api/wallet/escrow/" + encodeURIComponent(email)));
     if (r.ok) existing = (await r.json()).blob;
     if (existing) {
       hint.textContent = "Signing you in…";
@@ -213,7 +213,7 @@ export async function emailDoorGo() {
       const blob = await encryptWithPin(keyObj, pin);
       // check string lets future rotations prove PIN knowledge without the server seeing the PIN
       const probe = await encryptWithPin({ ok: true }, pin);
-      const resp = await fetch("/api/wallet/escrow", {
+      const resp = await fetch(api("/api/wallet/escrow"), {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ email, blob, checkString: JSON.stringify(probe) }),
       });
@@ -222,13 +222,13 @@ export async function emailDoorGo() {
         if (err.betaGate) {
           // First beta run: prove the email, then retry the save.
           hint.textContent = "Beta check: you should have received a code for " + email + " (sent by the team during beta).";
-          await fetch("/api/beta/request", {
+          await fetch(api("/api/beta/request"), {
             method: "POST", headers: { "content-type": "application/json" },
             body: JSON.stringify({ email }),
           });
           const code = prompt("Enter the 6-digit code from your email:");
           if (!code) { hint.textContent = ""; return; }
-          const vr = await fetch("/api/beta/verify", {
+          const vr = await fetch(api("/api/beta/verify"), {
             method: "POST", headers: { "content-type": "application/json" },
             body: JSON.stringify({ email, code }),
           });
@@ -237,7 +237,7 @@ export async function emailDoorGo() {
             return;
           }
           // Retry the escrow save, now that the email is verified.
-          const resp2 = await fetch("/api/wallet/escrow", {
+          const resp2 = await fetch(api("/api/wallet/escrow"), {
             method: "POST", headers: { "content-type": "application/json" },
             body: JSON.stringify({ email, blob, checkString: JSON.stringify(probe) }),
           });

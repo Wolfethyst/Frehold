@@ -1,6 +1,6 @@
 // View switching + the five views: store, library, account, dashboard.
 // Each sub-view lives in its own module; this file only routes.
-import { escapeHtml as eh, coverStyle, initial } from "./helpers.js";
+import { escapeHtml as eh, coverStyle, initial, api} from "./helpers.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
 import { getFollows, isFollowing } from "./helpers.js";
@@ -28,7 +28,7 @@ export async function renderMarket() {
     <p class="sub" style="margin-bottom:1.5rem">Owners sell to other owners directly. Every sale is verified on the public registry, and creators keep their share.</p>
     <div id="market-list"><p class="sub">Loading…</p></div>`;
   try {
-    const r = await fetch("/api/market/listings");
+    const r = await fetch(api("/api/market/listings"));
     if (!r.ok) throw new Error("listings unavailable");
     const j = await r.json();
     const list = document.getElementById("market-list");
@@ -64,7 +64,7 @@ async function renderCatalog() {
       read forever, and no one can take that back.</p>
     </div>`;
   let cat;
-  try { cat = await (await fetch("/api/catalog")).json(); }
+  try { cat = await (await fetch(api("/api/catalog"))).json(); }
   catch { el.innerHTML += `<div class="empty">Couldn't reach the store. Try refreshing.</div>`; return; }
   if (!cat.titles.length) {
     el.innerHTML += `<div class="empty">Nothing published yet. The first creator could be you.</div>`;
@@ -83,7 +83,7 @@ async function renderCatalog() {
 
   // Collections (series/bundles) — creator-made, honest discounts.
   try {
-    const cr = await fetch("/api/collections");
+    const cr = await fetch(api("/api/collections"));
     const { collections } = await cr.json();
     if (collections.length) {
       el.insertAdjacentHTML("beforeend",
@@ -393,7 +393,7 @@ export async function renderDashboard() {
 // earnings still sig-gated and lazy via button).
 async function studioOverview() {
   try {
-    const cat = await (await fetch("/api/catalog")).json();
+    const cat = await (await fetch(api("/api/catalog"))).json();
     const mine = cat.titles.filter((t) =>
       (t.creatorAddress ?? "").toLowerCase() === state.walletAddr.toLowerCase());
     document.getElementById("ov-titles").textContent = mine.length;
@@ -409,7 +409,7 @@ async function studioOverview() {
 
 async function studioTitles() {
   try {
-    const r = await fetch("/api/creator/titles/" + state.walletAddr);
+    const r = await fetch(api("/api/creator/titles/" + state.walletAddr));
     const j = await r.json();
     const box = document.getElementById("dash-titles");
     if (!j.titles?.length) { box.innerHTML = `<p class="sub">Nothing published yet. The Publish tab is ready when you are.</p>`; return; }
@@ -431,7 +431,7 @@ async function studioTitles() {
 async function studioCollections() {
   const wrap = document.getElementById("col-titles");
   try {
-    const r = await fetch("/api/creator/titles/" + state.walletAddr);
+    const r = await fetch(api("/api/creator/titles/" + state.walletAddr));
     const j = await r.json();
     wrap.innerHTML = (j.titles || []).map((t) =>
       `<label class="pickitem"><input type="checkbox" value="${t.id}">
@@ -478,7 +478,7 @@ async function renderCollectionsList() {
   const box = document.getElementById("col-list");
   if (!box) return;
   try {
-    const r = await fetch("/api/collections");
+    const r = await fetch(api("/api/collections"));
     const { collections } = await r.json();
     const mine = collections.filter((c) =>
       (c.creatorAddress ?? "").toLowerCase() === myAddress()?.toLowerCase?.());
@@ -496,7 +496,7 @@ export async function renderCreatorPage(addr) {
   el.classList.add("active");
   let data = { titles: [] };
   try {
-    const r = await fetch("/api/creator/titles/" + addr);
+    const r = await fetch(api("/api/creator/titles/" + addr));
     if (!r.ok) throw new Error("creator not found");
     data = await r.json();
   } catch {

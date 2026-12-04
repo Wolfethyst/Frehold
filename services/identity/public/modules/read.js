@@ -1,6 +1,6 @@
 // Reading: local ownership proof + decrypt. NO PHONE HOME, ever — verification
 // happens in the buyer's browser against the receipt's license record.
-import { msg, b64d, verifier, escapeHtml } from "./helpers.js";
+import { msg, b64d, verifier, escapeHtml, api} from "./helpers.js";
 import { state, sessionProofValid, saveSessionProof, SESSION_PROOF } from "./state.js";
 import { connectWallet, requestWithTimeout } from "./wallet.js";
 import { show } from "./views.js";
@@ -15,7 +15,7 @@ export async function read(idx) {
     await ensureKeyPair();
     msg("Getting your copy…", true);
     const tid = receipt.titleId ?? receipt.title;
-    const envJson = await (await fetch("/api/envelope/" + encodeURIComponent(tid))).json();
+    const envJson = await (await fetch(api("/api/envelope/" + encodeURIComponent(tid)))).json();
     const addr = await connectWallet();
     const V = await verifier();
     const challenge = V.ownershipChallenge(receipt.license);

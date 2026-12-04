@@ -1,4 +1,12 @@
-// Shared small utilities: toast, cover gradients, b64, escapeHtml.
+// Shared small utilities: toast, cover gradients, b64, escapeHtml, api().
+// api(): prefix relative API paths with the backend origin. Empty prefix when
+// the identity service serves the site itself (Fly/localhost); absolute URL
+// when the frontend is hosted elsewhere (Arweave/ArNS) and calls cross-origin.
+export function api(path) {
+  const base = (typeof window !== "undefined" && window.FREHOLD_API) || "";
+  return base + path;
+}
+
 let toastTimer = null;
 export function msg(m, sticky) {
   const t = document.getElementById("toast");
