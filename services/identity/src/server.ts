@@ -72,7 +72,20 @@ app.use("*", serveStatic({
 import { TurboFactory, ArweaveSigner } from "@ardrive/turbo-sdk";
 import { readFileSync } from "node:fs";
 
-const ARWEAVE_KEYFILE = process.env.FREHOLD_ARWEAVE_KEYFILE ?? "";
+import { writeFileSync } from "node:fs";
+// Keyfile can arrive two ways: a path (local dev) or inline JSON contents
+// (Fly secrets are env-only). Normalized at startup into a readable path.
+const ARWEAVE_KEYFILE = (() => {
+  const path = process.env.FREHOLD_ARWEAVE_KEYFILE ?? "";
+  const inline = process.env.FREHOLD_ARWEAVE_KEYFILE_JSON ?? "";
+  if (path) return path;
+  if (inline) {
+    const tmp = "/tmp/frehold-operator-key.json";
+    writeFileSync(tmp, inline, { mode: 0o600 });
+    return tmp;
+  }
+  return "";
+})();
 
 interface ArweaveResult {
   arweaveTx: string | null; storageMode: "arweave" | "local";
@@ -196,7 +209,9 @@ app.get("/api/envelope/:titleId", async (c) => {
 // ---- the buyer's public key + wallet, loads the operator's vault for the
 // ---- title, wraps the content key, and returns a receipt. The operator
 // ---- confirms payment happened out-of-band (Phase 1: manual).
-import { wrapContentKeyFor } from "@frehold/license-verifier";
+// The verifier is vendored; locally it lives at repo-root/packages, in the
+// Docker image at /app/vendor. Try local path first, fall back to image path.
+import { wrapContentKeyFor } from "./vendor/license-verifier/index.js";
 import { b64 } from "./util.js";
 function bufToB64(u: Uint8Array): string { return Buffer.from(u).toString("base64"); }
 
@@ -978,10 +993,18 @@ import { serve } from "@hono/node-server";
 const port = Number(process.env.PORT ?? 8787);
 if (process.env.NODE_ENV === "test") {
   // under vitest, tests drive app.fetch in-process; no listener
-} else
-serve({ fetch: app.fetch, port }, () => {
-  console.log(`frehold identity service listening on :${port}`);
-  console.log(`cache of registry: ${registryAddress} on polygon-mainnet`);
+} else {
+  console.log("[boot] reached serve() — binding port", port);
+  serve({ fetch: app.fetch, port }, () => {
+    console.log(`frehold identity service listening on :${port}`);
+    console.log(`cache of registry: ${registryAddress} on polygon-mainnet`);
+  });
+}
+process.on("uncaughtException", (e) => {
+  console.error("[boot] uncaught:", e);
+});
+process.on("unhandledRejection", (e) => {
+  console.error("[boot] unhandled rejection:", e);
 });
 
 

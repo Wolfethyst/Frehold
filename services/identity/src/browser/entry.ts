@@ -1,2 +1,2 @@
-import { verifyAndDecrypt, ownershipChallenge } from "@frehold/license-verifier";
+import { verifyAndDecrypt, ownershipChallenge } from "./vendor/license-verifier/index.js";
 export { verifyAndDecrypt, ownershipChallenge };

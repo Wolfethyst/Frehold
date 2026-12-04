@@ -1,0 +1,32 @@
+app = "frehold"
+primary_region = "ord"
+org = "personal"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8787"
+  FREHOLD_DATA_DIR = "/data"
+
+[[mounts]]
+  source = "frehold_data"
+  destination = "/data"
+
+[[services]]
+  internal_port = 8787
+  protocol = "tcp"
+  [[services.ports]]
+    handlers = ["http"]
+    port = 80
+  [[services.ports]]
+    handlers = ["tls", "http"]
+    port = 443
+
+[checks]
+  [checks.health]
+    port = 8787
+    type = "http"
+    path = "/health"
+    interval = "10s"
+    timeout = "2s"

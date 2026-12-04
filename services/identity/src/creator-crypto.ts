@@ -1,7 +1,7 @@
 // Crypto helpers for the creator flow: hashing, signature recovery, publish
 // encryption. All real crypto delegated to the license-verifier package.
 import { createHash } from "node:crypto";
-import { encryptForPublish } from "@frehold/license-verifier";
+import { encryptForPublish } from "./vendor/license-verifier/index.js";
 import { recoverMessageAddress } from "viem";
 
 export { encryptForPublish };
