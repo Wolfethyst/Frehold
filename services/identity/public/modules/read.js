@@ -42,11 +42,37 @@ export async function read(idx) {
         nonce: b64d(envJson.nonce), salt: b64d(envJson.salt),
         ciphertext: b64d(envJson.ciphertext) },
     });
-    el.innerHTML = `<div class="readerwrap">
-      <div class="readertop"><h1 style="margin:0">${escapeHtml(receipt.title)}</h1>
-        <button class="ghost" onclick="window.renderLibraryAsync()">← Library</button></div>
-      <div class="reader">${escapeHtml(new TextDecoder().decode(plaintext))}</div>
-    </div>`;
+    // Media-aware rendering: music plays, video plays, everything else reads.
+    const kind = receipt.mediaType ?? "book";
+    if (kind === "music" || kind === "video") {
+      const mime = kind === "music" ? "audio/mpeg" : "video/mp4";
+      const url = URL.createObjectURL(new Blob([plaintext], { type: mime }));
+      el.innerHTML = `<div class="readerwrap">
+        <div class="readertop"><h1 style="margin:0">${escapeHtml(receipt.title)}</h1>
+          <button class="ghost" onclick="window.renderLibraryAsync()">← Library</button></div>
+        ${kind === "music"
+          ? `<div class="player card-look">
+              <div class="player-art serif">${escapeHtml((receipt.title ?? "?").charAt(0))}</div>
+              ${receipt.tracks?.length ? `<div class="tracklist player-tracks">${receipt.tracks.map((tr, i) =>
+                `<div class="trow" data-i="${i}"><span class="tnum">${i + 1}</span>
+                 <span class="tname">${escapeHtml(tr.name)}</span></div>`).join("")}</div>` : ""}
+              <audio controls autoplay src="${url}" style="width:100%"></audio>
+              <p class="hint" style="margin-top:.6rem">Playing your permanent copy. This works offline,
+              and nobody can switch it off.</p>
+            </div>`
+          : `<div class="player card-look">
+              <video controls autoplay src="${url}" style="width:100%;border-radius:8px;background:#000"></video>
+              <p class="hint" style="margin-top:.6rem">Playing your permanent copy. This works offline,
+              and nobody can switch it off.</p>
+            </div>`}
+      </div>`;
+    } else {
+      el.innerHTML = `<div class="readerwrap">
+        <div class="readertop"><h1 style="margin:0">${escapeHtml(receipt.title)}</h1>
+          <button class="ghost" onclick="window.renderLibraryAsync()">← Library</button></div>
+        <div class="reader">${escapeHtml(new TextDecoder().decode(plaintext))}</div>
+      </div>`;
+    }
     msg("");
   } catch (e) { msg("Could not read: " + e.message); }
 }

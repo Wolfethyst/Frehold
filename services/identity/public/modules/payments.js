@@ -8,6 +8,22 @@ import { connectWallet } from "./wallet.js";
 import { ensureKeyPair } from "./keys.js";
 import { show, saveReceipt, downloadReceipt } from "./views.js";
 
+
+// Stamp catalog metadata (mediaType, tracks) onto a receipt so the library
+// and player can render the right thing without extra fetches.
+async function stampMeta(receipt, titleId) {
+  try {
+    const cat = await (await fetch("/api/catalog")).json();
+    const t = cat.titles.find((x) => x.id === titleId);
+    if (t) {
+      receipt.title = t.title;
+      receipt.mediaType = t.mediaType;
+      if (t.tracks) receipt.tracks = t.tracks;
+    }
+  } catch { /* metadata is best-effort; the receipt works without it */ }
+  return receipt;
+}
+
 const ERC20_ABI = [
   { name: "transfer", type: "function", stateMutability: "nonpayable",
     inputs: [{ name: "to", type: "address" }, { name: "value", type: "uint256" }],
@@ -64,7 +80,7 @@ export async function buyWithPayment(titleId) {
       body: JSON.stringify({ buyerPublicKeyBase64: b64ePub(), buyerAddress: addr }),
     });
     if (!r.ok) { msg("Purchase failed after payment: " + (await r.text())); return; }
-    const receipt = await r.json();
+    const receipt = await stampMeta(await r.json(), titleId);
     receipt.titleId = titleId;
     receipt.paymentTx = txHash || null;
     saveReceipt(receipt);
@@ -130,7 +146,7 @@ export async function buyCollection(collectionId) {
         body: JSON.stringify({ buyerPublicKeyBase64: b64ePub(), buyerAddress: addr }),
       });
       if (!r.ok) { msg("Couldn't wrap a title in your bundle: " + (await r.text())); return; }
-      const receipt = await r.json();
+      const receipt = await stampMeta(await r.json(), tid);
       receipt.titleId = tid;
       receipt.paymentTx = txHash;
       saveReceipt(receipt);
