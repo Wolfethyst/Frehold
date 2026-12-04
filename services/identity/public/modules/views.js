@@ -253,6 +253,10 @@ export async function renderDashboard() {
         <span id="pub-status" style="font-size:.82rem;color:var(--soft)"></span>
       </div>
     </div>
+    <h2 style="margin-top:2rem;font-size:1.1rem">Royalties</h2>
+    <p class="sub" style="margin-bottom:.6rem">Sales revenue lands in your wallet the moment each purchase confirms — no payout queues, no thresholds.</p>
+    <button class="ghost" style="font-size:.78rem;padding:.3rem .7rem" onclick="window.loadEarnings()">View royalties</button>
+    <div id="earnings-box"></div>
     <h2 style="margin-top:2rem;font-size:1.1rem">Your titles</h2>
     <div id="dash-titles"><p class="sub">Loading…</p></div>`;
   document.getElementById("pub-file").addEventListener("change", (e) => {

@@ -30,13 +30,14 @@ export async function x25519() {
   return X;
 }
 
-// ---------- follows (client-side, like the library) ----------
-// Follows live ONLY on this device (localStorage), keyed by creator address.
-// No server state, no account needed — "your data on your device."
+// ---------- follows (server-synced; localStorage is the offline cache) ------
+// Signed-in follows sync to the account address (same address on every
+// device for invisible wallets). Signed-out remains device-local.
 export function getFollows() {
   try { return JSON.parse(localStorage.getItem("frehold.follows") ?? "{}"); }
   catch { return {}; }
 }
+export function saveFollowsCache(map) { localStorage.setItem("frehold.follows", JSON.stringify(map)); }
 export function isFollowing(creator) { return !!getFollows()[creator]; }
 export function toggleFollow(creator, name) {
   const f = getFollows();

@@ -297,6 +297,96 @@ app.post("/api/purchase/:titleId", async (c) => {
 
 
 
+
+// ---- ACCOUNT-SYNCED FOLLOWS (device-independent) --------------------------
+// Follows live keyed by the account's own address: invisible wallets are
+// deterministic from email+PIN (same address on every device); wallet users
+// get their connected address. Writes are signature-gated (personal_sign
+// recovered == :addr). LocalStorage remains a merge-in cache.
+async function followsMap(): Promise<any> {
+  try { return JSON.parse(await rf(resolvePath(DATA_ROOT, "follows.json"), "utf8")); }
+  catch { return { v: 1, accounts: {} }; }
+}
+async function saveFollows(f: any) {
+  await wf(resolvePath(DATA_ROOT, "follows.json"), JSON.stringify(f, null, 2));
+}
+
+app.get("/api/follows/:addr", async (c) => {
+  const addr = c.req.param("addr").toLowerCase();
+  const f = await followsMap();
+  return c.json({ follows: f.accounts?.[addr] ?? {} });
+});
+
+app.post("/api/follows/:addr", async (c) => {
+  const addr = c.req.param("addr").toLowerCase();
+  const { sig, message, action, follow, name } = await c.req.json<{
+    sig: `0x${string}`; message: string; action: "follow" | "unfollow";
+    follow: string; name?: string;
+  }>();
+  if (!sig || !message || !action || !follow || !/^0x[0-9a-fA-F]{40}$/.test(follow))
+    return c.json({ error: "sig, message, action, follow required" }, 400);
+  // Replay binding: message must name the action, target, and a recent hour.
+  const hr = Math.floor(Date.now() / 3_600_000);
+  const expected = `frehold-follows:v1:${action}:${follow.toLowerCase()}:${hr}`;
+  const prevHr = `frehold-follows:v1:${action}:${follow.toLowerCase()}:${hr - 1}`;
+  if (message !== expected && message !== prevHr)
+    return c.json({ error: "stale or malformed message" }, 400);
+  let recovered: string;
+  try { recovered = await recoverMessageAddress({ message, signature: sig }); }
+  catch { return c.json({ error: "bad signature" }, 400); }
+  if (recovered.toLowerCase() !== addr)
+    return c.json({ error: "signature does not match account" }, 401);
+
+  const f = await followsMap();
+  f.accounts ??= {};
+  const mine = (f.accounts[addr] ?? {}) as Record<string, string | null>;
+  if (action === "follow") mine[follow.toLowerCase()] = name ?? null;
+  else delete mine[follow.toLowerCase()];
+  f.accounts[addr] = mine;
+  await saveFollows(f);
+  return c.json({ ok: true, follows: mine });
+});
+
+// ---- CREATOR EARNINGS (royalty tab backing data) ---------------------------
+// Aggregates payments.json intents paid to this creator's payout address.
+// Signature-gated: financial data, not public. 1-day replay window.
+app.post("/api/creator/earnings", async (c) => {
+  const { wallet, sig, message } = await c.req.json<{
+    wallet: `0x${string}`; sig: `0x${string}`; message: string;
+  }>();
+  if (!wallet || !sig || !message) return c.json({ error: "wallet, sig, message required" }, 400);
+  const day = new Date().toISOString().slice(0, 10);
+  const yest = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const exp = `frehold-earnings:v1:${wallet.toLowerCase()}:`;
+  if (!message.startsWith(exp) || ![day, yest].includes(message.slice(exp.length)))
+    return c.json({ error: "stale or malformed message" }, 400);
+  let recovered: string;
+  try { recovered = await recoverMessageAddress({ message, signature: sig }); }
+  catch { return c.json({ error: "bad signature" }, 400); }
+  if (recovered.toLowerCase() !== wallet.toLowerCase())
+    return c.json({ error: "signature does not match wallet" }, 401);
+
+  const p = await paymentsLedger();
+  const mine = p.intents.filter((i: any) =>
+    i.status === "paid" &&
+    (i.creatorPayoutAddress ?? "").toLowerCase() === wallet.toLowerCase());
+  let grossUnits = 0n, feeUnits = 0n;
+  for (const i of mine) {
+    grossUnits += BigInt(i.paidUnits ?? i.totalUnits ?? 0);
+    feeUnits += BigInt(i.feeAmountUnits ?? 0);
+  }
+  const fmt = (u: bigint) => (Number(u) / 1e6).toFixed(2);
+  return c.json({
+    sales: mine.length,
+    grossUsdc: fmt(grossUnits),
+    feeUsdc: fmt(feeUnits),
+    netUsdc: fmt(grossUnits - feeUnits),
+    recent: mine.slice(-10).reverse().map((i: any) => ({
+      title: i.title, priceUsd: i.priceUsd, txHash: i.txHash,
+      paidUnits: i.paidUnits, at: i.createdAt })),
+  });
+});
+
 // Health: includes which registry we're a cache OF.
 // Feature flags surfaced to the storefront. The resale Marketplace ships
 // DARK by default — never promise a market with no product (Caiden's call).

@@ -9,7 +9,8 @@ import {
 } from "./wallet.js";
 import { buy } from "./buy.js";
 import { buyWithPayment } from "./payments.js";
-import { toggleFollow } from "./helpers.js";
+import { toggleFollow } from "./helpers.js"; // local fallback
+import { toggleFollowSync, hydrateFollows, loadEarnings } from "./followsync.js";
 import { read, renderLibraryAsync } from "./read.js";
 import { lockLibrary, unlockLibrary } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
@@ -34,12 +35,18 @@ window.unlockLibrary = unlockLibrary;
 window.exportKeys = exportKeys;
 window.importKeys = importKeys;
 window.publishTitle = publishTitle;
-window.toggleFollow = (addr, name) => { toggleFollow(addr, name); show("store"); };
+window.toggleFollow = async (addr, name) => {
+  const a = await toggleFollowSync(addr, name);
+  show(location.hash.match(/^#\/creator\//) ? location.hash.slice(location.hash.lastIndexOf("/") + 1) : "store");
+  // re-render current view keeps creator-page Follow button in sync
+};
 window.PENDING_FILE = null;
 window.downloadReceipt = (i) =>
   downloadReceipt(JSON.parse(localStorage.getItem("frehold.library"))[i]);
 
 restoreWallet();
+// Sync follows to the account (server merges over local cache).
+setTimeout(() => hydrateFollows().catch(() => {}), 1500);
 
 // Feature flags: unhide opt-in surfaces (resale marketplace ships dark).
 try {
@@ -58,6 +65,7 @@ window.routeCreator = () => {
 };
 addEventListener("hashchange", window.routeCreator);
 window.routeCreator();
+window.loadEarnings = loadEarnings;
 // Expose for dashboard "View public page" buttons.
 window.creatorPage = (addr) => { location.hash = "#/creator/" + addr; };
 

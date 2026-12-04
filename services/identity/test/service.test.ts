@@ -185,3 +185,59 @@ describe("Lane 1 payments", () => {
     expect(five.fee).toBe(750_000n);
   });
 });
+
+
+describe("account-synced follows + creator earnings", () => {
+  const follower = privateKeyToAccount(("0x" + "66".repeat(32)) as `0x${string}`);
+  const target = ("0x" + "77".repeat(20)) as `0x${string}`;
+
+  it("stores a signed follow and serves it back", async () => {
+    const hr = Math.floor(Date.now() / 3_600_000);
+    const message = `frehold-follows:v1:follow:${target}:${hr}`;
+    const sig = await follower.signMessage({ message });
+    const r = await req("POST", "/api/follows/" + follower.address, {
+      sig, message, action: "follow", follow: target, name: "Test Creator" });
+    expect(r.status).toBe(200);
+    const g = await req("GET", "/api/follows/" + follower.address);
+    expect((g.json as any).follows[target]).toBe("Test Creator");
+  });
+
+  it("rejects writing follows for an account you can't sign for", async () => {
+    const hr = Math.floor(Date.now() / 3_600_000);
+    const t2 = ("0x" + "88".repeat(20)) as `0x${string}`;
+    // attacker (follower) posts to ANOTHER account's follows URL with a
+    // correctly-formatted message — signature recovery must mismatch.
+    const message = `frehold-follows:v1:follow:${target}:${hr}`;
+    const sig = await follower.signMessage({ message });
+    const r = await req("POST", "/api/follows/" + t2, {
+      sig, message, action: "follow", follow: target });
+    expect(r.status).toBe(401);
+  });
+
+  it("serves earnings for the paid creator (sig-gated)", async () => {
+    // Seed a PAID intent into the ledger for the creator wallet.
+    const { readFileSync, writeFileSync: wf } = await import("node:fs");
+    const pj = join(TEST_DATA, "payments.json");
+    const p = JSON.parse(readFileSync(pj, "utf8"));
+    p.intents.push({
+      id: "pi_testpaid", titleId: "pay-test", title: "Pay Test",
+      chainId: 137, usdc: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+      buyerAddress: follower.address,
+      creatorPayoutAddress: account.address,
+      feeDestination: null, feeBps: 0, priceUsd: 10,
+      creatorAmountUnits: "10000000", feeAmountUnits: "0",
+      totalUnits: "10000000", status: "paid",
+      createdAt: Date.now(), expiresAt: Date.now() + 3_600_000,
+      txHash: "0x" + "ab".repeat(32), paidUnits: "10000000" });
+    wf(pj, JSON.stringify(p));
+    const day = new Date().toISOString().slice(0, 10);
+    const message = `frehold-earnings:v1:${account.address.toLowerCase()}:${day}`;
+    const sig = await account.signMessage({ message });
+    const r = await req("POST", "/api/creator/earnings", {
+      wallet: account.address, sig, message });
+    expect(r.status).toBe(200);
+    const j: any = r.json;
+    expect(j.sales).toBeGreaterThan(0);
+    expect(Number(j.netUsdc)).toBeGreaterThan(0);
+  });
+});

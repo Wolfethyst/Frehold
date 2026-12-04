@@ -500,3 +500,25 @@ function regardless of coverage.
 - Full pipeline: L1 payments -> email verification/beta gating ->
   key export -> two-cohort beta w/ published findings -> Rossmann
   bar met -> the email goes out.
+
+## CREATOR-CENTRIC FEATURES (Dec 4 2026 build session)
+SHIPPED: account-synced follows (server follows.json keyed by account
+address — invisible wallets are deterministic so follows roam devices;
+writes sig-gated personal_sign, localStorage stays as offline cache,
+signed-out stays local-only); Royalties tab on dashboard (sig-gated
+/api/creator/earnings aggregating payments.json: sales count, gross,
+fee, net, recent txs w/ Polygonscan links — the "paid at the moment of
+sale" story visible in-product); payout address field at publish
+(defaults to creator wallet); public creator pages with names/taglines
+(creators.json {address,name,tagline} objects, backward compatible).
+QUEUED (creator-centric gaps still open):
+- Display-name/tagline self-service (currently operator edits
+  creators.json; creators should set their own via sig-gated endpoint)
+- Announcement posts on creator pages (Phase 2 — Arweave-stored,
+  never a global feed, per distribution-not-social doctrine)
+- Key export for buyers (Rung 2 of the escrow ladder — USB-stick demo)
+- Email verification + beta gating (the beta whitelist mechanism)
+- Repricing flow (creators reprice freely per doctrine — dashboard
+  needs the UI; server already re-computes splits per intent)
+- Receipt/library cross-device sync for wallet users (works only if
+  they sign in on each device today)
