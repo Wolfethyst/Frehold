@@ -1048,27 +1048,27 @@ import { serve } from "@hono/node-server";
 // ---------------------------------------------------------------------------
 // PERMAWEB SITE DEPLOYMENT (operator tool, runs on demand via env flag).
 // ---------------------------------------------------------------------------
-// ArNS record pointing: sends a Set-Record message to an ANT process via the
-// ao cu() endpoint. Requires the signing wallet to be the ANT's owner or a
-// registered controller. TTL clamped into the protocol's valid range.
+// ArNS record pointing: uses the ARIO SDK v3 (Solana mainnet). The signer is
+// a dedicated ed25519 controller keypair (Solana wallet JSON: 64-byte array)
+// that the operator adds to the ANT via the ar.io console. TTL is clamped to
+// the protocol range (60..86400). Sending a Solana tx costs a small amount of
+// SOL; the controller wallet must hold a dust balance (~0.01 SOL).
 // ---------------------------------------------------------------------------
 async function pointAntRecord(antProcess: string, keyfilePath: string, txId: string) {
-  const { connect, createDataItemSigner } = await import("@permaweb/aoconnect");
-  const jwk = JSON.parse(readFileSync(keyfilePath, "utf8"));
-  const aosigner = createDataItemSigner(jwk);
-  const ao = connect();
+  const mod = await import("@ar.io/sdk");
+  const { createSolanaRpc, createSolanaRpcSubscriptions } = mod;
+  // keyfile: standard Solana wallet JSON — array of 64 numbers (secret+public)
+  const keyfile: number[] = JSON.parse(readFileSync(keyfilePath, "utf8"));
+  // Build the signer from raw keypair bytes via the SDK's util
+  const { createKeyPairSignerFromBytes } = await import("@solana/kit");
+  // @solana/kit expects the full 64-byte secret key (secret + public)
+  const signer = await createKeyPairSignerFromBytes(new Uint8Array(keyfile));
+  const rpc = createSolanaRpc("https://api.mainnet-beta.solana.com");
+  const rpcSubscriptions = createSolanaRpcSubscriptions("wss://api.mainnet-beta.solana.com");
+  const ant = new mod.SolanaANTWriteable({ rpc, rpcSubscriptions, processId: antProcess, signer });
   const ttl = Math.min(Math.max(Number(process.env.FREHOLD_ANT_TTL ?? 3600), 60), 86400);
-  const res = await ao.message({
-    process: antProcess,
-    signer: aosigner,
-    tags: [
-      { name: "Action", value: "Set-Record" },
-      { name: "Sub-Domain", value: "@" },
-      { name: "Transaction-Id", value: txId },
-      { name: "TTL-Seconds", value: String(ttl) },
-    ],
-  });
-  return res; // { messageId, timestamp }
+  const res = await ant.setRecord({ undername: "@", transactionId: txId, ttlSeconds: ttl });
+  return res;
 }
 
 // Uploads the static storefront (public/) to Arweave as a multi-file Permaweb

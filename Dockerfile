@@ -10,7 +10,7 @@ RUN npx esbuild src/server.ts --bundle --platform=node --format=cjs \
     --target=node22 --outfile=dist/server.cjs \
     --external:@ardrive/turbo-sdk --external:viem \
     --external:@walletconnect/sign-client --external:@walletconnect/modal \
-    --external:@hono/node-server --external:hono \
+    --external:@hono/node-server --external:@ar.io/sdk --external:@solana/kit --external:hono \
     --define:import.meta.url=__filename_shim \
     --banner:js="var __filename_shim = 'file://' + __filename;"
 
