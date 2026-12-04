@@ -26,28 +26,55 @@ export async function ensureKeyPair() {
 }
 
 // Export EVERYTHING needed to recover purchases on a new device:
-// the X25519 decryption keypair (base64) and the full library receipts.
+// the X25519 decryption keypair and the full library receipts, encrypted
+// with a passphrase (AES-GCM). The exported file is safe to store on a
+// USB stick: without the passphrase it\u2019s noise.
 export function exportKeys() {
   const raw = localStorage.getItem("frehold.keypair");
   if (keypairLocked() || !raw) {
     msg("Your library is locked, or you have no keys yet. Unlock first, then export.");
     return;
   }
+  const pass = prompt("Choose a passphrase for this backup. Anyone with the file AND the passphrase can read your library, so pick a real one.");
+  if (!pass) return;
+  const confirm_ = prompt("Repeat the passphrase to confirm:");
+  if (pass !== confirm_) { msg("Those passphrases didn\u2019t match. Nothing was exported."); return; }
+
   const o = JSON.parse(raw);
   const pkg = {
-    freholdExport: 1,
-    note: "Keep this file safe. It\u2019s the key to your library. " +
-      "Import it on any device (Account page) to restore your library.",
+    freholdExport: 2,
+    note: "Encrypted Frehold backup. Import it on any device (Account page) with the same passphrase to restore your library.",
     keypair: { secret: o.secret, publicKey: o.publicKey },
     library: JSON.parse(localStorage.getItem("frehold.library") ?? "[]"),
     exportedAt: new Date().toISOString(),
   };
-  const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "frehold-backup-" + new Date().toISOString().slice(0, 10) + ".json";
-  a.click();
-  msg("Backup exported. Store it somewhere safe; it can decrypt your library.");
+
+  (async () => {
+    try {
+      // Derive key: PBKDF2(100k iterations, SHA-256) -> AES-GCM
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey(
+        "raw", enc.encode(pass), "PBKDF2", false, ["deriveKey"]);
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const aesKey = await crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
+        baseKey, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+      const plaintext = enc.encode(JSON.stringify(pkg));
+      const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, plaintext);
+      const outFile = {
+        freholdExportEncrypted: 2,
+        salt: b64e(salt), iv: b64e(iv), ciphertext: b64e(new Uint8Array(ct)),
+        exportedAt: pkg.exportedAt,
+      };
+      const blob = new Blob([JSON.stringify(outFile)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "frehold-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+      a.click();
+      msg("Backup exported, encrypted with your passphrase. Store it somewhere safe.");
+    } catch (e) { msg("Export failed: " + (e.message ?? e)); }
+  })();
 }
 
 export function importKeys(file) {
@@ -55,9 +82,27 @@ export function importKeys(file) {
     const fr = new FileReader();
     fr.onload = async () => {
       try {
-        const pkg = JSON.parse(fr.result);
-        if (pkg.freholdExport !== 1 || !pkg.keypair?.secret)
-          throw new Error("Not a Frehold backup file.");
+        let pkg = JSON.parse(fr.result);
+        // v2: encrypted backup (salt/iv/ciphertext) — decrypt with passphrase.
+        if (pkg.freholdExportEncrypted === 2) {
+          const pass = prompt("Enter the passphrase for this backup:");
+          if (!pass) return reject(new Error("cancelled"));
+          const baseKey = await crypto.subtle.importKey(
+            "raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+          const aesKey = await crypto.subtle.deriveKey(
+            { name: "PBKDF2", salt: b64d(pkg.salt), iterations: 100000, hash: "SHA-256" },
+            baseKey, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+          let pt;
+          try {
+            pt = await crypto.subtle.decrypt(
+              { name: "AES-GCM", iv: b64d(pkg.iv) }, aesKey, b64d(pkg.ciphertext));
+          } catch { return reject(new Error("Wrong passphrase for this backup.")); }
+          pkg = JSON.parse(new TextDecoder().decode(pt));
+          if (pkg.freholdExport !== 2 || !pkg.keypair?.secret)
+            throw new Error("Decrypted file is not a valid Frehold backup.");
+        } else if (pkg.freholdExport !== 1 || !pkg.keypair?.secret) {
+          throw new Error("Not a Frehold backup file."); 
+        }
         if (localStorage.getItem("frehold.keypair") &&
             localStorage.getItem("frehold.keypair") !==
               JSON.stringify({ secret: pkg.keypair.secret, publicKey: pkg.keypair.publicKey })) {

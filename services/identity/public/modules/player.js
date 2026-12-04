@@ -90,9 +90,23 @@ function throttle(fn, ms) {
 
 /* ============================== AUDIO ============================== */
 
+// Sniff the real container format from magic bytes instead of trusting the
+// publish-time mediaType. Browsers are picky about wrong MIME labels.
+function sniffMime(bytes, fallbackKind) {
+  const u8 = new Uint8Array(bytes.buffer ?? bytes);
+  const str = (n, off) => String.fromCharCode(...u8.slice(off, off + n));
+  if (str(3, 0) === "ID3" || (u8[0] === 0xFF && (u8[1] & 0xE0) === 0xE0)) return "audio/mpeg";
+  if (str(4, 0) === "fTyp" || str(4, 4) === "ftyp") return "video/mp4";
+  if (str(4, 0) === "OggS") return "audio/ogg";
+  if (str(4, 0) === "RIFF" && str(4, 8) === "WAVE") return "audio/wav";
+  if (u8[0] === 0x66 && u8[1] === 0x4C && u8[2] === 0x61) return "audio/flac";
+  if (str(4, 0) === "%PDF") return "application/pdf";
+  return fallbackKind === "video" ? "video/mp4" : "audio/mpeg";
+}
+
 export async function openMediaPlayer(el, receipt, plaintext) {
   const kind = receipt.mediaType ?? "music";
-  const mime = kind === "video" ? "video/mp4" : "audio/mpeg";
+  const mime = sniffMime(plaintext, kind);
   const url = URL.createObjectURL(new Blob([plaintext], { type: mime }));
   const tracks = receipt.tracks ?? [];
 

@@ -221,7 +221,7 @@ export async function emailDoorGo() {
         const err = await resp.json().catch(() => ({}));
         if (err.betaGate) {
           // First beta run: prove the email, then retry the save.
-          hint.textContent = "Beta check: we emailed a code to " + email + ".";
+          hint.textContent = "Beta check: you should have received a code for " + email + " (sent by the team during beta).";
           await fetch("/api/beta/request", {
             method: "POST", headers: { "content-type": "application/json" },
             body: JSON.stringify({ email }),
