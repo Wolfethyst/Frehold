@@ -12,17 +12,19 @@
   "dependencies": {
     "@ardrive/turbo-sdk": "^2.2.0",
     "@hono/node-server": "^1.19.19",
+    "@permaweb/aoconnect": "^0.0.98",
     "@walletconnect/modal": "^2.6.0",
     "@walletconnect/sign-client": "^2.0.0",
     "hono": "^4.6.0",
     "qrcode": "^1.5.4",
-    "viem": "^2.21.0"
+    "viem": "^2.21.0",
+    "x402-fetch": "^1.2.0"
   },
   "devDependencies": {
+    "esbuild": "^0.24.0",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
-    "vitest": "^2.1.0",
-    "esbuild": "^0.24.0"
+    "vitest": "^2.1.0"
   },
   "license": "MIT"
 }

@@ -1032,6 +1032,30 @@ app.get("/api/creator/titles/:wallet", async (c) => {
 import { serve } from "@hono/node-server";
 // ---------------------------------------------------------------------------
 // PERMAWEB SITE DEPLOYMENT (operator tool, runs on demand via env flag).
+// ---------------------------------------------------------------------------
+// ArNS record pointing: sends a Set-Record message to an ANT process via the
+// ao cu() endpoint. Requires the signing wallet to be the ANT's owner or a
+// registered controller. TTL clamped into the protocol's valid range.
+// ---------------------------------------------------------------------------
+async function pointAntRecord(antProcess: string, keyfilePath: string, txId: string) {
+  const { connect, createDataItemSigner } = await import("@permaweb/aoconnect");
+  const jwk = JSON.parse(readFileSync(keyfilePath, "utf8"));
+  const aosigner = createDataItemSigner(jwk);
+  const ao = connect();
+  const ttl = Math.min(Math.max(Number(process.env.FREHOLD_ANT_TTL ?? 3600), 60), 86400);
+  const res = await ao.message({
+    process: antProcess,
+    signer: aosigner,
+    tags: [
+      { name: "Action", value: "Set-Record" },
+      { name: "Sub-Domain", value: "@" },
+      { name: "Transaction-Id", value: txId },
+      { name: "TTL-Seconds", value: String(ttl) },
+    ],
+  });
+  return res; // { messageId, timestamp }
+}
+
 // Uploads the static storefront (public/) to Arweave as a multi-file Permaweb
 // site: each file is its own data item; an index manifest maps "/" and module
 // paths to their TXIDs. Prints the MANIFEST TXID for ArNS to point at.
@@ -1105,8 +1129,29 @@ async function deployStorefront() {
       { name: "Frehold-Type", value: "site-manifest" },
     ] },
   });
-  console.log("\nMANIFEST TXID (point ArNS frehold.ar.io at this):");
-  console.log(mani.id);
+  console.log("\nMANIFEST TXID:", mani.id);
+
+  // ------------------------------------------------------------------
+  // ArNS auto-pointing: if an ANT controller key is configured, send the
+  // Set-Record message to the ANT process so the new manifest goes live
+  // immediately. Protocol: ao message with tags Action/Set-Record,
+  // Sub-Domain "@" (base record), Transaction-Id, TTL-Seconds (60..86400).
+  // ------------------------------------------------------------------
+  const antProcess = process.env.FREHOLD_ANT_PROCESS ?? "";
+  const antKeyfile = process.env.FREHOLD_ANT_KEYFILE ?? "";
+  if (antProcess && antKeyfile) {
+    try {
+      console.log(`arns: pointing ${antProcess} record "@" at ${mani.id}...`);
+      await pointAntRecord(antProcess, antKeyfile, mani.id);
+      console.log("arns: Set-Record sent. Record propagates in ~seconds.");
+    } catch (e: any) {
+      console.error("arns: FAILED to auto-point (update manually in the ar.io console):", e?.message ?? e);
+      console.error("arns: MANIFEST TXID to point at:", mani.id);
+    }
+  } else {
+    console.log("\nNo FREHOLD_ANT_PROCESS/FREHOLD_ANT_KEYFILE configured.");
+    console.log("MANIFEST TXID (point ArNS manually):", mani.id);
+  }
   console.log("\nFile TXIDs for reference:");
   for (const f of files) console.log(" ", f.path, f.tx);
   process.exit(0);
