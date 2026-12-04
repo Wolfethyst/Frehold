@@ -241,69 +241,111 @@ export async function renderAccount() {
 export async function renderDashboard() {
   const el = document.getElementById("dashboard");
   if (!state.walletAddr) {
-    el.innerHTML = `<h1>Creator Dashboard</h1>
-      <p class="sub">Connect a wallet to publish. (Phase 1: publishing is open to
-      creator allowlist members — you're on it if the operator added your address.)</p>`;
+    el.innerHTML = `<h1>Creator Studio</h1>
+      <p class="sub">Connect a wallet to publish. Publishing is currently open to
+      allowlisted creators.</p>`;
     return;
   }
-  el.innerHTML = `<h1>Creator Dashboard</h1>
-    <p class="sub" style="margin-bottom:1.5rem">Publishing as <b>${state.walletAddr.slice(0,10)}…${state.walletAddr.slice(-4)}</b>.
-    Frehold handles protection and permanent storage — you just upload and price.</p>
-    <div class="dash-form">
-      <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">Publish a title</h2>
-        <span style="font-size:.75rem;color:var(--soft)">encrypted · permanent · non-revocable</span></div>
-      <label>Kind</label>
-      <select id="pub-media" style="padding:.55rem;border-radius:.5rem;background:var(--card);color:inherit;border:1px solid var(--line)">
-        <option value="book" selected>Book</option>
-        <option value="music">Music</option>
-      </select>
-      <label for="pub-title">Title</label>
-      <input type="text" id="pub-title" maxlength="80" placeholder="The Ember Archive">
-      <label for="pub-blurb">Blurb (shown on the store)</label>
-      <textarea id="pub-blurb" maxlength="280" placeholder="One sentence about the work."></textarea>
-      <label for="pub-price">Price (USD)</label>
-      <input type="number" id="pub-price" min="0" step="0.01" value="0.00">
-      <div class="pricehint">List price includes processing — you keep the list price minus the platform fee. One payment, buyer owns forever.</div>
-      <label for="pub-payout" style="margin-top:.8rem">Payout address (optional)</label>
-      <input type="text" id="pub-payout" placeholder="0x… — leave blank to use your wallet">
-      <div class="pricehint">Where sales revenue lands, instantly, on every purchase. Leave blank to get paid to your connected wallet.</div>
-      <label>Your manuscript</label>
-      <div class="filebox" id="pub-filebox" onclick="document.getElementById('pub-file').click()">
-        Drop a file here or click to choose<br><small>books: .pdf .txt .epub — music: .mp3 .flac .wav — encrypted on upload</small>
+  el.innerHTML = `
+    <div class="studio-head">
+      <h1>Creator Studio</h1>
+      <span class="pill">${state.walletAddr.slice(0, 6)}…${state.walletAddr.slice(-4)}</span>
+    </div>
+    <div class="tabbar" id="studio-tabs">
+      <button class="tab on" data-tab="overview">Overview</button>
+      <button class="tab" data-tab="titles">Titles</button>
+      <button class="tab" data-tab="publish">Publish</button>
+      <button class="tab" data-tab="collections">Collections</button>
+      <button class="tab" data-tab="identity">Identity</button>
+    </div>
+
+    <div class="tabpane" id="pane-overview">
+      <div class="statrow" id="stat-top">
+        <div class="stat"><span class="statnum" id="ov-sales">—</span><span class="statlab">Sales</span></div>
+        <div class="stat"><span class="statnum" id="ov-earned">—</span><span class="statlab">Earned (USDC)</span></div>
+        <div class="stat"><span class="statnum" id="ov-titles">—</span><span class="statlab">Titles</span></div>
+        <div class="stat"><span class="statnum" id="ov-followers">—</span><span class="statlab">Followers</span></div>
       </div>
-      <input type="file" id="pub-file" style="display:none"
-        accept=".pdf,.txt,.epub,.zip,.md,.html,.mp3,.flac,.wav,.ogg,.m4a">
-      <div style="margin-top:1.2rem;display:flex;gap:.7rem;align-items:center">
-        <button class="buy" id="pub-submit" onclick="window.publishTitle()">Publish</button>
+      <div class="statcard">
+        <div class="statcard-head">Sales · last 14 days</div>
+        <div id="ov-chart" class="sparkwrap"></div>
+        <div id="ov-bytitle" class="bytitle"></div>
+      </div>
+      <div id="ov-recent" class="statcard" style="margin-top:1rem"></div>
+    </div>
+
+    <div class="tabpane" id="pane-titles" hidden>
+      <div id="dash-titles"><p class="sub">Loading…</p></div>
+    </div>
+
+    <div class="tabpane" id="pane-publish" hidden>
+      <div class="dash-form">
+        <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">Publish a title</h2></div>
+        <label>Kind</label>
+        <select id="pub-media">
+          <option value="book">Book</option>
+          <option value="music">Music</option>
+        </select>
+        <label>Title</label>
+        <input type="text" id="pub-title" maxlength="80" placeholder="The Ember Archive">
+        <label>Blurb</label>
+        <textarea id="pub-blurb" rows="2" maxlength="280" placeholder="One or two sentences to draw a reader in."></textarea>
+        <label>Price (USD)</label>
+        <input type="number" id="pub-price" min="0" step="0.01" value="0.00">
+        <label>Payout address <span class="opt">(optional — defaults to your wallet)</span></label>
+        <input type="text" id="pub-payout" placeholder="0x…">
+        <div id="pub-filebox">Drop a file here or click to choose</div>
+        <input type="file" id="pub-file" style="display:none">
+        <button id="pub-submit" class="primary" onclick="window.publishTitle()">Publish</button>
         <span id="pub-status" style="font-size:.82rem;color:var(--soft)"></span>
       </div>
     </div>
-    <h2 style="margin-top:2rem;font-size:1.1rem">Your public identity</h2>
-    <p class="sub" style="margin-bottom:.6rem">Shown on your creator page. Pen names welcome.</p>
-    <input type="text" id="prof-name" placeholder="Display name" maxlength="60" style="width:70%">
-    <input type="text" id="prof-tagline" placeholder="One-line tagline (optional)" maxlength="200" style="width:70%;margin-top:.4rem">
-    <button class="ghost" style="font-size:.78rem;padding:.3rem .7rem;margin-top:.5rem"
-      onclick="window.saveProfileUI()">Save identity</button>
 
-    <h2 style="margin-top:2rem;font-size:1.1rem">Collections</h2>
-    <p class="sub" style="margin-bottom:.6rem">Group titles into a series or bundle. Buyers get the bundle at a discount; every title still earns its share.</p>
-    <input type="text" id="col-name" placeholder="Collection name (e.g. The Abyss Saga)" maxlength="80" style="width:70%">
-    <input type="text" id="col-blurb" placeholder="What ties these works together? (optional)" maxlength="200" style="width:70%;margin-top:.4rem">
-    <div id="col-titles" style="margin-top:.6rem"></div>
-    <div style="display:flex;gap:.5rem;margin-top:.5rem;align-items:center">
-      <label style="font-size:.78rem">Bundle discount %:</label>
-      <input type="number" id="col-pct" min="0" max="90" step="5" value="20" style="width:70px">
-      <button class="ghost" style="font-size:.78rem;padding:.3rem .7rem"
-        onclick="window.saveCollectionUI()">Save collection</button>
+    <div class="tabpane" id="pane-collections" hidden>
+      <div class="dash-form">
+        <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">New collection</h2></div>
+        <label>Name</label>
+        <input type="text" id="col-name" maxlength="80" placeholder="The Abyss Saga">
+        <label>Description <span class="opt">(optional)</span></label>
+        <input type="text" id="col-blurb" maxlength="200" placeholder="What ties these works together?">
+        <label>Titles</label>
+        <div id="col-titles" class="picklist"></div>
+        <label>Bundle discount <span class="opt">(0–90%, applied to the whole set)</span></label>
+        <div style="display:flex;gap:.8rem;align-items:center">
+          <input type="range" id="col-pct" min="0" max="90" step="5" value="20">
+          <span id="col-pct-val" style="font-weight:600;min-width:3rem">20%</span>
+        </div>
+        <button class="primary" onclick="window.saveCollectionUI()">Save collection</button>
+      </div>
+      <div id="col-list"></div>
     </div>
-    <div id="col-list" style="margin-top:.8rem"></div>
 
-    <h2 style="margin-top:2rem;font-size:1.1rem">Royalties</h2>
-    <p class="sub" style="margin-bottom:.6rem">Sales revenue lands in your wallet the moment each purchase confirms — no payout queues, no thresholds.</p>
-    <button class="ghost" style="font-size:.78rem;padding:.3rem .7rem" onclick="window.loadEarnings()">View royalties</button>
-    <div id="earnings-box"></div>
-    <h2 style="margin-top:2rem;font-size:1.1rem">Your titles</h2>
-    <div id="dash-titles"><p class="sub">Loading…</p></div>`;
+    <div class="tabpane" id="pane-identity" hidden>
+      <div class="dash-form">
+        <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">Public identity</h2></div>
+        <p class="sub" style="margin-bottom:.8rem">How readers see you. Pen names welcome.</p>
+        <label>Display name</label>
+        <input type="text" id="prof-name" maxlength="60" placeholder="Your name or pen name">
+        <label>Tagline <span class="opt">(optional)</span></label>
+        <input type="text" id="prof-tagline" maxlength="200" placeholder="One line readers will remember">
+        <button class="primary" onclick="window.saveProfileUI()">Save</button>
+        <button class="ghost" style="margin-left:.5rem" onclick="window.creatorPage(state_walletAddr())">View public page</button>
+      </div>
+    </div>`;
+
+  // Tab switching
+  el.querySelectorAll("#studio-tabs .tab").forEach((b) => {
+    b.onclick = () => {
+      el.querySelectorAll("#studio-tabs .tab").forEach((x) => x.classList.remove("on"));
+      b.classList.add("on");
+      el.querySelectorAll(".tabpane").forEach((p) => (p.hidden = true));
+      el.querySelector("#pane-" + b.dataset.tab).hidden = false;
+    };
+  });
+  const pct = document.getElementById("col-pct");
+  if (pct) pct.oninput = () =>
+    (document.getElementById("col-pct-val").textContent = pct.value + "%");
+
   document.getElementById("pub-file").addEventListener("change", (e) => {
     window.PENDING_FILE = e.target.files[0] ?? null;
     const box = document.getElementById("pub-filebox");
@@ -312,20 +354,45 @@ export async function renderDashboard() {
       ? `<b>${escapeHtml(window.PENDING_FILE.name)}</b><br><small>${(window.PENDING_FILE.size/1024).toFixed(1)} KB — click to change</small>`
       : `Drop a file here or click to choose`;
   });
+
+  // Load tab data (non-blocking)
+  studioOverview();
+  studioTitles();
+  studioCollections();
+}
+
+// Loads the Overview stats (auto: no signature needed for counts from catalog;
+// earnings still sig-gated and lazy via button).
+async function studioOverview() {
+  try {
+    const cat = await (await fetch("/api/catalog")).json();
+    const mine = cat.titles.filter((t) =>
+      (t.creatorAddress ?? "").toLowerCase() === state.walletAddr.toLowerCase());
+    document.getElementById("ov-titles").textContent = mine.length;
+    document.getElementById("ov-sales").textContent = "—";
+    document.getElementById("ov-earned").textContent = "—";
+    document.getElementById("ov-recent").innerHTML =
+      `<div class="statcard-head">Royalties</div>
+       <p class="sub" style="margin-top:.6rem">Sales revenue lands in your wallet the moment each purchase confirms.</p>
+       <button class="primary" style="margin-top:.8rem" onclick="window.loadEarnings()">Load sales & royalties</button>
+       <div id="earnings-box"></div>`;
+  } catch {}
+}
+
+async function studioTitles() {
   try {
     const r = await fetch("/api/creator/titles/" + state.walletAddr);
     const j = await r.json();
     const box = document.getElementById("dash-titles");
-    if (!j.titles?.length) { box.innerHTML = `<p class="sub">Nothing published yet.</p>`; return; }
+    if (!j.titles?.length) { box.innerHTML = `<p class="sub">Nothing published yet — the Publish tab is waiting.</p>`; return; }
     box.innerHTML = j.titles.map((t) => `
       <div class="librow">
         <div class="thumb" style="${coverStyle(t.title)}">${initial(t.title)}</div>
-        <div class="meta"><b>${escapeHtml(t.title)}</b><span>$${t.priceUsd.toFixed(2)} · live on the store</span></div>
-        <button class="ghost" style="font-size:.72rem;padding:.25rem .5rem"
-          onclick="window.creatorPage('${(t.creatorAddress ?? "").toLowerCase()}')">View public page</button>
+        <div class="meta"><b>${escapeHtml(t.title)}</b>
+          <span>$${t.priceUsd.toFixed(2)} · live on the store</span></div>
         <div class="rowbtns">
-          <button class="ghost" onclick="window.show('store')">View</button>
           <button class="ghost" onclick="window.repriceUI('${t.id}',${t.priceUsd})">Reprice</button>
+          <button class="ghost" onclick="window.creatorPage('${(t.creatorAddress ?? state.walletAddr).toLowerCase()}')">Public page</button>
         </div>
       </div>`).join("");
   } catch (e) {
@@ -333,46 +400,20 @@ export async function renderDashboard() {
   }
 }
 
-// ---- Public creator page (#/creator/<address>) ----
-export async function renderCreatorPage(addr) {
-  const el = document.getElementById("view-creator");
-  document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
-  el.classList.add("active");
-  let data = { titles: [] };
+async function studioCollections() {
+  const wrap = document.getElementById("col-titles");
   try {
-    const r = await fetch("/api/creator/titles/" + addr);
-    if (!r.ok) throw new Error("creator not found");
-    data = await r.json();
-  } catch {
-    el.innerHTML = `<h2 class="serif">Creator not found</h2>
-      <p>This creator isn't on Frehold (yet).</p>
-      <button class="ghost" onclick="window.show('store')">Back to the store</button>`;
-    return;
-  }
-  const name = data.name || addr.slice(0, 10) + "…" + addr.slice(-6);
-  const tagline = data.tagline
-    ? `<p class="hint">${eh(data.tagline)}</p>`
-    : "";
-  const following = isFollowing(addr);
-  el.innerHTML = `
-    <div class="creator-head">
-      <div class="cover serif" style="width:72px;height:72px;font-size:2.2rem">${eh(initial(name))}</div>
-      <div>
-        <h2 class="serif">${eh(name)}</h2>
-        ${tagline}
-        <p class="hint">Ownership registry: every purchase below is public,
-        permanent, and viewable by anyone.</p>
-      </div>
-      <button class="followbtn${following ? " on" : ""}" id="creator-follow"
-        onclick="window.toggleFollow('${addr}','${eh(name).replace(/'/g, "&#39;")}')">
-        ${following ? "Following" : "Follow"}</button>
-    </div>
-    <div class="label" style="margin-top:1.4rem">Works</div>
-    ${data.titles.length ? `<div class="grid">${data.titles.map((t) =>
-      titleCard(t)).join("")}</div>`
-      : `<p>No published works yet.</p>`}
-    <button class="ghost" style="margin-top:1.2rem" onclick="window.show('store')">Back to the store</button>`;
+    const r = await fetch("/api/creator/titles/" + state.walletAddr);
+    const j = await r.json();
+    wrap.innerHTML = (j.titles || []).map((t) =>
+      `<label class="pickitem"><input type="checkbox" value="${t.id}">
+        <span>${escapeHtml(t.title)}</span><span class="opt">$${t.priceUsd.toFixed(2)}</span></label>`).join("")
+      || `<p class="sub">Publish a title first.</p>`;
+  } catch {}
+  await renderCollectionsList();
 }
+
+window.state_walletAddr = () => state.walletAddr;
 
 // ---- Dashboard self-service UI handlers ----
 window.saveProfileUI = async () => {
@@ -420,21 +461,4 @@ async function renderCollectionsList() {
   } catch { box.innerHTML = ""; }
 }
 
-// Populate the title-checkbox picker after the dashboard loads titles.
-const _origRenderDashboard = renderDashboard;
-export async function renderDashboardWithExtras() {
-  await _origRenderDashboard();
-  const wrap = document.getElementById("col-titles");
-  if (!wrap) return;
-  try {
-    const r = await fetch("/api/creator/titles/" + myAddress());
-    const j = await r.json();
-    wrap.innerHTML = (j.titles || []).map((t) =>
-      `<label style="display:block;font-size:.82rem;margin:.15rem 0">
-        <input type="checkbox" value="${t.id}"> ${escapeHtml(t.title)}</label>`).join("")
-      || `<p class="sub">Publish a title first.</p>`;
-    await renderCollectionsList();
-  } catch {}
-}
-// Replace the exported renderDashboard with the extended version.
-renderDashboard = renderDashboardWithExtras;
+

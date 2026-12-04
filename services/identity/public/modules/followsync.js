@@ -79,6 +79,23 @@ export async function loadEarnings() {
   const j = await r.json();
   const box = document.getElementById("earnings-box");
   if (!box) return;
+  // Fill overview stat tiles if present.
+  const s1 = document.getElementById("ov-sales");
+  if (s1) {
+    s1.textContent = j.sales;
+    document.getElementById("ov-earned").textContent = j.netUsdc;
+    const chart = document.getElementById("ov-chart");
+    if (chart && j.daily) chart.innerHTML = j.daily.map(function (d) {
+      const h = Math.max(3, Math.min(56, d.sales === 0 ? 3 : 8 + d.sales * 7));
+      return '<div class="spark' + (d.sales === 0 ? " zero" : "") + '" title="' + d.day +
+        " · " + d.sales + " sale(s) · $" + d.usdc + '" style="height:' + h + 'px"></div>';
+    }).join("");
+    const bt = document.getElementById("ov-bytitle");
+    if (bt && j.byTitle) bt.innerHTML = j.byTitle.map(function (t) {
+      return "<div class='meta'><b>" + esc(t.title) + "</b>" +
+        "<span>" + t.sales + " · $" + t.usdc + "</span></div>";
+    }).join("");
+  }
   box.innerHTML =
     "<div class=\"label\" style=\"margin:1rem 0 .4rem\">Royalties</div>" +
     "<table class=\"earn-table\"><tbody>" +
