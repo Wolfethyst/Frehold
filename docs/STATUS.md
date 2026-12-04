@@ -366,3 +366,137 @@ success via hype/speculation would falsify the thesis.
   tag + waitlist -> payment interim -> creator pages (public #/creator/
   <address>, names+taglines in creators.json, then later announcements/
   posts — Arweave-stored, never a global feed).
+
+## MISSION v2 (Dec 4 2026 doctrine session)
+Frehold proves TWO things at once: (1) resellable digital goods and
+permanent licenses can be profitable; (2) blockchain can serve people
+as QUIET INFRASTRUCTURE rather than a casino. Revenue sustains the
+proof; the proof must look boring; the case is never argued, only
+demonstrated. No evangelism — the tech works and the receipts speak;
+also no dunking on crypto's excesses, just non-participation.
+
+## LICENSES — REGISTRY RECORDS, NOT NFTs (clarified doctrine)
+Licenses are mapping entries (address -> title -> owner) on Polygon,
+NOT ERC-721 tokens. No token interface exists for zoo tooling to hook
+into. Deliberate: (1) crypto-zoo prohibition demands it — a token
+would be importable into speculation machinery; (2) transfers are
+GOVERNED (listing-based, locked-while-listed, royalty-enforced,
+reWrappedTo event) not permissionless drags-to-a-marketplace; (3)
+speculation-proof — nothing to pump or floor; (4) simpler and cheaper.
+Answer to future "why not ERC-721": tokens optimize for the market's
+freedom; the registry optimizes for the promise's integrity.
+- ENFORCEMENT DOCTRINE: the LEDGER governs ownership/economics; the
+  KEYS govern convenience. A seller retaining a readable copy is a
+  TOLERATED COST OF REFUSING DRM — same cost GOG accepts (their
+  30-day no-questions refund policy, download+play+keep, runs for
+  years on trust-only enforcement and is their best-known feature).
+  Resale under infinite mint cannot profit the keeper: resale clears
+  BELOW primary, so "buy/resell/keep/profit" is arithmetically
+  impossible — it's a partial refund where the CREATOR collects a
+  royalty instead of eating a refund. Never communicate resale as
+  "airtight exclusion"; communicate the honest cost accounting.
+
+## REFUNDS: NONE, EVER (Dec 4 2026)
+ALL SALES FINAL, disclosed at checkout with the reframe: "every
+purchase can be resold through the marketplace, so your license is
+never dead money." Rationale: (1) no-DRM + refunds = 100% creator
+leak — refuse to put that on indie creators (GOG can absorb losses;
+they cannot); (2) USDC rails are irreversible — reversibility would
+require re-adding custody/machinery; (3) the resale market IS the
+refund system, and it PAYS creators a royalty instead of punishing
+them. FRAUD EXCEPTION: registry revocation event (reserved type) —
+kills resellability of fraudulently-acquired titles, not readability.
+No voluntary platform refund machinery will ever be built.
+
+## PAYMENTS ARCHITECTURE — SETTLED (Dec 4 2026)
+MODEL: all-USDC, wallet-to-wallet, MONEY NEVER POOLS. Buyer pays ->
+95% to creator's own payout address, 5% to operator wallet, AT
+PURCHASE TIME. Frehold never holds creator funds (extends the
+zero-touch tip doctrine to ALL revenue); no payout queues, no
+thresholds, no custody, no money-transmitter gray zone. The fiat/
+crypto desire matrix is solved by DELETEION: creators off-ramp via
+their own exchange, their KYC, their jurisdiction. Ledger stores USDC
+amount + indicative USD value per sale (informational, for accounting).
+- FEE LANE 1 (ship first): direct USDC transfer on Polygon — checkout
+  shows creator address, watcher (viem + existing RPC) confirms,
+  key wraps. Buyer with wallet pays in two clicks.
+- FEE LANE 2 (card buyers): embedded ONRAMP widget (Coinbase Onramp
+  first candidate: 2.5% cards, zero-fee USDC program, USDC-native;
+  Stripe onramp second) -> USDC delivered to BUYER's escrow address ->
+  CHECKOUT SWEEP: buyer signs a GASLESS transfer authorization
+  (EIP-3009-style — a signature, not a tx; no gas needed in fresh
+  escrow; relayer eats fraction-of-a-cent gas) -> 95/5 split lands
+  -> watcher releases key. Buyer experience: card tap -> quick
+  security check -> owned. Leftover balance stays in the BUYER's own
+  escrow for future one-tap purchases.
+- COPY DOCTRINE (checkout dialogue): explain the USDC ask honestly —
+  "a digital dollar, always worth exactly $1", no 3% processor fees
+  baked into prices, author paid instantly in full, KYC framed as
+  PayPal-equivalent. PROMISE ONLY WHAT THE MACHINERY GUARANTEES:
+  "one-time" = the identity check ONLY; top-ups recur when balance
+  runs low; speed claims qualified ("usually within a minute or two"),
+  never "instant". The dialogue is crypto's ONLY sanctioned appearance
+  in the buyer flow.
+- FRICTION LADDER: L1 direct-USDC (ship now) -> L2 onramp labeled
+  fallback, presented apologetically/honestly at beta -> L3
+  merchant-collect card checkout via Stripe/Bridge AFTER KYB (Novo
+  docs unblock) — onramp retires to edge case. DRIFT ALARM for this
+  lane: "the moment card friction becomes the top support complaint,
+  KYB jumps the queue."
+- PARKED: Stripe agent onboarding kit (context blurb, Payments
+  product, Frehold.eth URL) for the L3 era. Path A = Stripe Bridge
+  stablecoin payouts (doctrinally pure, approval-gated); Path B =
+  vanilla Checkout + scripted settlement to USDC (impure interim,
+  only if demand beats Path A onboarding).
+
+## PERMANENCE — HONEST GRADE CARD (Dec 4 2026)
+Layer 1 (file on Arweave): structurally permanent. Absolute.
+Layer 2 (Polygon registry): immutable-as-written; two asterisks —
+(a) contract-owner CAN currently rewrite; upgrade path = APPEND-ONLY
+registry writes at contract era (converts trust-us to impossible);
+(b) Polygon permanence is a bet, not a structural guarantee — mitigate
+via catalog snapshots to Arweave (reconstruction, not loss).
+Layer 3 (key escrow on Fly.io): WEAKEST LINK — service death = buyers
+lose key access. MITIGATION LADDER: Rung 1 = escrow snapshots (to
+Arweave ideally — pennies, deployment-runbook item); Rung 2 = KEY
+EXPORT — buyer downloads passphrase-encrypted key file ("download your
+ownership"; USB-stick demo for video; ownership survives everything);
+Rung 3 = DUAL-WRITE wrapped keys to Arweave beside the file they
+unlock (escrow becomes a CACHE not a vault; rebuild reads permanent
+layer + email/wallet login; terminal architecture — may supersede
+catalog-snapshot backlog item by folding key records in); Rung 4 =
+re-wrap/rotate keys (contract era, covers compromise).
+Terminal one-liner: "the files are on Arweave, the records are on
+Polygon, and your keys are on Arweave too; the website is just where
+they meet."
+- DUAL-WRITE vs RESALE: creates NO new problem. The wrapped key never
+  stops working for its recipient (dual-write only changes WHERE the
+  seller's copy lives, not whether they have one). Exclusivity was
+  never in the key material — governance lives entirely in the
+  registry. No DRM road, per constitution.
+
+## CREDIBILITY RUNWAY (Dec 4 2026)
+Goal: ROSSMANN-READY BAR = live purchase + key export + self-
+verifiable receipt. THEN send ONE honest email framed as
+INVITATION-TO-VERIFY, never a promo ask ("try to take my book away
+from me on camera"). Rationale: Rossmann's FULU Foundation /
+Consumer Rights Wiki / "Own Your Shit" tour IS the digital-ownership
+thesis; Frehold is a functioning Exhibit A. He is crypto-averse and
+vaporware-brutal — the crypto-zoo doctrine is what survives his
+sniff test. Aligning the roadmap to be Rossmann-proof is the forcing
+function regardless of coverage.
+- TWO-COHORT BETA (run BEFORE the Rossmann email):
+  Crypto-fluent (2-3 testers): validate machinery — direct-USDC
+  payment, key export, Polygonscan self-verification, adversarial
+  probing. Screen OUT zoo-adjacent degens (they suggest tokens).
+  Crypto-adverse (3-5 testers, deliberately LARGER): validate the
+  thesis — can a skeptic buy, feel safe, and believe they own it?
+  Key survey question: "Would you trust this platform with your next
+  purchase if Frehold vanished next year?" Bail-outs are the most
+  valuable beta data, not failures.
+- PUBLISH THE FINDINGS: genuine, unedited, attributed adverse-cohort
+  feedback + the fixes it caused = the most credible marketing
+  artifact a trust-platform can produce. Beta itself becomes proof.
+- Full pipeline: L1 payments -> email verification/beta gating ->
+  key export -> two-cohort beta w/ published findings -> Rossmann
+  bar met -> the email goes out.
