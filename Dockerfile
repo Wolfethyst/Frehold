@@ -20,6 +20,8 @@ COPY services/identity/package.json services/identity/package-lock.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/public ./public
+# Seed allowlist: copied to the volume on first boot if missing (operator-maintained)
+COPY services/identity/data/creators.json ./seed/creators.json
 ENV FREHOLD_DATA_DIR=/data NODE_ENV=production
 EXPOSE 8787
 CMD ["node", "dist/server.cjs"]

@@ -215,6 +215,21 @@ import { readFile as rf } from "node:fs/promises";
 // the catalog (empty) and vault reads (path resolves outside the service).
 import { resolve as resolvePath, relative } from "node:path";
 const DATA_ROOT = resolvePath(process.env.FREHOLD_DATA_DIR ?? new URL("../data/", import.meta.url).pathname);
+
+// Boot bootstrap: fresh volumes start empty; seed the creator allowlist from
+// the image so the operator's listed creators are authorized on first boot.
+// Never overwrites an existing (operator-maintained) volume copy.
+(async () => {
+  try {
+    await rf(resolvePath(DATA_ROOT, "creators.json"), "utf8");
+  } catch {
+    try {
+      const seed = await rf(resolvePath(new URL("../seed/creators.json", import.meta.url).pathname), "utf8");
+      await wf(resolvePath(DATA_ROOT, "creators.json"), seed);
+      console.log("boot: seeded creators.json from image");
+    } catch { /* no seed in image (e.g. local dev) — start empty */ }
+  }
+})();
 async function catalog() {
   try {
     const cat = JSON.parse(await rf(resolvePath(DATA_ROOT, "catalog.json"), "utf8"));
