@@ -17,12 +17,29 @@
   --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;
   --serif:Georgia,"Times New Roman",serif;
 }
+/* ---- Themes: viewers pick in Account, stored in localStorage, applied
+   to <html data-theme>. Light (above) is the default. ---- */
+html[data-theme="dark"] {
+  --ink:#e8e6f0; --paper:#0f0d16; --surface:#1a1725;
+  --accent:#8b78ff; --accent-press:#a594ff;
+  --border:#2c2740; --soft:#8f88a3; --wash:#211d33;
+}
+html[data-theme="sepia"] {
+  --ink:#3b2f22; --paper:#f4ead8; --surface:#fbf4e6;
+  --accent:#8a5a2b; --accent-press:#6f4522;
+  --border:#e0d3bc; --soft:#7d6c58; --wash:#eee2cc;
+}
+html[data-theme="midnight"] {
+  --ink:#d7e4f5; --paper:#070d1a; --surface:#0d1626;
+  --accent:#3d9bff; --accent-press:#2b7fd9;
+  --border:#1c2b45; --soft:#7488a5; --wash:#101d33;
+}
 * { box-sizing:border-box; margin:0; }
 body { background:var(--paper); color:var(--ink); font-family:var(--sans);
   -webkit-font-smoothing:antialiased; min-height:100vh; }
 
 /* ---------- header ---------- */
-header { position:sticky; top:0; z-index:50; background:rgba(250,249,246,.92);
+header { position:sticky; top:0; z-index:50; background:color-mix(in srgb, var(--paper) 92%, transparent);
   backdrop-filter:blur(10px); border-bottom:1px solid var(--border); }
 .hwrap { max-width:1080px; margin:0 auto; padding:.9rem 1.5rem;
   display:flex; justify-content:space-between; align-items:center; }
@@ -70,7 +87,7 @@ h1 { font-size:2rem; letter-spacing:-.02em; margin-bottom:.5rem; }
 .cover .initial { font-size:3.4rem; font-weight:700; color:rgba(255,255,255,.94);
   font-family:var(--serif); }
 .badge { position:absolute; top:.7rem; right:.7rem; font-size:.68rem; font-weight:600;
-  background:rgba(255,255,255,.92); color:var(--ink); padding:.22rem .55rem; border-radius:6px; }
+  background:color-mix(in srgb, var(--surface) 92%, transparent); color:var(--ink); padding:.22rem .55rem; border-radius:6px; }
 .book .body { padding:1rem 1.1rem 1.1rem; display:flex; flex-direction:column; gap:.6rem; flex:1; }
 .book h2 { font-size:1rem; font-weight:600; letter-spacing:-.01em; }
 .blurb { color:var(--soft); font-size:.85rem; line-height:1.5; flex:1; }

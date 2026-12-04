@@ -217,6 +217,13 @@ export async function renderAccount() {
           : `<p>Seals your decryption keys behind a passphrase on this device.</p>
              <button class="ghost" style="margin-top:.6rem" onclick="window.lockLibrary()">Lock library</button>`}
       </div>
+      <div class="statcard"><div class="statcard-head">Appearance</div>
+        <p class="hint" style="margin-bottom:.6rem">Theme applies on this device. Frehold stays quietly out of the way.</p>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+          ${THEMES.map((t) =>
+            `<button class="ghost theme-btn" data-theme="${t}" style="${getTheme() === t ? "font-weight:700;border-color:var(--accent)" : ""}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}
+        </div>
+      </div>
       <div class="statcard"><div class="statcard-head">Creators you follow</div>
         <div id="acct-follows" class="followchips"><span class="hint">Loading…</span></div></div>
     </div>`;
@@ -226,6 +233,8 @@ export async function renderAccount() {
         `<span class="chip"><a href="#/creator/${addr}">${escapeHtml(f.name ?? addr.slice(0, 10) + "…")}</a>
          <button onclick="window.toggleFollow('${addr}')" title="Unfollow">×</button></span>`).join("")
     : `<span class="hint">Nothing yet. Press Follow on any creator page.</span>`;
+  el.querySelectorAll(".theme-btn").forEach((b) =>
+    (b.onclick = () => { setTheme(b.dataset.theme); renderAccount(); }));
   document.getElementById("import-keys").addEventListener("change", async (e) => {
     const f = e.target.files[0]; if (!f) return;
     const st = document.getElementById("import-status");
@@ -512,11 +521,10 @@ export async function renderCreatorPage(addr) {
   const following = isFollowing(addr);
   el.innerHTML = `
     <div class="creator-head">
-      <div class="cover serif" style="width:72px;height:72px;font-size:2.2rem">${eh(initial(name))}</div>
+      <div class="cover serif" style="width:72px;height:72px;font-size:2.2rem;display:flex;align-items:center;justify-content:center;color:#fff;background:${avatarGradient(addr.toLowerCase())}">${eh(initial(name))}</div>
       <div style="flex:1">
         <h1 class="serif" style="font-size:1.8rem">${eh(name)}</h1>
         ${tagline}
-        <p class="sub" style="font-size:.82rem;max-width:34rem">Ownership registry: every purchase below is public record, permanent and viewable by anyone.</p>
       </div>
       <button class="followbtn${following ? " on" : ""}" id="creator-follow"
         onclick="window.toggleFollow('${addr.toLowerCase()}','${eh(name).replace(/'/g, "&#39;")}')">

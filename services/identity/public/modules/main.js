@@ -19,6 +19,12 @@ import { startStudioTour } from "./tutorial.js";
 window.startStudioTour = startStudioTour;
 import { downloadReceipt } from "./views.js";
 
+// Theme: applied at the earliest moment so there is no flash of wrong colors.
+(function applyTheme() {
+  const t = localStorage.getItem("frehold.theme");
+  if (t) document.documentElement.setAttribute("data-theme", t);
+})();
+
 // WalletConnect project id — substituted at serve time by the identity service
 window.WC_PROJECT_ID = "{{WC_PROJECT_ID}}";
 

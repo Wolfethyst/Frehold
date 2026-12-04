@@ -53,3 +53,26 @@ export function toggleFollow(creator, name) {
   else { f[creator] = { name: name ?? null, ts: Date.now() }; msg("Following"); }
   localStorage.setItem("frehold.follows", JSON.stringify(f));
 }
+
+// ---- Themes & avatars -------------------------------------------------
+export const THEMES = ["light", "dark", "sepia", "midnight"];
+export function setTheme(t) {
+  if (!THEMES.includes(t)) return;
+  document.documentElement.setAttribute("data-theme", t);
+  localStorage.setItem("frehold.theme", t);
+}
+export function getTheme() {
+  return localStorage.getItem("frehold.theme") || "light";
+}
+
+// Avatars: deterministic generative art from an address/name seed —
+// no uploads (they'd need moderation + storage); every identity gets a
+// unique, reproducible glyph instead of a default letter.
+export function avatarGradient(seedStr) {
+  let h = 2166136261;
+  for (const ch of (seedStr || "frehold")) {
+    h ^= ch.codePointAt(0); h = Math.imul(h, 16777619);
+  }
+  const hue = h % 360;
+  return `linear-gradient(135deg, hsl(${hue} 65% 52%), hsl(${(hue + 60) % 360} 60% 38%))`;
+}
