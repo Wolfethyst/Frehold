@@ -217,7 +217,35 @@ export async function emailDoorGo() {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ email, blob, checkString: JSON.stringify(probe) }),
       });
-      if (!resp.ok) { hint.textContent = "Save failed: " + (await resp.json()).error; return; }
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        if (err.betaGate) {
+          // First beta run: prove the email, then retry the save.
+          hint.textContent = "Beta check: we emailed a code to " + email + ".";
+          await fetch("/api/beta/request", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ email }),
+          });
+          const code = prompt("Enter the 6-digit code from your email:");
+          if (!code) { hint.textContent = ""; return; }
+          const vr = await fetch("/api/beta/verify", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ email, code }),
+          });
+          if (!vr.ok) {
+            hint.textContent = "That code didn\u2019t work. " + ((await vr.json()).error ?? "");
+            return;
+          }
+          // Retry the escrow save, now that the email is verified.
+          const resp2 = await fetch("/api/wallet/escrow", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ email, blob, checkString: JSON.stringify(probe) }),
+          });
+          if (!resp2.ok) { hint.textContent = "Save failed: " + (await resp2.json()).error; return; }
+        } else {
+          hint.textContent = "Save failed: " + (err.error ?? resp.status); return;
+        }
+      }
       await activateInvisibleWallet(keyObj, email);
     }
     closeWalletModal();

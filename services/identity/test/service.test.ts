@@ -370,5 +370,41 @@ it("publishes a music title with tracklist and capped royalty", async () => {
   expect(lp.resaleRoyaltyPct).toBe(10);
   expect(lp.tracks.length).toBe(2);
   expect(lp.tracks[0].name).toBe("Intro");
+});\n
+// ---- beta email verification gate ----
+it("rejects an unverified email at the escrow gate, then admits it after the code", async () => {
+  const email = "tester@example.com";
+  // unverified -> 403 betaGate
+  let r = await app.request("/api/wallet/escrow", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, blob: { x: 1 }, checkString: "probe" }),
+  });
+  expect(r.status).toBe(403);
+  expect((await r.json()).betaGate).toBe(true);
+  // request a code
+  r = await app.request("/api/beta/request", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  expect(r.status).toBe(200);
+  // wrong code -> 401
+  r = await app.request("/api/beta/verify", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, code: "000000" }),
+  });
+  expect(r.status).toBe(401);
+  // read the real code from the outbox (operator path)
+  const ob = await (await app.request("/api/beta/outbox")).json();
+  expect(ob.pending[email]).toBeTruthy();
+  r = await app.request("/api/beta/verify", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, code: ob.pending[email].code }),
+  });
+  expect(r.status).toBe(200);
+  // verified -> escrow save passes
+  r = await app.request("/api/wallet/escrow", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, blob: { x: 1 }, checkString: "probe" }),
+  });
+  expect(r.status).toBe(200);
 });
-

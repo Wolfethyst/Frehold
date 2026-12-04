@@ -17,6 +17,14 @@ import { RegistryClient } from "./registry-client.js";
 import { privateKeyToAccount } from "viem/accounts";
 import { verifyMessage, recoverMessageAddress } from "viem";
 
+// Beta: no SMTP transport yet. Outbound verification codes are stored server-side
+// and surfaced to the OPERATOR ONLY (console + /api/beta/outbox, bearer-gated) —
+// the operator reads the code and hands it to the tester by hand. Resend/the
+// real email hook slots in at FREHOLD_MAIL_* without touching this logic.
+const MAIL_TRANSPORT = process.env.FREHOLD_MAIL_TRANSPORT ?? "operator";
+const BETA_OUTBOX_TOKEN = process.env.FREHOLD_BETA_OUTBOX_TOKEN ?? "";
+
+
 const app = new Hono();
 
 const rpcUrl = process.env.RPC_URL ?? "https://polygon-amoy-bor-rpc.publicnode.com";
@@ -688,6 +696,73 @@ app.post("/auth/siwe/verify", async (c) => {
 // blob's PIN-derived check string when one exists. Full design in STATUS.
 import { existsSync } from "node:fs";
 
+// ---- BETA: email verification + gate -----------------------------------------
+// Flow: requester submits an email -> server creates a 6-digit code, records
+// { email, code, status:"pending" } -> code is delivered (operator outbox for
+// beta) -> requester submits the code -> email becomes "verified" -> the escrow
+// PUT/POST gate accepts it. Gate OFF (FREHOLD_BETA_GATE=0) = open, current flow.
+const BETA_GATE = process.env.FREHOLD_BETA_GATE !== "0";
+const code6 = () => String(Math.floor(100000 + Math.random() * 900000));
+
+async function betaDb(): Promise<{ verified: string[]; pending: Record<string, any> }> {
+  const p = resolvePath(DATA_ROOT, "beta.json");
+  try { return JSON.parse(await rf(p, "utf8")); }
+  catch { return { verified: [], pending: {} }; }
+}
+const betaSave = (db: any) =>
+  wf(resolvePath(DATA_ROOT, "beta.json"), JSON.stringify(db, null, 2));
+
+app.post("/api/beta/request", async (c) => {
+  const { email } = await c.req.json<{ email?: string }>();
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    return c.json({ error: "valid email required" }, 422);
+  const db = await betaDb();
+  if (db.verified.includes(email.toLowerCase().trim()))
+    return c.json({ ok: true, alreadyVerified: true });
+  const code = code6();
+  db.pending[email.toLowerCase().trim()] = { code, ts: Date.now(), tries: 0 };
+  await betaSave(db);
+  if (MAIL_TRANSPORT === "operator") {
+    console.log(`[beta] verification code for ${email}: ${code}`);
+  } // real SMTP hook mounts here later
+  return c.json({ ok: true });
+});
+
+app.post("/api/beta/verify", async (c) => {
+  const { email, code } = await c.req.json<{ email?: string; code?: string }>();
+  const e = (email ?? "").toLowerCase().trim();
+  const db = await betaDb();
+  const rec = db.pending[e];
+  if (!rec) return c.json({ error: "no pending verification for this email" }, 404);
+  if (Date.now() - rec.ts > 30 * 60 * 1000) { delete db.pending[e]; await betaSave(db);
+    return c.json({ error: "code expired, request a new one" }, 410); }
+  rec.tries++;
+  if (rec.code !== String(code ?? "").trim()) {
+    await betaSave(db);
+    return c.json({ error: "wrong code" }, rec.tries >= 5 ? 429 : 401);
+  }
+  delete db.pending[e];
+  if (!db.verified.includes(e)) db.verified.push(e);
+  await betaSave(db);
+  return c.json({ ok: true });
+});
+
+// Operator-only: read the outbox so the operator can hand-deliver codes.
+app.get("/api/beta/outbox", async (c) => {
+  if (!BETA_OUTBOX_TOKEN) return c.json({ error: "outbox disabled" }, 404);
+  if (c.req.header("authorization") !== "Bearer " + BETA_OUTBOX_TOKEN)
+    return c.json({ error: "unauthorized" }, 401);
+  const db = await betaDb();
+  return c.json({ pending: db.pending });
+});
+
+async function betaEmailVerified(email: string): Promise<boolean> {
+  if (!BETA_GATE) return true;
+  const db = await betaDb();
+  return db.verified.includes((email ?? "").toLowerCase().trim());
+}
+
+
 function escrowPath(email: string) {
   const slug = email.toLowerCase().trim().replace(/[^a-z0-9@._-]/g, "");
   return resolvePath(DATA_ROOT, "escrow", slug + ".json");
@@ -698,6 +773,10 @@ app.post("/api/wallet/escrow", async (c) => {
   const { email, blob, checkString, currentCheckString } = await c.req.json<{
     email: string; blob: unknown; checkString: string; currentCheckString?: string;
   }>();
+  if (!(await betaEmailVerified(email)))
+    return c.json({ error: "this email isn\u2019t beta-verified yet", betaGate: true }, 403);
+  if (!(await betaEmailVerified(email)))
+    return c.json({ error: "this email isn\u2019t beta-verified yet", betaGate: true }, 403);
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !blob || !checkString)
     return c.json({ error: "email, blob, checkString required" }, 400);
   const p = escrowPath(email);
