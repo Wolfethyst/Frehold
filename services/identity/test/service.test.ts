@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { privateKeyToAccount } from "viem/accounts";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateSiweMessage } from "./helpers.js";
@@ -370,7 +370,7 @@ it("publishes a music title with tracklist and capped royalty", async () => {
   expect(lp.resaleRoyaltyPct).toBe(10);
   expect(lp.tracks.length).toBe(2);
   expect(lp.tracks[0].name).toBe("Intro");
-});\n
+});
 // ---- beta email verification gate ----
 it("rejects an unverified email at the escrow gate, then admits it after the code", async () => {
   const email = "tester@example.com";
@@ -393,12 +393,12 @@ it("rejects an unverified email at the escrow gate, then admits it after the cod
     body: JSON.stringify({ email, code: "000000" }),
   });
   expect(r.status).toBe(401);
-  // read the real code from the outbox (operator path)
-  const ob = await (await app.request("/api/beta/outbox")).json();
-  expect(ob.pending[email]).toBeTruthy();
+  // operator path: the code is legible in the server data dir (console outbox)
+  const betaDb = JSON.parse(readFileSync(join(TEST_DATA, "beta.json"), "utf8"));
+  expect(betaDb.pending[email]).toBeTruthy();
   r = await app.request("/api/beta/verify", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, code: ob.pending[email].code }),
+    body: JSON.stringify({ email, code: betaDb.pending[email].code }),
   });
   expect(r.status).toBe(200);
   // verified -> escrow save passes
