@@ -295,10 +295,13 @@ async function savePayments(p: any) {
 }
 
 function feeDestination(): `0x${string}` | null {
-  const env = process.env.FREHOLD_OPERATOR_EVM_ADDRESS;
+  // Dedicated fee/revenue wallet (software or hardware). Deliberately SEPARATE
+  // from FREHOLD_OPERATOR_EVM_ADDRESS: the operator wallet is pure AUTH (ops
+  // dashboard sign-in), never a money destination.
+  const env = process.env.FREHOLD_FEE_ADDRESS;
   if (env && /^0x[0-9a-fA-F]{40}$/.test(env)) return env as `0x${string}`;
-  // Interim: fall back to the publisher key's address (TEMPORARY, moves to
-  // Tangem via FREHOLD_OPERATOR_EVM_ADDRESS when the card set arrives).
+  // Interim: fall back to the publisher key's address (TEMPORARY, moves to a
+  // dedicated FREHOLD_FEE_ADDRESS wallet — second Tangem — when it arrives).
   const pub = process.env.FREHOLD_PUBLISHER_KEY;
   if (pub) { try { return privateKeyToAccount(pub as `0x${string}`).address; } catch {} }
   return null; // 0% interim: 100% to creator, loud in the ledger
