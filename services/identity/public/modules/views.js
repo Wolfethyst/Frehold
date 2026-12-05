@@ -133,6 +133,7 @@ function titleCard(t) {
       </div>
       <div class="body">
         <h2>${escapeHtml(t.title)}</h2>
+        ${t.creatorAddress ? `<a class="byline" href="#/creator/${t.creatorAddress}">by ${escapeHtml(t.creatorName ?? t.creatorAddress.slice(0, 10) + "…")}</a>` : ""}
         <p class="blurb">${escapeHtml(t.blurb ?? "")}</p>
         ${t.tracks?.length ? `<div class="tracklist">${t.tracks.map((tr, i) =>
           `<div class="trow"><span class="tnum">${i + 1}</span>
@@ -141,8 +142,6 @@ function titleCard(t) {
             ${t.tracks.length} tracks</span></div></div>` : ""}
         <div class="pricerow">
           <div class="price">$${t.priceUsd.toFixed(2)}<small>one payment · yours to keep</small></div>
-          <button class="followbtn${isFollowing(t.creatorAddress) ? " on" : ""}" title="Follow this creator"
-            onclick="window.toggleFollow('${t.creatorAddress ?? ""}','${escapeHtml(t.title).replace(/'/g,"&#39;")}')">${isFollowing(t.creatorAddress) ? "Following" : "Follow"}</button>
           <button class="primary" onclick="window.buy('${t.id}')">Buy</button>
         </div>
       </div>

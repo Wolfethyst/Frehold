@@ -244,6 +244,18 @@ async function catalog() {
         t.creatorAddress = v.creatorAddress ?? null;
       } catch { /* vault unreadable -> leave unset; card hides follow star */ }
     }
+    // Storefront byline: every card shows "by <pen name>". Names live in
+    // creators.json (set via the profile save endpoint).
+    const meta = new Map<string, { name: string | null; tagline: string | null }>();
+    for (const t of cat.titles ?? []) {
+      if (!t.creatorAddress) continue;
+      let m = meta.get(t.creatorAddress);
+      if (!m) {
+        m = await creatorMeta(t.creatorAddress);
+        meta.set(t.creatorAddress, m);
+      }
+      t.creatorName = m.name ?? null;
+    }
     return cat;
   } catch (e) { console.error("catalog read failed:", e?.message, "DATA_ROOT:", DATA_ROOT); return { titles: [] }; }
 }
@@ -1061,6 +1073,11 @@ app.post("/api/creator/upload", async (c) => {
     return c.json({ error: "title: letters/digits/space and ._'-,()!?&+:;/ max 80 chars" }, 400);
   if (!(await isAuthorizedCreator(creatorAddress, await creatorsList())))
     return c.json({ error: "creator not authorized (operator list)" }, 403);
+  // Standard-storefront rule: every work shows an author. No pen name set ->
+  // no publishing. The client routes the creator to the Profile pane.
+  const meta = await creatorMeta(creatorAddress);
+  if (!meta.name || !meta.name.trim())
+    return c.json({ error: "Please add a pen name (Profile pane) before publishing — every work displays its author's name.", needProfile: true }, 400);
 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const digest = sha256Hex(bytes) as `0x${string}`;

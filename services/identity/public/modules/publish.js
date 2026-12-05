@@ -60,7 +60,20 @@ if (window.PREVIEW_TEXT_OVERRIDE) {
     if (sess) { form.append("sessionSig", sess.sig); form.append("sessionMsg", sess.msg); }
     const r = await fetch(api("/api/creator/upload"), { method: "POST", body: form });
     const j = await r.json();
-    if (!r.ok) return say("Publish failed: " + (j.error ?? r.status));
+    if (!r.ok) {
+      if (j.needProfile) {
+        say("");
+        msg(j.error);
+        window.show("dashboard");
+        setTimeout(() => {
+          const tab = document.querySelector('[data-tab="identity"]');
+          if (tab) tab.click();
+          const input = document.getElementById("prof-name");
+          if (input) input.focus();
+        }, 200);
+      } else return say("Publish failed: " + (j.error ?? r.status));
+      return;
+    }
     say("");
     if (j.storageMode === "arweave") {
       msg(`Published. "${title}" is live and permanent (Arweave ${j.arweaveTx.slice(0, 10)}…).`);
