@@ -1322,7 +1322,10 @@ if (process.env.FREHOLD_DEPLOY_OPS === "1") {
   (async () => {
     const turbo = await getTurboClient();
     if (!turbo) { console.error("deploy-ops: no Arweave keyfile configured"); process.exit(1); }
-    const html = await rf(resolvePath(process.cwd(), new URL("../public/ops.html", import.meta.url).pathname));
+    let html = (await rf(resolvePath(process.cwd(), new URL("../public/ops.html", import.meta.url).pathname))).toString("utf8");
+    const wcPid = process.env.WC_PROJECT_ID ?? "";
+    if (!wcPid) { console.error("deploy-ops: WC_PROJECT_ID not set"); process.exit(1); }
+    html = html.replaceAll("{{WC_PROJECT_ID}}", wcPid);
     const up = await turbo.uploadFile({
       fileStreamFactory: () => Buffer.from(html),
       fileSizeFactory: () => Buffer.byteLength(html),

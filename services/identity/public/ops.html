@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Frehold Ops</title>
+<script>
+  // Substituted by the deploy tool (FREHOLD_DEPLOY_OPS) — {{WC_PROJECT_ID}}
+  // placeholder baked at upload, same rule as the storefront manifest.
+  window.WC_PROJECT_ID = "{{WC_PROJECT_ID}}";
+</script>
 <style>
   :root { --ink:#e8e6f0; --paper:#0f0d16; --surface:#1a1725; --accent:#8b78ff;
     --accent-press:#a594ff; --border:#2c2740; --soft:#8f88a3; --wash:#211d33;
@@ -41,6 +46,7 @@
   <h1>Frehold Ops</h1>
   <p class="sub" style="margin-bottom:2rem">Operator access only. Sign in with the operator wallet.</p>
   <button onclick="opsSignIn()">Connect wallet &amp; sign in</button>
+  <p style="font-size:.78rem;color:#8f88a3;margin-top:.8rem">Tangem / hardware wallet? <a href="#" onclick="window.__opsForceWC=true;opsSignIn();return false" style="color:#8b78ff">Pair via WalletConnect QR</a></p>
   <p id="err"></p>
 </div>
 <div id="panel" class="wrap" hidden>
@@ -84,16 +90,65 @@ window.addEventListener("eip6963:announceProvider", (e) => {
 });
 window.dispatchEvent(new Event("eip6963:requestProvider"));
 
+// ---- WalletConnect (hardware wallets like Tangem pair via QR from the
+// mobile app; Tangem has no browser extension). Uses the same relay/project
+// as the storefront. Provider adapter matches the storefront's wcProvider. ----
+let WC_CLIENT = null, WC_TOPIC = null;
+async function initOpsWC() {
+  if (WC_CLIENT) return WC_CLIENT;
+  if (!window.WC_PROJECT_ID || window.WC_PROJECT_ID.includes("{{")) {
+    document.getElementById("err").textContent = "WalletConnect not configured on this deploy.";
+    throw new Error("no WC_PROJECT_ID");
+  }
+  const { SignClient } = await import("https://esm.sh/@walletconnect/sign-client@2.17.0");
+  WC_CLIENT = await SignClient.init({
+    projectId: window.WC_PROJECT_ID,
+    metadata: { name: "Frehold Ops", description: "Operator console",
+      url: location.origin, icons: [] },
+  });
+  return WC_CLIENT;
+}
+
+function opsWcProvider(client, topic, addr) {
+  return { request: ({ method, params }) =>
+    method === "eth_requestAccounts" || method === "eth_accounts"
+      ? Promise.resolve([addr])
+      : client.request({ topic, chainId: "eip155:137", request: { method, params } }) };
+}
+
+async function pairWalletConnect() {
+  const client = await initOpsWC();
+  const { uri, approval } = await client.connect({
+    requiredNamespaces: { eip155: { chains: ["eip155:137"], methods: ["personal_sign", "eth_sendTransaction"], events: [] } },
+  });
+  // show QR (dark-friendly)
+  const err = document.getElementById("err");
+  err.textContent = "";
+  let qrBox = document.getElementById("wc-qr");
+  if (!qrBox) {
+    qrBox = document.createElement("div");
+    qrBox.id = "wc-qr";
+    qrBox.style.cssText = "margin-top:1rem;display:flex;flex-direction:column;align-items:center;gap:.4rem";
+    err.after(qrBox);
+  }
+  qrBox.innerHTML = '<p style="color:#8f88a3;font-size:.82rem">Open the Tangem app (or any WalletConnect wallet) and scan:</p>';
+  const { default: QRCode } = await import("https://esm.sh/qrcode@1.5.4");
+  const cv = document.createElement("canvas");
+  await QRCode.toCanvas(cv, uri, { width: 220, margin: 1, color: { dark: "#0f0d16", light: "#ffffff" } });
+  qrBox.appendChild(cv);
+  const sessions = await approval(); // resolves on pairing
+  WC_TOPIC = sessions.topic;
+  const accs = sessions.namespaces.eip155.accounts
+    .map((a) => a.split(":").pop());
+  const addr = accs[0] ?? accs.at(-1); // strip chain prefix -> 0x address
+  qrBox.remove();
+  return { provider: opsWcProvider(client, WC_TOPIC, addr), addr };
+}
+
 function pickProvider() {
-  if (OPS_PROVIDERS.length === 0) return window.ethereum ?? null;
-  if (OPS_PROVIDERS.length === 1) return OPS_PROVIDERS[0].provider;
-  // multiple: prefer Tangem if present, else let the user choose by name
-  const tangem = OPS_PROVIDERS.find((p) => /tangem/i.test(p.info.name));
-  if (tangem) return tangem.provider;
-  const names = OPS_PROVIDERS.map((p) => p.info.name).join(" / ");
-  const choice = prompt("Multiple wallets found: " + names + "\nType one to use:");
-  const hit = OPS_PROVIDERS.find((p) => p.info.name.toLowerCase().includes((choice ?? "").toLowerCase()));
-  return (hit ?? OPS_PROVIDERS[0]).provider;
+  // EIP-6963 (extensions) first; window.ethereum fallback; WC handled explicitly.
+  if (OPS_PROVIDERS.length) return OPS_PROVIDERS[0].provider;
+  return window.ethereum ?? null;
 }
 
 async function opsSignIn() {
@@ -101,13 +156,19 @@ async function opsSignIn() {
   err.textContent = "";
   try {
     let addr = null, provider = null;
-    provider = pickProvider();
-    if (!provider) {
-      err.textContent = "No EVM wallet detected. Install the Tangem browser extension (desktop) or open this page in Tangem's in-app browser (mobile).";
-      return;
+    // Hardware wallets (Tangem) have no extension: pair via WalletConnect QR.
+    // Preference order: injected/EIP-6963 if present, else WC with a clear label.
+    const injected = pickProvider();
+    const useWC = !injected || (window.__opsForceWC === true);
+    if (useWC) {
+      err.textContent = "Starting WalletConnect pairing…";
+      const r = await pairWalletConnect();
+      provider = r.provider; addr = r.addr;
+    } else {
+      provider = injected;
+      const accs = await provider.request({ method: "eth_requestAccounts" });
+      addr = accs[0];
     }
-    const accs = await provider.request({ method: "eth_requestAccounts" });
-    addr = accs[0];
     const win = Math.floor(Date.now() / 3_600_000);
     const message = "frehold-ops:v1:" + addr.toLowerCase() + ":" + win;
     const sig = await provider.request({ method: "personal_sign", params: [message, addr] });
