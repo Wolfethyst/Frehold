@@ -262,7 +262,15 @@ export async function activateInvisibleWallet(keyObj, email) {
         return [account.address];
       if (method === "personal_sign") {
         const [hexMsg, addr] = params;
-        return account.signMessage({ message: { raw: hexMsg } });
+        // params[0] may be plain text (our signedCall) or 0x-hex (standard
+        // wallets pass hex of utf8). Route correctly: plain text -> signMessage
+        // string form (viem hashes with the EIP-191 prefix); 0x-hex -> raw form
+        // (signs those exact bytes). Misrouting signs garbage and the server's
+        // ecrecover yields a different address -> 401.
+        const isHex = typeof hexMsg === "string" && /^0x[0-9a-fA-F]*$/.test(hexMsg) && hexMsg.length % 2 === 0;
+        return account.signMessage(isHex
+          ? { message: { raw: hexMsg } }
+          : { message: hexMsg });
       }
       throw new Error("invisible wallet: unsupported method " + method);
     },
