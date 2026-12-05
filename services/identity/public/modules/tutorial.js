@@ -18,7 +18,7 @@ const STEPS = [
   },
   {
     sel: "#studio-tabs .tab[data-tab=titles]",
-    title: "Your titles",
+    title: "Your works",
     why: "Your price is yours. We will never put your work on sale behind your back or change what you charge.",
     how: "If you want to adjust a price later, the button is right there and it takes effect immediately.",
   },

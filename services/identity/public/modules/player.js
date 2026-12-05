@@ -75,7 +75,7 @@ export async function openReader(el, receipt, plaintext) {
 
 // Reader rendering: safe markdown subset. Everything is HTML-escaped FIRST,
 // then formatting is applied to the escaped string — no raw HTML ever runs
-// from book content. Supports: # headings (h1-h3), **bold**, *italic*,
+// from text content. Supports: # headings (h1-h3), **bold**, *italic*,
 // > blockquotes, -/* unordered lists, 1. ordered lists, --- hr, blank-line
 // paragraphs. Obsidian [[wikilinks]] render as their inner text.
 

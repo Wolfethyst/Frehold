@@ -56,6 +56,7 @@ if (window.PREVIEW_TEXT_OVERRIDE) {
       const tr = document.getElementById("pub-tracks");
       if (tr && tr.value.trim()) form.append("tracks", tr.value.trim());
     }
+    if (window.PENDING_COVER) form.append("cover", window.PENDING_COVER);
     form.append("creatorSig", sig);
     if (sess) { form.append("sessionSig", sess.sig); form.append("sessionMsg", sess.msg); }
     const r = await fetch(api("/api/creator/upload"), { method: "POST", body: form });

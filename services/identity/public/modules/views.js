@@ -51,7 +51,7 @@ export async function renderMarket() {
 
 // ---------- store ----------
 const MEDIA_SECTIONS = [
-  { key: "book",  label: "Books", empty: "Nothing published here yet." },
+  { key: "book",  label: "Books & Writing", empty: "Nothing published here yet." },
   { key: "music", label: "Music", empty: "No music published here yet." },
   { key: "video", label: "Film & Video", empty: "No film or video published here yet." },
   { key: "art",  label: "Art", empty: "No art published here yet." },
@@ -127,8 +127,8 @@ async function renderCatalog() {
 function titleCard(t) {
   return `
     <div class="book">
-      <div class="cover" style="${coverStyle(t.title)}">
-        <div class="initial">${initial(t.title)}</div>
+      <div class="cover" style="${t.coverUrl ? "padding:0" : coverStyle(t.title)}">${t.coverUrl ? `<img src="${api(t.coverUrl)}" alt="${eh(t.title)}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">` : ""}
+        ${t.coverUrl ? "" : `<div class="initial">${initial(t.title)}</div>`}
         <div class="badge">${t.priceUsd > 0 ? "$" + t.priceUsd.toFixed(2) : "FREE"}</div>
       </div>
       <div class="body">
@@ -206,11 +206,11 @@ export async function renderAccount() {
       <div class="statcard"><div class="statcard-head">Security</div>
         <p>${SESSION_PROOF && sessionProofValid(state.walletAddr)
           ? "Library unlocked for this session. Reading stays smooth until you close your browser."
-          : "Extra security is on. Your first read this session will ask for one quick confirmation."}</p></div>
+          : "Extra security is on. Your first open this session will ask for one quick confirmation."}</p></div>
       <div class="statcard"><div class="statcard-head">Using an existing wallet?</div>
         <p>Any standard wallet works here: browser extensions, mobile apps, hardware wallets. You're never locked into one.</p></div>
       <div class="statcard"><div class="statcard-head">Keys &amp; backup (this device)</div>
-        <p>A backup file restores your whole library on any device. Just remember: anyone who has it can open your library, so keep it somewhere safe.</p>
+        <p>A backup file restores your whole library on any device. Just remember: anyone who has it can open everything you own, so keep it somewhere safe.</p>
         <div style="margin-top:.8rem;display:flex;gap:.7rem;flex-wrap:wrap">
           <button class="primary" onclick="window.exportKeys()">Export backup</button>
           <label class="ghost" style="display:inline-flex;align-items:center;cursor:pointer">
@@ -270,7 +270,7 @@ export async function renderDashboard() {
     </div>
     <div class="tabbar" id="studio-tabs">
       <button class="tab on" data-tab="overview">Overview</button>
-      <button class="tab" data-tab="titles">Titles</button>
+      <button class="tab" data-tab="titles">Works</button>
       <button class="tab" data-tab="publish">Publish</button>
       <button class="tab" data-tab="collections">Collections</button>
       <button class="tab" data-tab="identity">Identity</button>
@@ -283,7 +283,7 @@ export async function renderDashboard() {
       <div class="statrow" id="stat-top">
         <div class="stat"><span class="statnum" id="ov-sales">, </span><span class="statlab">Sales</span></div>
         <div class="stat"><span class="statnum" id="ov-earned">, </span><span class="statlab">Earned (USDC)</span></div>
-        <div class="stat"><span class="statnum" id="ov-titles">, </span><span class="statlab">Titles</span></div>
+        <div class="stat"><span class="statnum" id="ov-titles">, </span><span class="statlab">Works</span></div>
         <div class="stat"><span class="statnum" id="ov-followers">, </span><span class="statlab">Followers</span></div>
       </div>
       <div class="statcard">
@@ -303,10 +303,10 @@ export async function renderDashboard() {
         <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">Publish a title</h2></div>
         <label>Kind</label>
         <select id="pub-media">
-          <option value="book">Book</option>
+          <option value="book">Text (book, story, guide)</option>
           <option value="music">Music</option>
           <option value="video">Film &amp; Video</option>
-          <option value="art">Art</option>
+          <option value="art">Art &amp; Images</option>
         </select>
         <label>Title</label>
         <input type="text" id="pub-title" maxlength="80" placeholder="The Ember Archive">
@@ -325,6 +325,10 @@ export async function renderDashboard() {
           <label>Tracklist <span class="opt">(one per line: filename::Track Name)</span></label>
           <textarea id="pub-tracks" rows="4" placeholder="01-intro.mp3::Intro&#10;02-hollow.mp3::Hollow"></textarea>
         </div>
+        <label>Cover image <span class="opt">(optional — shown on your store listing)</span></label>
+        <div id="pub-coverbox">No cover chosen — your work gets a generated gradient. Click to pick an image.</div>
+        <input type="file" id="pub-cover" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" style="display:none">
+
         <div id="pub-filebox">Drop a file here or click to choose</div>
         <input type="file" id="pub-file" style="display:none">
         <button id="pub-preview-btn" class="ghost" style="margin-right:.5rem" onclick="window.previewPendingFile()">Preview &amp; edit</button>
@@ -332,8 +336,8 @@ export async function renderDashboard() {
         <span id="pub-status" style="font-size:.82rem;color:var(--soft)"></span>
       </div>
       <div id="pub-preview" hidden>
-        <h3 style="font-size:.95rem;margin:1.2rem 0 .4rem">Preview — exactly what buyers will read</h3>
-        <p class="hint" style="margin-bottom:.8rem">Rendered by the same markdown engine as the reader: headings, bold/italic, lists, quotes, scene breaks (<code>---</code>). <code>[[Wikilinks]]</code> show as plain text. Edit the paragraphs below and the preview updates live.</p>
+        <h3 style="font-size:.95rem;margin:1.2rem 0 .4rem">Preview — exactly what buyers will see</h3>
+        <p class="hint" style="margin-bottom:.8rem">Rendered by the same markdown engine as the viewer: headings, bold/italic, lists, quotes, scene breaks (<code>---</code>). <code>[[Wikilinks]]</code> show as plain text. Edit the paragraphs below and the preview updates live.</p>
         <textarea id="pub-preview-edit" spellcheck="false"
           style="width:100%;min-height:12rem;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;padding:.7rem;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--ink);resize:vertical"></textarea>
         <div id="pub-preview-out" class="reader-body" style="border:1px solid var(--border);border-radius:8px;padding:1.2rem 1.5rem;background:var(--surface);max-height:26rem;overflow:auto;margin-top:.8rem"></div>
@@ -347,7 +351,7 @@ export async function renderDashboard() {
         <input type="text" id="col-name" maxlength="80" placeholder="The Abyss Saga">
         <label>Description <span class="opt">(optional)</span></label>
         <input type="text" id="col-blurb" maxlength="200" placeholder="What ties these works together?">
-        <label>Titles</label>
+        <label>Your works</label>
         <div id="col-titles" class="picklist"></div>
         <label>Bundle discount <span class="opt">(0–90%, applied to the whole set)</span></label>
         <div style="display:flex;gap:.8rem;align-items:center">
@@ -436,6 +440,25 @@ export async function renderDashboard() {
       kindSel.value === "music" ? "block" : "none";
   };
 
+  // Cover picker: optional image, stored via the upload form.
+  const coverbox = document.getElementById("pub-coverbox");
+  const coverInput = document.getElementById("pub-cover");
+  const syncCoverbox = () => {
+    const f = window.PENDING_COVER;
+    coverbox.classList.toggle("has", !!f);
+    if (f) {
+      const url = URL.createObjectURL(f);
+      coverbox.innerHTML = `<img src="${url}" alt="cover preview" style="max-height:56px;max-width:100%;border-radius:6px"> <b>${escapeHtml(f.name)}</b> <small>(${(f.size/1024).toFixed(0)} KB — click to change)</small>`;
+    } else coverbox.textContent = "No cover chosen — your work gets a generated gradient. Click to pick an image.";
+  };
+  coverbox.onclick = () => coverInput.click();
+  coverInput.addEventListener("change", (e) => {
+    const f = e.target.files[0] ?? null;
+    if (f && f.size > 2_000_000) { msg("Cover too large — 2 MB max."); e.target.value = ""; return; }
+    window.PENDING_COVER = f; syncCoverbox();
+  });
+  syncCoverbox();
+
   const filebox = document.getElementById("pub-filebox");
   const fileInput = document.getElementById("pub-file");
   const syncFilebox = () => {
@@ -494,7 +517,7 @@ async function studioTitles() {
     if (!j.titles?.length) { box.innerHTML = `<p class="sub">Nothing published yet. The Publish tab is ready when you are.</p>`; return; }
     box.innerHTML = j.titles.map((t) => `
       <div class="librow">
-        <div class="thumb" style="${coverStyle(t.title)}">${initial(t.title)}</div>
+        <div class="thumb" style="${t.coverUrl ? "padding:0" : coverStyle(t.title)}">${t.coverUrl ? `<img src="${api(t.coverUrl)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">` : initial(t.title)}</div>
         <div class="meta"><b>${escapeHtml(t.title)}</b>
           <span>$${t.priceUsd.toFixed(2)} · live on the store</span></div>
         <div class="rowbtns">

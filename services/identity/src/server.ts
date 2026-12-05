@@ -264,6 +264,22 @@ async function saveCatalog(cat: any) {
 }
 
 // Storefront catalog HIDES delisted titles (commerce-off; buyers' data intact).
+// Public cover image for a title (uploaded by the creator at publish time).
+app.get("/api/title/:id/cover", async (c) => {
+  const id = (c.req.param("id") ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "title";
+  const dir = resolvePath(DATA_ROOT, "covers");
+  for (const ext of ["png", "jpg", "jpeg", "webp", "gif", "avif"]) {
+    try {
+      const buf = await rf(resolvePath(dir, `${id}.${ext}`));
+      return new Response(buf, { headers: {
+        "content-type": ext === "png" ? "image/png" : ext === "gif" ? "image/gif"
+          : ext === "webp" ? "image/webp" : ext === "avif" ? "image/avif" : "image/jpeg",
+        "cache-control": "public, max-age=86400" } });
+    } catch {}
+  }
+  return c.json({ error: "no cover" }, 404);
+});
+
 app.get("/api/catalog", async (c) => {
   const cat = await catalog();
   return c.json({ ...cat, titles: cat.titles.filter((t: any) => !t.delisted) });
@@ -1056,6 +1072,7 @@ const isAuthorizedCreator = (addr: string, list: string[]) =>
 app.post("/api/creator/upload", async (c) => {
   const form = await c.req.formData();
   const file = form.get("file") as File | null;
+  const cover = form.get("cover") as File | null;
   const title = String(form.get("title") ?? "");
   const blurb = String(form.get("blurb") ?? "");
   const priceUsd = Number(form.get("priceUsd") ?? 0);
@@ -1147,8 +1164,18 @@ app.post("/api/creator/upload", async (c) => {
 
   const cat = await catalog();
   cat.titles = cat.titles.filter((t: any) => t.id !== id);
+  let coverUrl: string | undefined;
+  if (cover && cover.size > 0 && cover.size <= 2_000_000 &&
+      /^image\/(png|jpe?g|webp|gif|avif)$/.test(cover.type ?? "")) {
+    const ext = (cover.type.split("/")[1] ?? "png").replace("jpeg", "jpg");
+    const covDir = resolvePath(DATA_ROOT, "covers");
+    await mkdir(covDir, { recursive: true });
+    await wf(resolvePath(covDir, `${id}.${ext}`), Buffer.from(await cover.arrayBuffer()));
+    coverUrl = `/api/title/${id}/cover`;
+  }
   cat.titles.push({ id, title, blurb, priceUsd, mediaType, creatorAddress, payoutAddress, resaleRoyaltyPct,
     ...(mediaType === "music" && tracks.length ? { tracks } : {}),
+    ...(coverUrl ? { coverUrl } : {}),
     envelopePath: `titles/${id}/envelope.json`, vaultPath: `titles/${id}/vault.json`,
     arweaveTx, storageMode });
   await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));

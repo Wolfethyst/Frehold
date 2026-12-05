@@ -238,7 +238,7 @@ export async function emailDoorGo() {
       // with the escrow save so the profile exists from the first sign-in.
       const penName = (window.__pendingPenName ?? "").trim();
       if (!penName || !/^[a-zA-Z0-9 ._\-'()]{1,60}$/.test(penName)) {
-        hint.textContent = "Please enter the name your readers will see (pen name).";
+        hint.textContent = "Please enter the name your audience will see (pen name).";
         return;
       }
       window.__pendingPenName = null;
