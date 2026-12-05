@@ -7,7 +7,7 @@ const escapeHtml = eh;
 import { avatarGradient, THEMES, setTheme, getTheme } from "./helpers.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
-import { themedPrompt, escapeHtml as eh, getFollows, isFollowing } from "./helpers.js";
+import { api, themedPrompt, escapeHtml as eh, getFollows, isFollowing, initial, coverStyle, toggleFollow } from "./helpers.js";
 import { state, SESSION_PROOF, sessionProofValid } from "./state.js";
 import { connectWallet } from "./wallet.js";
 import { startStudioTour } from "./tutorial.js";
