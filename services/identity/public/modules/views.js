@@ -1,3 +1,4 @@
+import { readerParagraphs } from "./player.js";
 // View switching + the five views: store, library, account, dashboard.
 // Each sub-view lives in its own module; this file only routes.
 import { escapeHtml as eh, coverStyle, initial, api} from "./helpers.js";
@@ -323,8 +324,16 @@ export async function renderDashboard() {
         </div>
         <div id="pub-filebox">Drop a file here or click to choose</div>
         <input type="file" id="pub-file" style="display:none">
+        <button id="pub-preview-btn" class="ghost" style="margin-right:.5rem" onclick="window.previewPendingFile()">Preview &amp; edit</button>
         <button id="pub-submit" class="primary" onclick="window.publishTitle()">Publish</button>
         <span id="pub-status" style="font-size:.82rem;color:var(--soft)"></span>
+      </div>
+      <div id="pub-preview" hidden>
+        <h3 style="font-size:.95rem;margin:1.2rem 0 .4rem">Preview — exactly what buyers will read</h3>
+        <p class="hint" style="margin-bottom:.8rem">Rendered by the same markdown engine as the reader: headings, bold/italic, lists, quotes, scene breaks (<code>---</code>). <code>[[Wikilinks]]</code> show as plain text. Edit the paragraphs below and the preview updates live.</p>
+        <textarea id="pub-preview-edit" spellcheck="false"
+          style="width:100%;min-height:12rem;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;padding:.7rem;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--ink);resize:vertical"></textarea>
+        <div id="pub-preview-out" class="reader-body" style="border:1px solid var(--border);border-radius:8px;padding:1.2rem 1.5rem;background:var(--surface);max-height:26rem;overflow:auto;margin-top:.8rem"></div>
       </div>
     </div>
 
@@ -424,6 +433,7 @@ export async function renderDashboard() {
   };
   fileInput.addEventListener("change", (e) => {
     window.PENDING_FILE = e.target.files[0] ?? null;
+    PREVIEW_LIVE = null; window.PREVIEW_TEXT_OVERRIDE = null;   // new file: fresh preview session
     syncFilebox();
   });
 
@@ -574,3 +584,40 @@ export async function renderCreatorPage(addr) {
       : `<p class="sub">No published works yet.</p>`}
     <button class="ghost" style="margin-top:1.6rem" onclick="window.show('store')">Back to the store</button>`;
 }
+
+
+// ---- Publish preview: same markdown engine as the reader -----------------
+let PREVIEW_LIVE = null;
+window.previewPendingFile = async function previewPendingFile() {
+  const box = document.getElementById("pub-preview");
+  const edit = document.getElementById("pub-preview-edit");
+  const out = document.getElementById("pub-preview-out");
+  if (!window.PENDING_FILE && !PREVIEW_LIVE) {
+    out.innerHTML = "<p class=\"hint\">Choose a file above first.</p>";
+    box.hidden = false;
+    return;
+  }
+  box.hidden = false;
+  if (window.PENDING_FILE && !PREVIEW_LIVE) {
+    // First preview of this file: load its text (editable from here)
+    try {
+      PREVIEW_LIVE = await window.PENDING_FILE.text();
+    } catch (e) {
+      out.innerHTML = "<p class=\"hint\">Could not read file: " + escapeHtml(e.message ?? String(e)) + "</p>";
+      return;
+    }
+    edit.value = PREVIEW_LIVE;
+  }
+  const render = () => {
+    PREVIEW_LIVE = edit.value;
+    // Any change makes the edited text authoritative for publishing
+    window.PREVIEW_TEXT_OVERRIDE = edit.value;
+    out.innerHTML = readerParagraphs(edit.value);
+  };
+  render();
+  if (!edit.dataset.bound) {
+    edit.addEventListener("input", () => setTimeout(render, 0));
+    edit.dataset.bound = "1";
+  }
+  out.scrollIntoView({ behavior: "smooth", block: "nearest" });
+};

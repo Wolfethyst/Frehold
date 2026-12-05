@@ -73,10 +73,63 @@ export async function openReader(el, receipt, plaintext) {
   }));
 }
 
-function readerParagraphs(text) {
-  return text.split(/\n\s*\n/)
-    .map((p) => `<p>${esc(p.trim())}</p>`)
-    .join("\n");
+// Reader rendering: safe markdown subset. Everything is HTML-escaped FIRST,
+// then formatting is applied to the escaped string — no raw HTML ever runs
+// from book content. Supports: # headings (h1-h3), **bold**, *italic*,
+// > blockquotes, -/* unordered lists, 1. ordered lists, --- hr, blank-line
+// paragraphs. Obsidian [[wikilinks]] render as their inner text.
+
+function mdInline(s) {
+  // s is already HTML-escaped. Apply inline formatting.
+  return s
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1") // wikilink -> plain text
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "<a href=\"$2\" target=\"_blank\" rel=\"noopener\">$1</a>");
+}
+
+export function readerParagraphs(text) {
+  const norm = text.replace(/\r\n/g, "\n");
+  const blocks = norm.split(/\n\s*\n/);
+  const out = [];
+  let listBuf = [];
+  const flushList = () => {
+    if (!listBuf.length) return;
+    const ordered = /^\s*\d+\./.test(listBuf[0]);
+    const items = listBuf.map((l) =>
+      `<li>${mdInline(escBlocks(l.replace(/^\s*(?:[-*]|\d+\.)\s+/, "")))}</li>`).join("");
+    out.push(`<${ordered ? "ol" : "ul"}>${items}</${ordered ? "ol" : "ul"}>`);
+    listBuf = [];
+  };
+  // escape happens INSIDE mdInline inputs — structure is detected on raw text
+  const escBlocks = (t) => t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  for (const raw of blocks) {
+    const b = raw.trim();
+    if (!b) continue;
+    if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(b)) { flushList(); out.push("<hr>"); continue; }
+    const heading = b.match(/^(#{1,3})\s+([\s\S]+)$/);
+    if (heading && !b.includes("\n")) {
+      flushList();
+      const lvl = heading[1].length;
+      out.push(`<h${lvl}>${mdInline(escBlocks(heading[2]))}</h${lvl}>`);
+      continue;
+    }
+    const lines = b.split("\n");
+    if (lines.every((l) => /^\s*([-*]|\d+\.)\s+/.test(l)) && lines.length) {
+      listBuf.push(...lines); continue;
+    }
+    flushList();
+    const bq = lines.every((l) => /^>\s?/.test(l));
+    if (bq) {
+      out.push(`<blockquote>${mdInline(escBlocks(lines.map((l) => l.replace(/^>\s?/, "")).join(" ")))}</blockquote>`);
+      continue;
+    }
+    // multi-line paragraph: join soft wraps
+    out.push(`<p>${mdInline(escBlocks(lines.join(" ")))}</p>`);
+  }
+  flushList();
+  return out.join("\n");
 }
 
 function throttle(fn, ms) {

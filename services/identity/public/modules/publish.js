@@ -9,7 +9,12 @@ export async function publishTitle() {
   const statusEl = document.getElementById("pub-status");
   const say = (m) => statusEl.textContent = m;
   try {
-    const file = window.PENDING_FILE;
+    // If the creator refined the text in the preview editor, publish THAT version.
+let file = window.PENDING_FILE;
+if (window.PREVIEW_TEXT_OVERRIDE) {
+  file = new File([window.PREVIEW_TEXT_OVERRIDE], window.PENDING_FILE?.name ?? "manuscript.md",
+    { type: window.PENDING_FILE?.type || "text/markdown" });
+}
     const title = document.getElementById("pub-title").value.trim();
     const blurb = document.getElementById("pub-blurb").value.trim();
     const priceUsd = parseFloat(document.getElementById("pub-price").value || "0");
