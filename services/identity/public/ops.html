@@ -79,6 +79,18 @@
   <table><thead><tr><th>Title</th><th>Price</th><th>Creator</th><th>Status</th><th></th></tr></thead>
   <tbody id="titles"></tbody></table>
 
+  <div class="label" style="margin-top:1.6rem">Treasury wallets</div>
+  <table>
+    <thead><tr><th>Wallet</th><th>Purpose</th><th>Address</th><th>Balance</th></tr></thead>
+    <tbody id="wallet-rows"></tbody>
+  </table>
+  <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem;align-items:center">
+    <input id="xf-dest" placeholder="Solana destination address" style="flex:1;min-width:16rem">
+    <input id="xf-amt" type="number" step="0.001" min="0.001" max="1" placeholder="SOL" style="width:7rem">
+    <button onclick="opsTransfer()" class="mini">Send from controller</button>
+  </div>
+  <p class="note" id="xf-note" style="margin-top:.4rem"></p>
+
   <div class="label" style="margin-top:1.6rem">Beta signups <span class="count" id="beta-count">0</span></div>
   <table>
     <thead><tr><th>Email</th><th>Pen name</th><th>Status</th><th>Requested</th><th></th></tr></thead>
@@ -234,6 +246,22 @@ async function opsAllowAddress() {
   if (r.ok) document.getElementById("al-addr").value = "";
 }
 
+// Controller-signed SOL transfer (guardrails server-side).
+async function opsTransfer() {
+  const dest = document.getElementById("xf-dest").value.trim();
+  const amt = parseFloat(document.getElementById("xf-amt").value);
+  const note = document.getElementById("xf-note");
+  if (!dest || !(amt > 0)) { note.textContent = "Destination and amount required."; return; }
+  if (!confirm("Send " + amt + " SOL from the controller to " + dest + "?")) return;
+  note.textContent = "Sending…";
+  const r = await opsFetch("/api/ops/wallets/transfer", { method: "POST", body: JSON.stringify({ destination: dest, amountSol: amt }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) {
+    note.innerHTML = "Sent ✓ <a href='" + j.explorer + "' target='_blank' style='color:#8b78ff'>" + (j.signature ?? "").slice(0, 20) + "…</a>";
+    loadPanel();
+  } else note.textContent = "Failed: " + (j.error ?? r.status);
+}
+
 async function loadPanel() {
   const r = await opsFetch("/api/ops/overview");
   if (r.status === 401) { localStorage.removeItem("frehold.ops.token"); showGate(); return; }
@@ -250,6 +278,21 @@ async function loadPanel() {
   document.getElementById("cat-total").textContent = j.catalog.total + " total";
   document.getElementById("cat-delisted").textContent = j.catalog.delisted;
   // Beta signups
+  // Treasury wallets
+  const wrows = document.getElementById("wallet-rows");
+  wrows.innerHTML = (j.treasury ?? []).map((w) => {
+    let bal = w.balance;
+    if (w.id === "publisher" && j.feeBalancePol !== undefined && (bal === null || bal === undefined))
+      bal = Number(j.feeBalancePol) / 1e18;
+    return `
+    <tr>
+      <td>${w.label}</td>
+      <td style="max-width:22rem"><span style="opacity:.75">${w.purpose}</span></td>
+      <td><code style="font-size:.72rem">${String(w.address).slice(0, 8)}…${String(w.address).slice(-6)}</code></td>
+      <td><b>${bal !== null && bal !== undefined ? bal.toFixed(4) + " " + w.unit : "—"}</b>
+          ${w.usdcBase !== undefined && w.usdcBase !== null ? `<br><small style="opacity:.7">${w.usdcBase.toFixed(2)} USDC (Base)</small>` : ""}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="4" style="opacity:.6">No wallets configured (set FREHOLD_* address env vars).</td></tr>`;
   const rows = document.getElementById("signup-rows");
   document.getElementById("beta-count").textContent = (j.beta?.signups ?? []).length;
   rows.innerHTML = (j.beta?.signups ?? []).map((su) => `

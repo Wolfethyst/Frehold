@@ -14,6 +14,7 @@
     "@ardrive/turbo-sdk": "^2.2.0",
     "@hono/node-server": "^1.19.19",
     "@permaweb/aoconnect": "^0.0.98",
+    "@solana-program/system": "^0.16.0",
     "@walletconnect/modal": "^2.6.0",
     "@walletconnect/sign-client": "^2.0.0",
     "hono": "^4.6.0",

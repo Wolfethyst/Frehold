@@ -1221,6 +1221,103 @@ function opsGate(c: any): boolean {
   return opsAuthorized(c.req.header("authorization")?.replace(/^Bearer\s+/i, ""));
 }
 
+// ---- Treasury: operator wallet visibility ---------------------------------
+// Every wallet the platform touches, its purpose, and live balances.
+// TRANSFER POWERS: only the controller (server-held key) can send; personal
+// wallets (Solflare/Tangem) are display-only — their keys never touch a server.
+const SOL_RPC = "https://api.mainnet-beta.solana.com";
+const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as const;
+
+async function solBalance(addr: string): Promise<number | null> {
+  try {
+    const r = await fetch(SOL_RPC, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getBalance", params: [addr] }) });
+    const j = await r.json();
+    return j?.result?.value / 1e9;
+  } catch { return null; }
+}
+
+async function baseUsdcBalance(addr: string): Promise<number | null> {
+  try {
+    const { createPublicClient, http, parseAbi } = await import("viem");
+    const { base } = await import("viem/chains");
+    const pc = createPublicClient({ chain: base, transport: http("https://mainnet.base.org") });
+    const bal = (await pc.readContract({ address: BASE_USDC, abi: parseAbi(["function balanceOf(address) view returns (uint256)"]), functionName: "balanceOf", args: [addr as `0x${string}`] })) as bigint;
+    return Number(bal) / 1e6;
+  } catch { return null; }
+}
+
+async function treasuryWallets(): Promise<any[]> {
+  const wallets: any[] = [];
+  const sf = process.env.FREHOLD_SOLFLARE_ADDRESS;
+  if (sf) wallets.push({ id: "solflare", label: "Solflare (ANT holder)",
+    address: sf, chain: "solana",
+    purpose: "Holds the Frehold ArNS name (ANT). Personal wallet — display only.",
+    balance: await solBalance(sf), unit: "SOL", canSend: false });
+  const ctrl = process.env.FREHOLD_CONTROLLER_ADDRESS;
+  if (ctrl) wallets.push({ id: "controller", label: "ArNS controller",
+    address: ctrl, chain: "solana",
+    purpose: "Server-held keypair. Signs ArNS record updates for deploys.",
+    balance: await solBalance(ctrl), unit: "SOL", canSend: true });
+  const pub = process.env.FREHOLD_PUBLISHER_KEY;
+  if (pub) {
+    try {
+      const addr = privateKeyToAccount(pub as `0x${string}`).address;
+      wallets.push({ id: "publisher", label: "Publisher key (fees + x402)",
+        address: addr, chain: "polygon/base",
+        purpose: "Interim fee destination (until the second Tangem) and x402 wallet paying Arweave uploads in USDC-on-Base.",
+        balance: null, unit: "POL", usdcBase: await baseUsdcBalance(addr), canSend: false });
+    } catch {}
+  }
+  const fee = process.env.FREHOLD_FEE_ADDRESS;
+  if (fee) wallets.push({ id: "fee", label: "Fee / revenue wallet",
+    address: fee, chain: "polygon", purpose: "Dedicated 5% fee destination (future Tangem).",
+    balance: null, unit: "POL", canSend: false });
+  return wallets;
+}
+
+// Controller-signed SOL transfer. Guardrails: ops session required, sane
+// bounds, a retained buffer so the controller can always pay its own fees,
+// and it refuses to send to itself.
+const CONTROLLER_MIN_RETAINED_SOL = 0.003;
+app.post("/api/ops/wallets/transfer", async (c) => {
+  if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
+  const { destination, amountSol } = await c.req.json<{ destination?: string; amountSol?: number }>();
+  const ctrl = process.env.FREHOLD_CONTROLLER_ADDRESS ?? "";
+  const dest = (destination ?? "").trim();
+  const amt = Number(amountSol);
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(dest))
+    return c.json({ error: "valid Solana destination address required" }, 400);
+  if (!ctrl || dest === ctrl)
+    return c.json({ error: "destination must differ from the controller" }, 400);
+  if (!(amt > 0) || amt > 1)
+    return c.json({ error: "amount must be > 0 and <= 1 SOL per transfer" }, 400);
+  const bal = await solBalance(ctrl);
+  if (bal === null) return c.json({ error: "controller balance unavailable" }, 503);
+  if (bal - amt < CONTROLLER_MIN_RETAINED_SOL)
+    return c.json({ error: `refused: would leave controller below its ${CONTROLLER_MIN_RETAINED_SOL} SOL operating buffer (current: ${bal.toFixed(4)})` }, 400);
+
+  // Sign with the server-held controller keypair. We reuse the SAME battle-
+  // tested send path as the ANT record flips: @ar.io/sdk's sendAndConfirm,
+  // which takes raw instructions and handles blockhash/priority-fees/ALT.
+  const keyfilePath = process.env.FREHOLD_ANT_KEYFILE ?? "";
+  if (!keyfilePath) return c.json({ error: "controller keyfile not configured" }, 500);
+  const keyfile: number[] = JSON.parse(readFileSync(keyfilePath, "utf8"));
+  const { createKeyPairSignerFromBytes } = await import("@solana/kit");
+  const { getTransferSolInstruction } = await import("@solana-program/system");
+  const { createSolanaRpc, createSolanaRpcSubscriptions } = await import("@solana/kit");
+  const signer = await createKeyPairSignerFromBytes(new Uint8Array(keyfile.slice(0, 64)));
+  const rpc = createSolanaRpc("https://api.mainnet-beta.solana.com");
+  const rpcSubscriptions = createSolanaRpcSubscriptions("wss://api.mainnet-beta.solana.com");
+  const lamports = BigInt(Math.round(amt * 1e9));
+  const safeDest = dest as any;
+  const ix = getTransferSolInstruction({ source: signer, destination: safeDest, amount: lamports });
+  const { sendAndConfirm } = (await import("@ar.io/sdk")) as any;
+  const sig = await sendAndConfirm({
+    rpc, rpcSubscriptions, signer, instructions: [ix], commitment: "confirmed" });
+  return c.json({ ok: true, signature: String(sig), amountSol: amt, to: dest, explorer: "https://solscan.io/tx/" + sig });
+});
+
 app.get("/api/ops/overview", async (c) => {
   if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
   const cat = await catalog();
@@ -1239,6 +1336,7 @@ app.get("/api/ops/overview", async (c) => {
   }
   return c.json({
     operatorWallets: OPERATOR_WALLETS,
+    treasury: await treasuryWallets(),
     // Beta pipeline: pending signups + verified-email count
     beta: { signups: Object.entries((await betaDb()).signups ?? {})
         .map(([email, v]: any) => ({ email, ...v })),
@@ -1261,6 +1359,163 @@ app.get("/api/ops/overview", async (c) => {
 // sale path. Buyer libraries are structurally untouched: content keys are
 // client-held, purchased bytes live immutably on Arweave. This is the
 // doctrine — delisted ≠ removed, and never can be.
+// Operator: treasury view. Five tracked wallets with purpose labels:
+// - ant-holder (Solflare): holds the ArNS name; server never holds its key.
+// - ant-controller: signs/pays for ArNS record flips; server-held key.
+// - x402-upload: pays Arweave uploads (USDC on Base); FREHOLD_X402_KEY or publisher key.
+// - fee-destination: receives the 5% fee (POL on Polygon); FREHOLD_FEE_ADDRESS or publisher-derived.
+// - operator (Tangem): pure ops auth, never a money destination.
+app.get("/api/ops/wallets", async (c) => {
+  if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
+  const wallets: any[] = [];
+  const holder = process.env.FREHOLD_ANT_HOLDER ?? "";
+  if (holder) wallets.push({ id: "ant-holder", label: "ArNS holder (Solflare)",
+    chain: "solana", address: holder, purpose: "Holds the frehold.ar.io name. Server never has its key — fund/withdraw only from Solflare.",
+    balanceSol: null, canWithdraw: false });
+  // controller: derive its address from the keyfile (Solana pubkey of the keypair)
+  let ctrlAddr = "";
+  const antKeyfile = process.env.FREHOLD_ANT_KEYFILE ?? "";
+  if (antKeyfile) {
+    try {
+      const kf: number[] = JSON.parse(readFileSync(antKeyfile, "utf8"));
+      const { getPublicKeyAsync, createKeyPairSignerFromBytes } = await import("@solana/kit");
+      const signer = await createKeyPairSignerFromBytes(new Uint8Array(kf.slice(0, 64)));
+      ctrlAddr = signer.address;
+    } catch { /* keyfile unreadable -> omit */ }
+  }
+  // solana balances in parallel
+  const solSet = new Set([holder, ctrlAddr].filter(Boolean));
+  const solBal = new Map<string, number | null>();
+  await Promise.all([...solSet].map(async (a) => {
+    try {
+      const r = await fetch("https://api.mainnet-beta.solana.com", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getBalance", params: [a] }),
+      });
+      const j = await r.json();
+      solBal.set(a, j?.result?.value ? Number(BigInt(j.result.value) / 10n**6n) / 1e3 : 0);
+    } catch { solBal.set(a, null); }
+  }));
+  if (ctrlAddr) wallets.push({ id: "ant-controller", label: "ArNS controller",
+    chain: "solana", address: ctrlAddr, purpose: "Signs and pays for ArNS record changes (rent + fees). Server-held key; withdrawable from this panel.",
+    balanceSol: solBal.get(ctrlAddr) ?? null, canWithdraw: true });
+  if (holder) wallets[0].balanceSol = solBal.get(holder) ?? null;
+
+  // EVM side
+  const { privateKeyToAccount } = await import("viem/accounts");
+  const evmFeeKey = process.env.FREHOLD_X402_KEY ?? process.env.FREHOLD_PUBLISHER_KEY ?? "";
+  let x402Addr = "", feeAddr = feeDestination() ?? "";
+  if (evmFeeKey) { try { x402Addr = privateKeyToAccount(evmFeeKey.startsWith("0x") ? evmFeeKey : "0x" + evmFeeKey).address; } catch {} }
+  if (x402Addr && x402Addr.toLowerCase() === feeAddr.toLowerCase()) feeAddr = ""; // dedupe: same wallet, one row
+  // Polygon POL for fee destination
+  if (feeAddr) {
+    try {
+      const { createPublicClient, http } = await import("viem");
+      const { polygon } = await import("viem/chains");
+      const pc = createPublicClient({ chain: polygon, transport: http(rpcUrl) });
+      const b = await pc.getBalance({ address: feeAddr });
+      wallets.push({ id: "fee-destination", label: "Fee destination (5%)",
+        chain: "polygon", address: feeAddr, purpose: "Receives the platform fee in POL from each sale. " +
+          (process.env.FREHOLD_FEE_ADDRESS ? "Dedicated revenue wallet." : "Interim: falls back to the publisher-derived address until FREHOLD_FEE_ADDRESS is set."),
+        balancePol: Number(BigInt(b) / 10n**12n) / 1e6, canWithdraw: false });
+    } catch { wallets.push({ id: "fee-destination", label: "Fee destination (5%)", chain: "polygon", address: feeAddr, purpose: "RPC unreachable", balancePol: null, canWithdraw: false }); }
+  }
+  // USDC-on-Base for the x402 wallet (Arweave upload fuel) + its ETH for gas
+  if (x402Addr) {
+    let usdc: number | null = null, eth: number | null = null;
+    try {
+      const { createPublicClient, http } = await import("viem");
+      const { base } = await import("viem/chains");
+      const bc = createPublicClient({ chain: base, transport: http("https://mainnet.base.org") });
+      // USDC (native) on Base: 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
+      const usdRaw = await bc.readContract({ address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", abi: [{ name: "balanceOf", type: "function", stateMutability: "view", inputs: [{ name: "", type: "address" }], outputs: [{ name: "", type: "uint256" }] }], functionName: "balanceOf", args: [x402Addr] });
+      usdc = Number(BigInt(usdRaw as any)) / 1e6;
+      const ethRaw = await bc.getBalance({ address: x402Addr });
+      eth = Number(BigInt(ethRaw)) / 1e18;
+    } catch { /* RPC down -> nulls */ }
+    wallets.push({ id: "x402-upload", label: "Arweave upload wallet (x402)",
+      chain: "base", address: x402Addr, purpose: "Pays Turbo uploads in USDC-on-Base (~$0.19/deploy) and gas in ETH. Server-held key.",
+      balanceUsdc: usdc, balanceEth: eth, canWithdraw: false });
+  }
+  const op = process.env.FREHOLD_OPERATOR_EVM_ADDRESS ?? "";
+  if (op) wallets.push({ id: "operator", label: "Operator (Tangem)",
+    chain: "polygon", address: op, purpose: "Signs in to this ops panel. Pure auth — never a money destination.",
+    balancePol: null, canWithdraw: false });
+  try {
+    const { createPublicClient, http } = await import("viem");
+    const { polygon } = await import("viem/chains");
+    const pc = createPublicClient({ chain: polygon, transport: http(rpcUrl) });
+    const w = wallets.find((x) => x.id === "operator");
+    if (w) w.balancePol = Number(BigInt(await pc.getBalance({ address: op })) / 10n**12n) / 1e6;
+  } catch { /* optional */ }
+  return c.json({ wallets });
+});
+
+// Operator: send SOL from the CONTROLLER (server-held key) to any address.
+// Safety rails: ops session required, amount capped, controller floor kept.
+app.post("/api/ops/transfer", async (c) => {
+  if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
+  const { to, amountSol } = await c.req.json<{ to?: string; amountSol?: number }>();
+  const dest = (to ?? "").trim();
+  if (!dest || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(dest))
+    return c.json({ error: "valid Solana destination address required" }, 400);
+  const amt = Number(amountSol);
+  if (!(amt > 0) || amt > 1) return c.json({ error: "amount must be > 0 and <= 1 SOL per transfer" }, 400);
+  const antKeyfile = process.env.FREHOLD_ANT_KEYFILE ?? "";
+  if (!antKeyfile) return c.json({ error: "controller keyfile not configured" }, 500);
+  try {
+    const kf: number[] = JSON.parse(readFileSync(antKeyfile, "utf8"));
+    const { createSolanaRpc, createSolanaRpcSubscriptions, createKeyPairSignerFromBytes, address } = await import("@solana/kit");
+    const signer = await createKeyPairSignerFromBytes(new Uint8Array(kf.slice(0, 64)));
+    const rpc = createSolanaRpc("https://api.mainnet-beta.solana.com");
+    const rpcSubscriptions = createSolanaRpcSubscriptions("wss://api.mainnet-beta.solana.com");
+    const sender = signer.address;
+    const bal = await rpc.getBalance(sender).send();
+    const lam = BigInt(Math.round(amt * 1e9));
+    // floor: keep 0.01 SOL so the controller can keep flipping records
+    if (BigInt(bal.value) - lam < 10_000_000n)
+      return c.json({ error: "would leave the controller under its 0.01 SOL operating floor", balanceSol: Number(BigInt(bal.value) / 10n**6n) / 1e3 }, 400);
+    // Hand-built System Program TRANSFER (this kit version, pinned by
+    // @ar.io/sdk, ships no getTransferSolInstruction). Layout: program
+    // 11111111111111111111111111111111, discriminator u32 LE = 2, then u64 LE
+    // lamports. Keys: [source WRITABLE+SIGNER, destination WRITABLE].
+    const {
+      address: toAddress, AccountRole, getU32Encoder, getU64Encoder, appendTransactionMessageInstruction,
+      createTransactionMessage, setTransactionMessageFeePayer,
+      setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
+      sendAndConfirmTransactionFactory, getSignatureFromTransaction,
+    } = await import("@solana/kit");
+    const SYSTEM = toAddress("11111111111111111111111111111111");
+    const u32 = getU32Encoder();
+    const u64 = getU64Encoder();
+    const data = new Uint8Array(4 + 8);
+    data.set(u32.encode(2), 0);          // TRANSFER enum
+    data.set(u64.encode(lam), 4);        // lamports, little-endian u64
+    const transferIx = {
+      programAddress: SYSTEM,
+      accounts: [
+        // kit's AccountRole is an ENUM, not bitflags: WRITABLE_SIGNER = 3.
+        // No `signers` decoration — the kit resolves the signer via the
+        // message feePayer/roles; extra props on the meta confuse the walker.
+        { address: signer.address, role: AccountRole.WRITABLE_SIGNER },
+        { address: dest as any, role: AccountRole.WRITABLE },
+      ],
+      data,
+    };
+    const bh = await rpc.getLatestBlockhash().send();
+    const message = await setTransactionMessageFeePayer(
+      signer,
+      await setTransactionMessageLifetimeUsingBlockhash(bh.value, createTransactionMessage({ version: 0 })),
+    );
+    const tx = appendTransactionMessageInstruction(transferIx as any, message);
+    const signed = await signTransactionMessageWithSigners(tx);
+    const sig = getSignatureFromTransaction(signed);
+    const sendAndConfirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions });
+    await sendAndConfirm(signed, { commitment: "confirmed" });
+    return c.json({ ok: true, signature: sig });
+  } catch (e: any) { return c.json({ error: "transfer failed: " + (e?.message ?? e) }, 500); }
+});
+
 // Operator: list/approve/deny beta signups. Approval moves the email into the
 // verified list so they can finish email-door signup on the main site.
 app.post("/api/ops/signup/approve", async (c) => {
@@ -1555,6 +1810,7 @@ if (process.env.FREHOLD_DEPLOY_BETA === "1") {
         console.log("LIVE AT: https://beta_frehold.ar.io");
       } catch (e: any) {
         console.error("arns: undername pointing FAILED:", e?.message ?? e);
+        console.error("full:", JSON.stringify(e, Object.getOwnPropertyNames(e)).slice(0, 600));
         console.error("Set record 'beta' ->", up.id, "manually in the ar.io console.");
       }
     } else console.log("WARNING: ANT env not set — point 'beta' manually at " + up.id);
