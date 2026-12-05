@@ -76,3 +76,40 @@ export function avatarGradient(seedStr) {
   const hue = h % 360;
   return `linear-gradient(135deg, hsl(${hue} 65% 52%), hsl(${(hue + 60) % 360} 60% 38%))`;
 }
+
+// ---- Themed input dialog (replaces native prompt) -------------------------
+// Injects a modal once, reuses it. Theme-aware (CSS vars), Enter submits,
+// Esc/backdrop cancels. Returns null on cancel (like prompt), else the value.
+let _tpResolve = null;
+export function themedPrompt(titleText, initialValue = "", opts = {}) {
+  document.getElementById("tp-modal")?.remove();
+  const bg = document.createElement("div");
+  bg.id = "tp-modal";
+  bg.style.cssText = "position:fixed;inset:0;background:rgba(10,8,18,.45);display:flex;align-items:center;justify-content:center;z-index:9999;padding:1rem";
+  bg.innerHTML = `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1.3rem 1.4rem;width:min(26rem,94vw);box-shadow:0 12px 40px rgba(0,0,0,.25)">
+      <div style="font-weight:600;margin-bottom:.2rem">${opts.label ?? ""}</div>
+      <p style="color:var(--soft);font-size:.82rem;margin:0 0 .8rem">${opts.hint ?? ""}</p>
+      <input id="tp-input" value="${(initialValue ?? "").toString().replace(/"/g, "&quot;")}"
+        ${opts.type ? `type="${opts.type}"` : ""}
+        style="width:100%;font:inherit;padding:.6rem .7rem;border:1px solid var(--border);border-radius:8px;background:var(--paper);color:var(--ink);outline:none;margin-bottom:1rem">
+      <div style="display:flex;gap:.6rem;justify-content:flex-end">
+        <button id="tp-cancel" class="ghost" style="font:inherit">Cancel</button>
+        <button id="tp-ok" style="font:inherit;background:var(--accent);color:var(--paper);border:1px solid var(--accent);border-radius:8px;padding:.45rem 1.1rem;cursor:pointer;font-weight:600">${opts.okText ?? "Confirm"}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(bg);
+  const input = bg.querySelector("#tp-input");
+  input.focus(); input.select();
+  return new Promise((resolve) => {
+    _tpResolve = resolve;
+    const done = (v) => { bg.remove(); _tpResolve = null; resolve(v); };
+    bg.querySelector("#tp-ok").onclick = () => done(input.value);
+    bg.querySelector("#tp-cancel").onclick = () => done(null);
+    bg.onclick = (e) => { if (e.target === bg) done(null); };
+    input.onkeydown = (e) => {
+      if (e.key === "Enter") done(input.value);
+      if (e.key === "Escape") done(null);
+    };
+  });
+}

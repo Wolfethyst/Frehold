@@ -1,17 +1,17 @@
 import { readerParagraphs } from "./player.js";
 // View switching + the five views: store, library, account, dashboard.
 // Each sub-view lives in its own module; this file only routes.
-import { escapeHtml as eh, coverStyle, initial, api} from "./helpers.js";
+;
 // Many call sites use the full name; keep both available.
 const escapeHtml = eh;
 import { avatarGradient, THEMES, setTheme, getTheme } from "./helpers.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
-import { getFollows, isFollowing } from "./helpers.js";
+import { themedPrompt,  getFollows, isFollowing } from "./helpers.js";
 import { state, SESSION_PROOF, sessionProofValid } from "./state.js";
 import { connectWallet } from "./wallet.js";
 import { startStudioTour } from "./tutorial.js";
-import { saveProfile, repriceTitle, saveCollection, myAddress } from "./followsync.js";
+import { saveProfile, repriceTitle, renameTitle, saveCollection, myAddress } from "./followsync.js";
 
 export function show(name) {
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
@@ -478,6 +478,7 @@ async function studioTitles() {
         <div class="meta"><b>${escapeHtml(t.title)}</b>
           <span>$${t.priceUsd.toFixed(2)} · live on the store</span></div>
         <div class="rowbtns">
+          <button class="ghost" onclick="window.renameUI('${t.id}')">Rename</button>
           <button class="ghost" onclick="window.repriceUI('${t.id}',${t.priceUsd})">Reprice</button>
           <button class="ghost" onclick="window.creatorPage('${(t.creatorAddress ?? state.walletAddr).toLowerCase()}')">Public page</button>
         </div>
@@ -510,8 +511,11 @@ window.saveProfileUI = async () => {
   } catch (e) { alert(e.message); }
 };
 
-window.renameUI = async (id, current) => {
-  const nt = prompt("Rename title:", current);
+window.renameUI = async (id) => {
+  const row = await (await fetch(api("/api/creator/titles/" + state.walletAddr))).json().catch(() => ({ titles: [] }));
+  const t = (row.titles ?? []).find((x) => x.id === id);
+  const current = t?.title ?? "";
+  const nt = await themedPrompt("", current, { label: "Rename title", hint: "Buyers' copies are untouched — this changes the store listing.", okText: "Rename" });
   if (!nt || nt === current) return;
   try {
     await renameTitle(id, nt);
@@ -520,7 +524,10 @@ window.renameUI = async (id, current) => {
 };
 
 window.repriceUI = async (titleId, current) => {
-  const inp = prompt("New price (USD). You can reprice anytime; prices only ever change because you changed them.", String(current));
+  const inp = await themedPrompt("", String(current), {
+    label: "New price (USD)",
+    hint: "You can reprice anytime — prices only ever change because you changed them.",
+    okText: "Set price", type: "number" });
   if (inp === null) return;
   const price = Number(inp);
   if (!(price >= 0 && price <= 1000)) { alert("Price must be 0-1000."); return; }
