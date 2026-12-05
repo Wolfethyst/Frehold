@@ -13,8 +13,32 @@ export function markConnected(addr) {
   setWallet(state.provider, addr);
   const btn = document.getElementById("btn-connect");
   btn.classList.add("connected");
-  btn.textContent = addr.slice(0, 6) + "…" + addr.slice(-4);
+  // Storefront posture: show the pen name when one exists; address as fallback.
+  refreshHeaderIdentity(addr);
   closeWalletModal();
+}
+
+// Top-right identity: pen name if the creator set one (fetch + cache), else
+// the truncated address. Refreshed on sign-in and after profile saves.
+const PEN_CACHE = "__frehold_pen_cache";
+export async function refreshHeaderIdentity(addr) {
+  const btn = document.getElementById("btn-connect");
+  if (!btn || !addr) return;
+  btn.textContent = addr.slice(0, 6) + "…" + addr.slice(-4);
+  try {
+    let name = null;
+    const cached = JSON.parse(sessionStorage.getItem(PEN_CACHE) ?? "null");
+    if (cached && cached.addr === addr.toLowerCase() && Date.now() - cached.ts < 60000) name = cached.name;
+    else {
+      const r = await fetch(api("/api/creator/titles/" + addr));
+      if (r.ok) {
+        const j = await r.json();
+        name = j.name ?? null;
+        sessionStorage.setItem(PEN_CACHE, JSON.stringify({ addr: addr.toLowerCase(), name, ts: Date.now() }));
+      }
+    }
+    if (name) btn.textContent = name;
+  } catch { /* RPC hiccup -> keep the address */ }
 }
 export function openWalletModal() {
   if (state.walletAddr) { show("account"); return; }
@@ -207,9 +231,17 @@ export async function emailDoorGo() {
       await activateInvisibleWallet(keyObj, email);
     } else {
       hint.textContent = "Setting up your account…";
+      // Storefront rule: every account gets a name. Collect it now, submit it
+      // with the escrow save so the profile exists from the first sign-in.
+      const penName = (window.__pendingPenName ?? "").trim();
+      if (!penName || !/^[a-zA-Z0-9 ._\-'()]{1,60}$/.test(penName)) {
+        hint.textContent = "Please enter the name your readers will see (pen name).";
+        return;
+      }
+      window.__pendingPenName = null;
       const S = await import("/frehold-signer.js");
       const privateKey = S.generatePrivateKey();
-      const keyObj = { privateKey };
+      const keyObj = { privateKey, penName };
       const blob = await encryptWithPin(keyObj, pin);
       // check string lets future rotations prove PIN knowledge without the server seeing the PIN
       const probe = await encryptWithPin({ ok: true }, pin);

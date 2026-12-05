@@ -507,6 +507,10 @@ window.saveProfileUI = async () => {
   try {
     await saveProfile(document.getElementById("prof-name").value.trim(),
       document.getElementById("prof-tagline").value.trim() || undefined);
+    // Update the top-right button with the (possibly new) pen name.
+    const { refreshHeaderIdentity } = await import("./wallet.js");
+    await refreshHeaderIdentity(state_walletAddr());
+    msg("Saved. Your public page and the store now show your name.");
   } catch (e) { alert(e.message); }
 };
 

@@ -32,7 +32,7 @@ app.use("*", cors({
   // call the API cross-origin. Origins are configurable; default: allow the
   // ArNS name and localhost for development.
   origin: (process.env.FREHOLD_CORS_ORIGINS ??
-    "https://frehold.ar.io,https://ops_frehold.ar.io,http://localhost:8787,https://frehold.fly.dev").split(","),
+    "https://frehold.ar.io,https://ops_frehold.ar.io,https://beta_frehold.ar.io,http://localhost:8787,https://frehold.fly.dev").split(","),
   allowMethods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
   // Authorization: the ops dashboard sends Bearer session tokens from
   // ops_frehold.ar.io; without listing the header, the preflight 405s.
@@ -916,8 +916,8 @@ const code6 = () => String(Math.floor(100000 + Math.random() * 900000));
 
 async function betaDb(): Promise<{ verified: string[]; pending: Record<string, any> }> {
   const p = resolvePath(DATA_ROOT, "beta.json");
-  try { return JSON.parse(await rf(p, "utf8")); }
-  catch { return { verified: [], pending: {} }; }
+  try { const db = JSON.parse(await rf(p, "utf8")); db.signups ??= {}; return db; }
+  catch { return { verified: [], pending: {}, signups: {} }; }
 }
 const betaSave = (db: any) =>
   wf(resolvePath(DATA_ROOT, "beta.json"), JSON.stringify(db, null, 2));
@@ -953,6 +953,22 @@ app.post("/api/beta/verify", async (c) => {
   }
   delete db.pending[e];
   if (!db.verified.includes(e)) db.verified.push(e);
+  await betaSave(db);
+  return c.json({ ok: true });
+});
+
+// Public signup (beta_frehold.ar.io): email + REQUIRED pen name. Creates a
+// pending signup the operator approves or denies from the ops panel. Approval
+// = email joins the verified list (lets them finish the email-door signup).
+app.post("/api/beta/signup", async (c) => {
+  const { email, penName } = await c.req.json<{ email?: string; penName?: string }>();
+  const e = (email ?? "").toLowerCase().trim();
+  if (!e || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))
+    return c.json({ error: "valid email required" }, 422);
+  if (!penName || !/^[a-zA-Z0-9 ._\-'()]{1,60}$/.test(penName.trim()))
+    return c.json({ error: "pen name required (letters, spaces, and ._'-() up to 60 chars)" }, 422);
+  const db = await betaDb();
+  db.signups[e] = { penName: penName.trim(), ts: Date.now(), status: "pending" };
   await betaSave(db);
   return c.json({ ok: true });
 });
@@ -1223,6 +1239,11 @@ app.get("/api/ops/overview", async (c) => {
   }
   return c.json({
     operatorWallets: OPERATOR_WALLETS,
+    // Beta pipeline: pending signups + verified-email count
+    beta: { signups: Object.entries((await betaDb()).signups ?? {})
+        .map(([email, v]: any) => ({ email, ...v })),
+      verifiedCount: (await betaDb()).verified.length },
+    operatorWallets: OPERATOR_WALLETS,
     feeBalancePol: feeBalWei ? Number(BigInt(feeBalWei) / 10n**12n) / 1e6 : null,
     catalog: {
       total: cat.titles.length,
@@ -1240,6 +1261,60 @@ app.get("/api/ops/overview", async (c) => {
 // sale path. Buyer libraries are structurally untouched: content keys are
 // client-held, purchased bytes live immutably on Arweave. This is the
 // doctrine — delisted ≠ removed, and never can be.
+// Operator: list/approve/deny beta signups. Approval moves the email into the
+// verified list so they can finish email-door signup on the main site.
+app.post("/api/ops/signup/approve", async (c) => {
+  if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
+  const { email } = await c.req.json<{ email?: string }>();
+  const e = (email ?? "").toLowerCase().trim();
+  const db = await betaDb();
+  if (!db.signups[e]) return c.json({ error: "no such signup" }, 404);
+  if (!db.verified.includes(e)) db.verified.push(e);
+  db.signups[e].status = "approved";
+  db.signups[e].decidedAt = Date.now();
+  await betaSave(db);
+  return c.json({ ok: true });
+});
+app.post("/api/ops/signup/deny", async (c) => {
+  if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
+  const { email } = await c.req.json<{ email?: string }>();
+  const e = (email ?? "").toLowerCase().trim();
+  const db = await betaDb();
+  if (!db.signups[e]) return c.json({ error: "no such signup" }, 404);
+  db.signups[e].status = "denied";
+  db.signups[e].decidedAt = Date.now();
+  await betaSave(db);
+  return c.json({ ok: true });
+});
+
+// Operator: manual allowlist — add an email (beta-verified) or a wallet
+// address (creator allowlist, creators.json).
+app.post("/api/ops/allowlist", async (c) => {
+  if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
+  const { email, address } = await c.req.json<{ email?: string; address?: string }>();
+  const e = (email ?? "").toLowerCase().trim();
+  const a = (address ?? "").toLowerCase().trim();
+  if (!e && !(a && /^0x[0-9a-f]{40}$/.test(a)))
+    return c.json({ error: "provide an email or a 0x… wallet address" }, 400);
+  if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))
+    return c.json({ error: "invalid email" }, 400);
+  if (e) {
+    const db = await betaDb();
+    if (!db.verified.includes(e)) db.verified.push(e);
+    await betaSave(db);
+    return c.json({ ok: true, added: "email", email: e });
+  }
+  const p = resolvePath(DATA_ROOT, "creators.json");
+  let list: any[] = [];
+  try { list = JSON.parse(await rf(p, "utf8")); } catch {}
+  const norm = (x: any) => (typeof x === "string" ? x : x?.address ?? "").toLowerCase();
+  if (list.some((x) => norm(x) === a))
+    return c.json({ ok: true, added: "address", address: a, already: true });
+  list.push(a);
+  await wf(p, JSON.stringify(list, null, 2));
+  return c.json({ ok: true, added: "address", address: a });
+});
+
 app.post("/api/ops/delist", async (c) => {
   if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
   const { titleId, reason } = await c.req.json<{ titleId: string; reason?: string }>();
@@ -1443,6 +1518,48 @@ if (process.env.FREHOLD_DEPLOY_OPS === "1") {
     }
     process.exit(0);
   })().catch((e) => { console.error(e); process.exit(1); });
+}
+
+// FREHOLD_DEPLOY_BETA=1: upload public/signup.html as ONE data item, then
+// point the ANT undername "beta" at it. Result: beta_frehold.ar.io
+if (process.env.FREHOLD_DEPLOY_BETA === "1") {
+  (async () => {
+    const turbo = await getTurboClient();
+    if (!turbo) { console.error("deploy-beta: no Arweave keyfile configured"); process.exit(1); }
+    const html = (await rf(resolvePath(process.cwd(), new URL("../public/signup.html", import.meta.url).pathname))).toString("utf8");
+    const up = await turbo.uploadFile({
+      fileStreamFactory: () => Buffer.from(html),
+      fileSizeFactory: () => Buffer.byteLength(html),
+      fundingMode: await x402Funding(),
+      dataItemOpts: { tags: [
+        { name: "Content-Type", value: "text/html" },
+        { name: "App-Name", value: "Frehold" },
+        { name: "Frehold-Type", value: "beta-signup" },
+      ] },
+    });
+    console.log("SIGNUP PAGE TXID:", up.id);
+    const antProcess2 = process.env.FREHOLD_ANT_PROCESS ?? "";
+    const antKeyfile2 = process.env.FREHOLD_ANT_KEYFILE ?? "";
+    if (antProcess2 && antKeyfile2) {
+      try {
+        const { SolanaANTWriteable } = await import("@ar.io/sdk");
+        const { createSolanaRpc, createSolanaRpcSubscriptions, createKeyPairSignerFromBytes } = await import("@solana/kit");
+        const keyfile: number[] = JSON.parse(readFileSync(antKeyfile2, "utf8"));
+        const signer = await createKeyPairSignerFromBytes(new Uint8Array(keyfile.slice(0, 64)));
+        const rpc = createSolanaRpc("https://api.mainnet-beta.solana.com");
+        const rpcSubscriptions = createSolanaRpcSubscriptions("wss://api.mainnet-beta.solana.com");
+        const ant = new SolanaANTWriteable({ rpc, rpcSubscriptions, processId: antProcess2, signer });
+        const ttl = Math.min(Math.max(Number(process.env.FREHOLD_ANT_TTL ?? 3600), 60), 86400);
+        await ant.setRecord({ undername: "beta", transactionId: up.id, ttlSeconds: ttl });
+        console.log("arns: undername 'beta' pointed at", up.id);
+        console.log("LIVE AT: https://beta_frehold.ar.io");
+      } catch (e: any) {
+        console.error("arns: undername pointing FAILED:", e?.message ?? e);
+        console.error("Set record 'beta' ->", up.id, "manually in the ar.io console.");
+      }
+    } else console.log("WARNING: ANT env not set — point 'beta' manually at " + up.id);
+    process.exit(0);
+  })().catch((e: any) => { console.error("deploy-beta failed:", e?.message ?? e); process.exit(1); });
 }
 
 if (process.env.FREHOLD_DEPLOY_STOREFRONT === "1") {

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frehold — Beta Signup</title>
+<script>
+  // The identity API lives elsewhere; baked at deploy time, same rule as ops.
+  window.FREHOLD_API = "https://frehold.fly.dev";
+</script>
+<style>
+  :root {
+    --ink:#16131c; --paper:#faf9f6; --surface:#ffffff;
+    --accent:#5b46e0; --accent-press:#4a38c7;
+    --border:#e7e3ee; --soft:#7a7488; --wash:#f3f1f9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+    background:var(--paper); color:var(--ink);
+    font: 16px/1.55 Georgia, "Times New Roman", serif;
+    padding: 2rem 1rem;
+  }
+  .card {
+    background:var(--surface); border:1px solid var(--border); border-radius:14px;
+    padding:2.2rem 2.4rem; width:min(30rem, 100%);
+    box-shadow: 0 8px 30px rgba(20,15,40,.06);
+  }
+  .crest { display:inline-flex; align-items:center; gap:.4rem; font-size:.72rem;
+    letter-spacing:.08em; color:var(--soft); text-transform:uppercase; margin-bottom:.8rem; }
+  .crest .dot { width:7px; height:7px; border-radius:50%; background:var(--accent); }
+  h1 { font-size:1.7rem; margin:.1rem 0 .3rem; font-weight:600; }
+  .sub { color:var(--soft); margin:0 0 1.4rem; font-size:.92rem; }
+  label { display:block; font-size:.8rem; color:var(--soft); margin:.9rem 0 .3rem; }
+  input {
+    width:100%; font:inherit; padding:.65rem .8rem; border:1px solid var(--border);
+    border-radius:10px; background:var(--paper); color:var(--ink); outline:none;
+  }
+  input:focus { border-color: var(--accent); }
+  .req { color:#b3452e; }
+  button {
+    width:100%; margin-top:1.4rem; font:inherit; font-weight:600; cursor:pointer;
+    padding:.7rem; border:none; border-radius:10px;
+    background:var(--accent); color:#fff;
+  }
+  button:hover { background:var(--accent-press); }
+  button:disabled { opacity:.6; cursor:default; }
+  .hint { font-size:.8rem; color:var(--soft); margin-top:1rem; min-height:1.2em; }
+  .ok { color:#2e7d4f; }
+  .err { color:#b3452e; }
+  .foot { margin-top:1.6rem; font-size:.75rem; color:var(--soft); text-align:center; }
+  .foot a { color:var(--accent); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="crest"><span class="dot"></span> permanent · non-revocable · yours</div>
+    <h1>Join the Frehold beta</h1>
+    <p class="sub">Frehold is a store where the things you buy are yours — really yours, permanently. We're letting people in gradually. Leave your details and we'll be in touch.</p>
+
+    <form id="f" onsubmit="return go(event)">
+      <label for="pen">Pen name <span class="req">*</span></label>
+      <input id="pen" type="text" maxlength="60" placeholder="The name your readers will see" required autocomplete="nickname">
+      <label for="em">Email <span class="req">*</span></label>
+      <input id="em" type="email" maxlength="120" placeholder="you@example.com" required autocomplete="email">
+      <button id="go" type="submit">Request early access</button>
+    </form>
+    <p class="hint" id="hint"></p>
+
+    <div class="foot">
+      Already approved? <a href="https://frehold.ar.io/">Head to the store</a> and sign in with this email.
+    </div>
+  </div>
+
+<script>
+async function go(ev) {
+  ev.preventDefault();
+  const hint = document.getElementById("hint");
+  const btn = document.getElementById("go");
+  const penName = document.getElementById("pen").value.trim();
+  const email = document.getElementById("em").value.trim();
+  if (!penName || !email) { hint.className="hint err"; hint.textContent = "Both fields are required."; return false; }
+  btn.disabled = true; hint.className="hint"; hint.textContent = "Sending…";
+  try {
+    const r = await fetch(window.FREHOLD_API + "/api/beta/signup", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, penName }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { hint.className="hint err"; hint.textContent = j.error ?? ("Signup failed (" + r.status + ")"); btn.disabled = false; return false; }
+    hint.className="hint ok";
+    hint.textContent = "Thanks, " + penName + " — you're on the list. We'll approve signups in waves; watch your inbox.";
+    btn.textContent = "Requested ✓";
+  } catch (e) {
+    hint.className="hint err"; hint.textContent = "Network problem: " + (e.message ?? e); btn.disabled = false;
+  }
+  return false;
+}
+</script>
+</body>
+</html>

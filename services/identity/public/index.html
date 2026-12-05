@@ -415,11 +415,13 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
       <div>Email &amp; PIN <small>the simplest way in, recommended for most people</small></div>
     </button>
     <div class="wcbox" id="emailbox">
+      <input type="text" id="penname-input" placeholder="Pen name (the name readers see)" autocomplete="nickname"
+        style="width:100%;border:1px solid var(--border);border-radius:10px;padding:.6rem .8rem;font:inherit;margin-bottom:.4rem">
       <input type="text" id="email-input" placeholder="you@example.com" autocomplete="email"
         style="width:100%;border:1px solid var(--border);border-radius:10px;padding:.6rem .8rem;font:inherit;margin-bottom:.4rem">
       <input type="password" id="pin-input" placeholder="PIN or passphrase" autocomplete="off"
         style="width:100%;border:1px solid var(--border);border-radius:10px;padding:.6rem .8rem;font:inherit;margin-bottom:.4rem">
-      <button class="buy" style="width:100%" onclick="emailDoorGo()" id="emailgo">Continue</button>
+      <button class="buy" style="width:100%" onclick="window.__pendingPenName=document.getElementById('penname-input').value; emailDoorGo()" id="emailgo">Continue</button>
       <p class="hint" id="emailhint">New here? This creates your account. Returning? This signs you back in.</p>
     </div>
     <button class="wopt" onclick="connectWC()">

@@ -39,6 +39,11 @@
   #err { color:var(--danger); font-size:.85rem; margin-top:1rem; min-height:1.2rem; }
   .doctrine { border:1px solid var(--border); background:var(--wash); border-radius:var(--radius); padding:1rem 1.2rem; font-size:.85rem; color:var(--soft); margin:1.6rem 0; }
   .doctrine b { color:var(--ink); }
+  button.mini { font:inherit; font-size:.78rem; padding:.35rem .7rem; background:#1e1a2b; color:#d8d4e0; border:1px solid #35304a; border-radius:7px; cursor:pointer; }
+  button.mini:hover { background:#2a2540; }
+  .pill.wait { background:#3a3050; color:#e0d8f0; }
+  .pill.approved { background:#1e3a2e; color:#9fd8b4; }
+  .pill.denied { background:#3a2020; color:#e0a0a0; }
 </style>
 </head>
 <body>
@@ -73,6 +78,23 @@
   <h2 style="margin:1.4rem 0 .6rem">Titles</h2>
   <table><thead><tr><th>Title</th><th>Price</th><th>Creator</th><th>Status</th><th></th></tr></thead>
   <tbody id="titles"></tbody></table>
+
+  <div class="label" style="margin-top:1.6rem">Beta signups <span class="count" id="beta-count">0</span></div>
+  <table>
+    <thead><tr><th>Email</th><th>Pen name</th><th>Status</th><th>Requested</th><th></th></tr></thead>
+    <tbody id="signup-rows"></tbody>
+  </table>
+
+  <div class="label" style="margin-top:1.6rem">Manual allowlist</div>
+  <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.6rem">
+    <input id="al-email" type="email" placeholder="email@example.com" style="flex:1;min-width:14rem">
+    <button onclick="opsAllowEmail()" class="mini">Allow email</button>
+  </div>
+  <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+    <input id="al-addr" placeholder="0x… wallet address" style="flex:1;min-width:14rem">
+    <button onclick="opsAllowAddress()" class="mini">Allow address</button>
+  </div>
+  <p class="note" id="al-note" style="margin-top:.4rem"></p>
 </div>
 
 <script type="module">
@@ -191,6 +213,27 @@ async function opsFetch(path, opts = {}) {
   });
 }
 
+async function opsApprove(email) {
+  const r = await opsFetch("/api/ops/signup/approve", { method: "POST", body: JSON.stringify({ email }) });
+  if (r.ok) loadPanel(); else alert("Approve failed");
+}
+async function opsDeny(email) {
+  const r = await opsFetch("/api/ops/signup/deny", { method: "POST", body: JSON.stringify({ email }) });
+  if (r.ok) loadPanel(); else alert("Deny failed");
+}
+async function opsAllowEmail() {
+  const v = document.getElementById("al-email").value.trim();
+  const r = await opsFetch("/api/ops/allowlist", { method: "POST", body: JSON.stringify({ email: v }) });
+  document.getElementById("al-note").textContent = r.ok ? "Email allowed ✓" : "Failed: " + r.status;
+  if (r.ok) document.getElementById("al-email").value = "";
+}
+async function opsAllowAddress() {
+  const v = document.getElementById("al-addr").value.trim();
+  const r = await opsFetch("/api/ops/allowlist", { method: "POST", body: JSON.stringify({ address: v }) });
+  document.getElementById("al-note").textContent = r.ok ? "Address allowed ✓" : "Failed: " + r.status;
+  if (r.ok) document.getElementById("al-addr").value = "";
+}
+
 async function loadPanel() {
   const r = await opsFetch("/api/ops/overview");
   if (r.status === 401) { localStorage.removeItem("frehold.ops.token"); showGate(); return; }
@@ -206,6 +249,19 @@ async function loadPanel() {
   document.getElementById("cat-listed").textContent = j.catalog.total - j.catalog.delisted;
   document.getElementById("cat-total").textContent = j.catalog.total + " total";
   document.getElementById("cat-delisted").textContent = j.catalog.delisted;
+  // Beta signups
+  const rows = document.getElementById("signup-rows");
+  document.getElementById("beta-count").textContent = (j.beta?.signups ?? []).length;
+  rows.innerHTML = (j.beta?.signups ?? []).map((su) => `
+    <tr>
+      <td>${su.email}</td><td>${su.penName ?? "—"}</td>
+      <td><span class="pill ${su.status}">${su.status}</span></td>
+      <td>${su.ts ? new Date(su.ts).toLocaleDateString() : "—"}</td>
+      <td>${su.status === "pending"
+        ? `<button class="mini" onclick="opsApprove('${su.email}')">Approve</button>
+           <button class="mini" onclick="opsDeny('${su.email}')">Deny</button>`
+        : ""}</td>
+    </tr>`).join("") || `<tr><td colspan="5" style="opacity:.6">No signups yet.</td></tr>`;
   document.getElementById("pay-count").textContent = j.payments.count;
   document.getElementById("titles").innerHTML = j.catalog.titles.map((t) => `
     <tr class="${t.delisted ? "delisted" : ""}">
