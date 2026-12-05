@@ -1,13 +1,13 @@
-import { readerParagraphs } from "./player.js";
 // View switching + the five views: store, library, account, dashboard.
 // Each sub-view lives in its own module; this file only routes.
-;
+import { readerParagraphs } from "./player.js";
+
 // Many call sites use the full name; keep both available.
 const escapeHtml = eh;
 import { avatarGradient, THEMES, setTheme, getTheme } from "./helpers.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
-import { themedPrompt,  getFollows, isFollowing } from "./helpers.js";
+import { themedPrompt, escapeHtml as eh, getFollows, isFollowing } from "./helpers.js";
 import { state, SESSION_PROOF, sessionProofValid } from "./state.js";
 import { connectWallet } from "./wallet.js";
 import { startStudioTour } from "./tutorial.js";
