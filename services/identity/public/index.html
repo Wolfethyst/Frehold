@@ -149,6 +149,18 @@ button.ghost { background:none; border:1px solid var(--border); border-radius:8p
   transition:all .15s; }
 button.ghost:hover { border-color:var(--ink); }
 
+/* Cover picker: same visual affordance as the file dropzone */
+#pub-coverbox {
+  border:2px dashed var(--border); border-radius:var(--radius);
+  padding:.9rem 1rem; text-align:center; cursor:pointer;
+  color:var(--soft); font-size:.85rem; transition:border-color .15s, color .15s;
+  display:flex; gap:.6rem; align-items:center; justify-content:center; flex-wrap:wrap;
+}
+#pub-coverbox:hover { border-color:var(--accent); color:var(--ink); }
+#pub-coverbox.has { border-style:solid; border-color:var(--accent); color:var(--ink); }
+#pub-coverbox.drag { border-color:var(--accent); background:var(--wash); }
+#pub-coverbox img { border-radius:6px; }
+
 /* Publish dropzone: an actual visible, interactive target */
 #pub-filebox {
   border:2px dashed var(--border); border-radius:var(--radius);
@@ -273,6 +285,18 @@ button.followbtn.on { background:var(--wash); border-color:var(--border); color:
 button.ghost { background:none; border:1px solid var(--border); cursor:pointer; color:var(--ink);
   padding:.5rem 1rem; border-radius:8px; font:inherit; font-size:.84rem; transition:all .15s; }
 button.ghost:hover { border-color:var(--ink); }
+
+/* Cover picker: same visual affordance as the file dropzone */
+#pub-coverbox {
+  border:2px dashed var(--border); border-radius:var(--radius);
+  padding:.9rem 1rem; text-align:center; cursor:pointer;
+  color:var(--soft); font-size:.85rem; transition:border-color .15s, color .15s;
+  display:flex; gap:.6rem; align-items:center; justify-content:center; flex-wrap:wrap;
+}
+#pub-coverbox:hover { border-color:var(--accent); color:var(--ink); }
+#pub-coverbox.has { border-style:solid; border-color:var(--accent); color:var(--ink); }
+#pub-coverbox.drag { border-color:var(--accent); background:var(--wash); }
+#pub-coverbox img { border-radius:6px; }
 
 /* Publish dropzone: an actual visible, interactive target */
 #pub-filebox {

@@ -7,7 +7,7 @@ const escapeHtml = eh;
 import { avatarGradient, THEMES, setTheme, getTheme } from "./helpers.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
-import { api, themedPrompt, escapeHtml as eh, getFollows, isFollowing, initial, coverStyle, toggleFollow } from "./helpers.js";
+import { msg, api, themedPrompt, escapeHtml as eh, getFollows, isFollowing, initial, coverStyle, toggleFollow } from "./helpers.js";
 import { state, SESSION_PROOF, sessionProofValid } from "./state.js";
 import { connectWallet } from "./wallet.js";
 import { startStudioTour } from "./tutorial.js";
@@ -397,7 +397,6 @@ export async function renderDashboard() {
 
         <label style="margin-top:1rem">Keeping clean records (the 10-minute habit)</label>
         <p class="sub" style="line-height:1.5">Once a month: export your earnings ledger (Royalties tab), note the USDC price that day (for stablecoins, the dollar value you received is the anchor number), save both. That's the entire burden. At year-end, hand the file to your accountant or upload it to a crypto tax tool. Because your earnings are on-chain, <b>you can always reconstruct history even if you lose your local files</b> — permanence is good bookkeeping.</p>
-      <div class="tabpane" </div>
       </div>
       </div>
       <div class="tabpane" id="pane-account" hidden></div>
@@ -452,6 +451,15 @@ export async function renderDashboard() {
     } else coverbox.textContent = "No cover chosen — your work gets a generated gradient. Click to pick an image.";
   };
   coverbox.onclick = () => coverInput.click();
+  coverbox.ondragover = (e) => { e.preventDefault(); coverbox.classList.add("drag"); };
+  coverbox.ondragleave = () => coverbox.classList.remove("drag");
+  coverbox.ondrop = (e) => {
+    e.preventDefault(); coverbox.classList.remove("drag");
+    const f = e.dataTransfer.files[0] ?? null;
+    if (!f) return;
+    if (f.size > 2_000_000) { msg("Cover too large — 2 MB max."); return; }
+    window.PENDING_COVER = f; syncCoverbox();
+  };
   coverInput.addEventListener("change", (e) => {
     const f = e.target.files[0] ?? null;
     if (f && f.size > 2_000_000) { msg("Cover too large — 2 MB max."); e.target.value = ""; return; }
