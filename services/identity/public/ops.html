@@ -75,18 +75,39 @@ const API = window.location.hostname === "frehold.fly.dev" ||
   ? "" : "https://frehold.fly.dev";
 let TOKEN = null;
 
+// EIP-6963 multi-wallet discovery: hardware wallets (Tangem extension) and any
+// injected wallet announce themselves here. Falls back to window.ethereum
+// (covers Tangem's mobile in-app browser and classic injections).
+const OPS_PROVIDERS = [];
+window.addEventListener("eip6963:announceProvider", (e) => {
+  OPS_PROVIDERS.push(e.detail);
+});
+window.dispatchEvent(new Event("eip6963:requestProvider"));
+
+function pickProvider() {
+  if (OPS_PROVIDERS.length === 0) return window.ethereum ?? null;
+  if (OPS_PROVIDERS.length === 1) return OPS_PROVIDERS[0].provider;
+  // multiple: prefer Tangem if present, else let the user choose by name
+  const tangem = OPS_PROVIDERS.find((p) => /tangem/i.test(p.info.name));
+  if (tangem) return tangem.provider;
+  const names = OPS_PROVIDERS.map((p) => p.info.name).join(" / ");
+  const choice = prompt("Multiple wallets found: " + names + "\nType one to use:");
+  const hit = OPS_PROVIDERS.find((p) => p.info.name.toLowerCase().includes((choice ?? "").toLowerCase()));
+  return (hit ?? OPS_PROVIDERS[0]).provider;
+}
+
 async function opsSignIn() {
   const err = document.getElementById("err");
   err.textContent = "";
   try {
     let addr = null, provider = null;
-    if (window.ethereum) { provider = window.ethereum;
-      const accs = await provider.request({ method: "eth_requestAccounts" });
-      addr = accs[0];
-    } else {
-      err.textContent = "No EVM wallet detected. Install MetaMask or use a wallet browser.";
+    provider = pickProvider();
+    if (!provider) {
+      err.textContent = "No EVM wallet detected. Install the Tangem browser extension (desktop) or open this page in Tangem's in-app browser (mobile).";
       return;
     }
+    const accs = await provider.request({ method: "eth_requestAccounts" });
+    addr = accs[0];
     const win = Math.floor(Date.now() / 3_600_000);
     const message = "frehold-ops:v1:" + addr.toLowerCase() + ":" + win;
     const sig = await provider.request({ method: "personal_sign", params: [message, addr] });
