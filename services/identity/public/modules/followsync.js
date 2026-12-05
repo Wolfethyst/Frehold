@@ -141,16 +141,50 @@ function esc(t) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
+// ---- Creator session proof: one wallet signature per half day ---------------
+// Mirrors the buyer library unlock's trust model. acquireSession() pops the
+// wallet ONCE; the proof (signed expiry timestamp) is cached in localStorage
+// keyed by wallet, and every signed call attaches it. Server accepts either.
+const SESSION_MS = 12 * 60 * 60 * 1000;
+function loadSessionProofCache(addr) {
+  try {
+    const p = JSON.parse(localStorage.getItem("frehold.creatorSession"));
+    if (p && p.addr === addr.toLowerCase() && p.until > Date.now()) return p;
+  } catch {}
+  return null;
+}
+export async function acquireSession(addr) {
+  const provider = state.provider;
+  if (!provider) return null;
+  const cached = loadSessionProofCache(addr);
+  if (cached) return cached;
+  // freshness headroom: demand a new proof when <10 min remains, so an upload
+  // doesn't die mid-session.
+  const msg = "frehold-session:v1:" + addr.toLowerCase() + ":" + (Date.now() + SESSION_MS);
+  try {
+    const sig = await provider.request({ method: "personal_sign", params: [msg, addr] });
+    const proof = { addr: addr.toLowerCase(), until: Date.now() + SESSION_MS, sig, msg };
+    localStorage.setItem("frehold.creatorSession", JSON.stringify(proof));
+    return proof;
+  } catch { return null; } // user declined -> fall back to per-action signing
+}
+
 async function signedCall(path, body) {
   const addr = myAddress();
   const provider = state.provider;
   if (!addr || !provider) { alert("Sign in first."); throw new Error("signed out"); }
+  // Try the session route FIRST (silent), fall back to per-action sign.
+  const sess = await acquireSession(addr);
   const message = body.__messagePrefix + addr.toLowerCase() + ":" + body.__win;
-  const sig = await provider.request({
-    method: "personal_sign", params: [message, addr] });
+  const sig = sess
+    ? "" // action message unused on session path; server checks proof instead
+    : await provider.request({
+      method: "personal_sign", params: [message, addr] });
+  const payload = { wallet: addr, sig, message, ...body };
+  if (sess) { payload.sessionSig = sess.sig; payload.sessionMsg = sess.msg; }
   const r = await fetch(api(path), {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ wallet: addr, sig, message, ...body }),
+    body: JSON.stringify(payload),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || r.status);

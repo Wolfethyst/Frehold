@@ -3,6 +3,7 @@
 import { msg, api} from "./helpers.js";
 import { state } from "./state.js";
 import { connectWallet, requestWithTimeout } from "./wallet.js";
+import { acquireSession } from "./followsync.js";
 import { renderDashboard } from "./views.js";
 
 export async function publishTitle() {
@@ -27,9 +28,15 @@ if (window.PREVIEW_TEXT_OVERRIDE) {
     const digestBuf = await crypto.subtle.digest("SHA-256", buf);
     const digest = [...new Uint8Array(digestBuf)].map(b=>b.toString(16).padStart(2,"0")).join("");
     say("Confirming it\u2019s really you…");
-    const toSign = "0x" + digest; // sign(sha256(file))
-    const sig = await requestWithTimeout(state.provider, "personal_sign", [toSign, state.walletAddr], 60000,
-      "confirmation");
+    // Session proof first: one half-day signature covers publishes. Declined
+    // or missing -> fall back to the per-file content-hash signature.
+    const sess = await acquireSession(state.walletAddr);
+    let sig = "";
+    if (!sess) {
+      const toSign = "0x" + digest; // sign(sha256(file))
+      sig = await requestWithTimeout(state.provider, "personal_sign", [toSign, state.walletAddr], 60000,
+        "confirmation");
+    }
     say("Encrypting & uploading…");
     const form = new FormData();
     form.append("file", new Blob([buf]), file.name);
@@ -50,6 +57,7 @@ if (window.PREVIEW_TEXT_OVERRIDE) {
       if (tr && tr.value.trim()) form.append("tracks", tr.value.trim());
     }
     form.append("creatorSig", sig);
+    if (sess) { form.append("sessionSig", sess.sig); form.append("sessionMsg", sess.msg); }
     const r = await fetch(api("/api/creator/upload"), { method: "POST", body: form });
     const j = await r.json();
     if (!r.ok) return say("Publish failed: " + (j.error ?? r.status));

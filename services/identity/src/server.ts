@@ -34,7 +34,9 @@ app.use("*", cors({
   origin: (process.env.FREHOLD_CORS_ORIGINS ??
     "https://frehold.ar.io,https://ops_frehold.ar.io,http://localhost:8787,https://frehold.fly.dev").split(","),
   allowMethods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
-  allowHeaders: ["Content-Type"],
+  // Authorization: the ops dashboard sends Bearer session tokens from
+  // ops_frehold.ar.io; without listing the header, the preflight 405s.
+  allowHeaders: ["Content-Type", "Authorization"],
 }));
 
 const rpcUrl = process.env.RPC_URL ?? "https://polygon-amoy-bor-rpc.publicnode.com";
@@ -628,6 +630,58 @@ async function sigGate(c: any, wallet: string, sig: string, message: string,
   return recovered.toLowerCase() === wallet.toLowerCase();
 }
 
+// ---- Creator session proofs (batch-friendly signing) ------------------------
+// One wallet signature buys up to HALF DAY of creator actions (publish, rename,
+// reprice, profile, collections). Stateless: the proof is a signed expiry
+// timestamp — `frehold-session:v1:<addr>:<expires-at-ms>`. The client caches
+// it and attaches it to every signed call; the server verifies the proof's
+// signature instead of demanding a fresh signature per action. Same trust
+// model as the buyer library unlock (one signature per 12h), applied to the
+// creator side. Sessions are per-wallet, cap at 12h, and can't be extended
+// without a fresh signature.
+const SESSION_MAX_MS = 12 * 60 * 60 * 1000;
+const sessionCache = new Map<string, { verifiedUntil: number }>();
+
+export async function verifySessionProof(wallet: string, proofSig: string, proofMsg: string): Promise<boolean> {
+  const w = (wallet ?? "").toLowerCase();
+  if (!w || !proofSig || !proofMsg) return false;
+  const exp = "frehold-session:v1:" + w + ":";
+  if (!proofMsg.startsWith(exp)) return false;
+  const until = Number(proofMsg.slice(exp.length));
+  if (!Number.isFinite(until) || until > Date.now() + SESSION_MAX_MS || until <= Date.now()) return false;
+  // cheap cache: a proof verified moments ago doesn't need re-ecrecover
+  const c = sessionCache.get(proofMsg);
+  if (c && c.verifiedUntil === until) return true;
+  let recovered: string;
+  try { recovered = await recoverMessageAddress({ message: proofMsg, signature: proofSig }); }
+  catch { return false; }
+  if (recovered.toLowerCase() !== w) return false;
+  sessionCache.set(proofMsg, { verifiedUntil: until });
+  return true;
+}
+
+// Wraps sigGate: accepts EITHER a per-action signature (old path, always
+// available) OR a valid session proof (new path, one sign per half day).
+
+// Session fields may arrive as query params (form posts) or JSON body props.
+async function sessionFieldsArray(c: any): Promise<[string | undefined, string | undefined]> {
+  const qs = c.req.query("sessionSig"), qm = c.req.query("sessionMsg");
+  if (qs && qm) return [qs, qm];
+  try {
+    const b = await c.req.json(); // Hono memoizes the parsed body; safe to re-read
+    return [b?.sessionSig, b?.sessionMsg];
+  } catch { return [undefined, undefined]; }
+}
+
+async function signedActionGate(c: any, wallet: string, sig: string, message: string,
+                                prefix: string, windowMs: number,
+                                sessionSig?: string, sessionMsg?: string): Promise<boolean> {
+  if (await sigGate(c, wallet, sig, message, prefix, windowMs)) return true;
+  if (sessionSig && sessionMsg &&
+      await verifySessionProof(wallet, sessionSig, sessionMsg)) return true;
+  return false;
+}
+
 // Public: all collections (store + creator pages render these).
 app.get("/api/collections", async (c) => {
   const cc = await collections();
@@ -645,7 +699,7 @@ app.post("/api/creator/collection", async (c) => {
   const { wallet, sig, message, id, name, blurb, titleIds, bundlePct } =
     await c.req.json<{ wallet: string; sig: string; message: string;
       id?: string; name: string; blurb?: string; titleIds: string[]; bundlePct?: number }>();
-  if (!(await sigGate(c, wallet, sig, message, "frehold-collection:v1:", 3_600_000)))
+  if (!(await signedActionGate(c, wallet, sig, message, "frehold-collection:v1:", 3_600_000, ...(await sessionFieldsArray(c)))))
     return c.json({ error: "bad signature or stale message" }, 401);
   if (!(await isAuthorizedCreator(wallet, await creatorsList())))
     return c.json({ error: "creator not authorized" }, 403);
@@ -682,7 +736,7 @@ app.post("/api/creator/collection", async (c) => {
 app.post("/api/creator/profile", async (c) => {
   const { wallet, sig, message, name, tagline } = await c.req.json<{
     wallet: string; sig: string; message: string; name: string; tagline?: string }>();
-  if (!(await sigGate(c, wallet, sig, message, "frehold-profile:v1:", 86_400_000)))
+  if (!(await signedActionGate(c, wallet, sig, message, "frehold-profile:v1:", 86_400_000, ...(await sessionFieldsArray(c)))))
     return c.json({ error: "bad signature or stale message" }, 401);
   if (!(await isAuthorizedCreator(wallet, await creatorsList())))
     return c.json({ error: "creator not authorized" }, 403);
@@ -706,7 +760,7 @@ app.post("/api/creator/profile", async (c) => {
 app.post("/api/creator/rename", async (c) => {
   const { wallet, sig, message, titleId, title } = await c.req.json<{
     wallet: string; sig: string; message: string; titleId: string; title: string }>();
-  if (!(await sigGate(c, wallet, sig, message, "frehold-rename:v1:", 86_400_000)))
+  if (!(await signedActionGate(c, wallet, sig, message, "frehold-rename:v1:", 86_400_000, ...(await sessionFieldsArray(c)))))
     return c.json({ error: "bad signature or stale message" }, 401);
   if (!/^[a-zA-Z0-9 ._()'!?&+:;/\-]{1,80}$/.test(title ?? ""))
     return c.json({ error: "title: letters/digits/space and ._'-,()!?&+:;/ max 80 chars" }, 400);
@@ -724,7 +778,7 @@ app.post("/api/creator/rename", async (c) => {
 app.post("/api/creator/reprice", async (c) => {
   const { wallet, sig, message, titleId, priceUsd } = await c.req.json<{
     wallet: string; sig: string; message: string; titleId: string; priceUsd: number }>();
-  if (!(await sigGate(c, wallet, sig, message, "frehold-reprice:v1:", 86_400_000)))
+  if (!(await signedActionGate(c, wallet, sig, message, "frehold-reprice:v1:", 86_400_000, ...(await sessionFieldsArray(c)))))
     return c.json({ error: "bad signature or stale message" }, 401);
   const price = Number(priceUsd);
   if (!(price >= 0 && price <= 1000))
@@ -995,7 +1049,8 @@ app.post("/api/creator/upload", async (c) => {
   const payoutAddress = String(form.get("payoutAddress") ?? "");
   const creatorAddress = String(form.get("creatorAddress") ?? "") as `0x${string}`;
   const creatorSig = String(form.get("creatorSig") ?? "") as `0x${string}`;
-  if (!file || !title || !creatorAddress || !creatorSig)
+  // creatorSig may be empty when a valid session proof accompanies the upload.
+  if (!file || !title || !creatorAddress || (!creatorSig && !String(form.get("sessionSig") ?? "")))
     return c.json({ error: "file, title, creatorAddress, creatorSig required" }, 400);
   const payoutOk = !payoutAddress || /^0x[0-9a-fA-F]{40}$/.test(payoutAddress);
   if (!payoutOk) return c.json({ error: "payoutAddress must be a 0x… address" }, 400);
@@ -1009,9 +1064,16 @@ app.post("/api/creator/upload", async (c) => {
 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const digest = sha256Hex(bytes) as `0x${string}`;
-  const recovered = await recoverFromSig(digest, creatorSig);
-  if (recovered.toLowerCase() !== creatorAddress.toLowerCase())
-    return c.json({ error: "signature does not match creator wallet" }, 401);
+  // Session path: one half-day signature covers publishes too. Attach the
+  // proof as form fields; fall back to the per-upload content-hash signature.
+  const sessSig = String(form.get("sessionSig") ?? "");
+  const sessMsg = String(form.get("sessionMsg") ?? "");
+  const sessionOk = await verifySessionProof(creatorAddress, sessSig, sessMsg);
+  if (!sessionOk) {
+    const recovered = await recoverFromSig(digest, creatorSig);
+    if (recovered.toLowerCase() !== creatorAddress.toLowerCase())
+      return c.json({ error: "signature does not match creator wallet" }, 401);
+  }
 
   const pubKeyEnv = process.env.FREHOLD_PUBLISHER_KEY;
   if (!pubKeyEnv) return c.json({ error: "server missing FREHOLD_PUBLISHER_KEY" }, 500);
