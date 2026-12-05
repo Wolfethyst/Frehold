@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frehold — Questions, answered honestly</title>
+<style>
+  :root { --ink:#16131c; --paper:#faf9f6; --surface:#ffffff; --accent:#5b46e0;
+    --accent-press:#4a38c7; --border:#e7e3ee; --soft:#7a7488; --wash:#f3f1f9;
+    --radius:10px; --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif; --serif:Georgia,serif; }
+  html[data-theme="dark"] { --ink:#e8e6f0; --paper:#0f0d16; --surface:#1a1725;
+    --accent:#8b78ff; --accent-press:#a594ff; --border:#2c2740; --soft:#8f88a3; --wash:#211d33; }
+  html[data-theme="sepia"] { --ink:#3b2f22; --paper:#f4ead8; --surface:#fbf4e6;
+    --accent:#8a5a2b; --accent-press:#6f4522; --border:#e0d3bc; --soft:#7d6c58; --wash:#eee2cc; }
+  html[data-theme="midnight"] { --ink:#d7e4f5; --paper:#070d1a; --surface:#0d1626;
+    --accent:#3d9bff; --accent-press:#2b7fd9; --border:#1c2b45; --soft:#7488a5; --wash:#101d33; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--paper); color:var(--ink); font-family:var(--sans); padding:3rem 1rem; line-height:1.55; }
+  main { max-width:44rem; margin:0 auto; }
+  .mark { font-family:var(--serif); font-size:1.5rem; font-weight:700; text-decoration:none; color:var(--ink); }
+  h1 { font-family:var(--serif); font-size:2rem; margin:1.5rem 0 .3rem; }
+  .lede { color:var(--soft); margin-bottom:2.5rem; }
+  details { border:1px solid var(--border); border-radius:var(--radius); margin-bottom:.7rem; background:var(--surface); }
+  summary { cursor:pointer; padding:1rem 1.2rem; font-weight:600; list-style:none; display:flex; justify-content:space-between; align-items:center; }
+  summary::-webkit-details-marker { display:none; }
+  summary::after { content:"+"; color:var(--soft); font-size:1.2rem; }
+  details[open] summary::after { content:"\2013"; }
+  details p, details ul { padding:0 1.2rem 1.1rem; font-size:.95rem; }
+  details p + p { margin-top:.7rem; }
+  ul { padding-left:1.6rem; }
+  li { margin:.3rem 0; }
+  b, strong { font-weight:600; }
+  .home { display:inline-block; margin-top:2.5rem; color:var(--accent); text-decoration:none; font-weight:600; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <a class="mark" href="/">F</a>
+  <h1>Questions, answered honestly</h1>
+  <p class="lede">Frehold is a standard storefront that uses the permanence and verifiability of public networks to create true digital ownership. No hype, no tokens to trade. Here is everything people ask.</p>
+
+  <details open><summary>Is this a crypto platform?</summary>
+    <p><b>We use the technology; we are not the culture you are picturing.</b> Payments settle in USDC (a digital dollar — always worth $1) and ownership records live on a public registry. That is it. There are no coins to speculate on, no tokens, no staking, no charts, nothing to trade. If a platform ever asks you to "get in early," run — we never will.</p>
+    <p>Most readers will never notice any of this. You pick a book, you pay with a card or your wallet, you read. The blockchain parts are plumbing — chosen because they let us make promises no normal platform can keep.</p>
+  </details>
+
+  <details><summary>What do I actually own when I buy?</summary>
+    <p>A copy that <b>cannot be revoked</b>, plus a license recorded publicly under your address. Your copy is encrypted to a key that lives on your device — not on our servers. The content itself is stored permanently on Arweave, a storage network designed so data can never be deleted.</p>
+    <p>If Frehold shut down tomorrow, your library would keep working. That is not a promise from us — it is how the storage is built.</p>
+  </details>
+
+  <details><summary>So you "cannot" delete my book? Really?</summary>
+    <p>Really — and the difference matters. Other platforms say "we won't." We <b>cannot</b>: the bytes live on Arweave permanently and your decryption key never touched our servers. We can stop selling a title (delisting — see below), but nothing we do can reach into your library.</p>
+  </details>
+
+  <details><summary>What happens if a title gets delisted?</summary>
+    <p>Delisting turns commerce off: the title stops appearing in the store and cannot be purchased. That is all it does. <b>Everyone who already bought it keeps their copy, permanently, unchanged.</b> Delisted is not removed, and never can be. That is the point of Frehold.</p>
+  </details>
+
+  <details><summary>Do I need a crypto wallet?</summary>
+    <p>No. You can sign up with just an email — we create an invisible wallet for you that you never see or manage. If you already have a wallet (MetaMask, Rabby, hardware wallets), you can use it and stay fully self-custodied. Both paths work; the book is the same book.</p>
+  </details>
+
+  <details><summary>What is the fee? Can it change?</summary>
+    <p>Frehold takes <b>5% per sale</b> — the rest goes to the creator at the moment of purchase. And the cap is written into the ownership registry contract: <b>raising it is not a decision we could make even if we wanted to.</b> Fees only ever move down, and if we ever lower ours, that happens in public, on-chain, where anyone can verify it.</p>
+    <p>For comparison: Amazon keeps up to 65% of an ebook price. Gumroad keeps 10%. We keep 5, by contract.</p>
+  </details>
+
+  <details><summary>Is my reading private?</summary>
+    <p>Your <b>purchases</b> are public — that is the ownership registry, and it is the feature: anyone can prove what they own, no platform can forge or revoke it. Your <b>library contents and reading</b> stay on your devices. We cannot see what you have bought, we cannot see what you read. The crypto maxim "don't trust, verify" applies to us too — you don't have to.</p>
+  </details>
+
+  <details><summary>Why stablecoins instead of just cards?</summary>
+    <p>Because paying creators directly, instantly, anywhere in the world is what USDC does well. Card rails would mean holding your money, batching payouts, and eating 3%+ in fees. Stablecoin rails mean your purchase reaches the creator in seconds and Frehold never touches the money. If you prefer paying with a card, we are working on that too — the tech quietly converts at the door.</p>
+  </details>
+
+  <details><summary>I am a creator. What about taxes?</summary>
+    <p>Honest answer: getting paid in USDC is taxed like property in most countries, which is a little more paperwork than a bank deposit — usually pennies of actual difference, since a stablecoin holds its dollar value. Your earnings ledger records every payout with dates and amounts, exportable for your accountant or a crypto tax tool. Full plain-English guidance lives in your dashboard <b>Taxes</b> tab. We are not tax advisors and won't pretend to be.</p>
+  </details>
+
+  <details><summary>What happens if Frehold disappears?</summary>
+    <p>Nothing catastrophic. Your library is client-held and the content lives permanently on Arweave. The worst case is the storefront going away — the books don't. Anyone (including you) could rebuild a reader on top of the public records. We consider that a feature: <b>a platform you cannot be locked into is a platform you can trust.</b></p>
+  </details>
+
+  <details><summary>Can I resell what I buy?</summary>
+    <p>That is coming — real resale between readers, with royalties flowing to the creator on every resale (capped at 10%, on the seller side, enforced by the same registry). When it ships, reselling a book you finished works the way selling a used paperback does — except the author finally gets a cut.</p>
+  </details>
+
+  <details><summary>Who built this and why should I trust you?</summary>
+    <p>Built by a small team that got tired of "buying" things that could be taken back. Everything here is verifiable: the ownership registry is a public contract, the storage is a public network, the fee cap is on-chain. <b>We didn't design Frehold so you have to trust us — we designed it so you don't have to.</b> Kick the tires: the registry address is on every creator page.</p>
+  </details>
+
+  <a class="home" href="/">&larr; Back to the store</a>
+</main>
+<script>
+  const t = localStorage.getItem("frehold.theme");
+  if (t) document.documentElement.setAttribute("data-theme", t);
+</script>
+</body>
+</html>

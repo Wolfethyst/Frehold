@@ -272,6 +272,7 @@ export async function renderDashboard() {
       <button class="tab" data-tab="publish">Publish</button>
       <button class="tab" data-tab="collections">Collections</button>
       <button class="tab" data-tab="identity">Identity</button>
+      <button class="tab" data-tab="taxes">Taxes</button>
     </div>
 
     <div class="tabpane" id="pane-overview">
@@ -357,6 +358,29 @@ export async function renderDashboard() {
         <button class="primary" onclick="window.saveProfileUI()">Save</button>
         <button class="ghost" style="margin-left:.5rem" onclick="window.creatorPage(state_walletAddr())">View public page</button>
         <button class="ghost" style="margin-left:.5rem" onclick="window.startStudioTour(true)">Replay tour</button>
+      </div>
+    </div>
+
+    <div class="tabpane" id="pane-taxes" hidden>
+      <div class="dash-form">
+        <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">Taxes &amp; your earnings</h2></div>
+        <p class="sub" style="margin-bottom:.9rem">You get paid in USDC. In most countries that changes how earnings are taxed compared with bank deposits. Here's what we can honestly tell you — and what only a professional can.</p>
+
+        <label>The honest summary</label>
+        <p class="sub" style="line-height:1.5">USDC is a stablecoin — its dollar value barely moves — but tax authorities generally treat it as <b>property, not currency</b>. Selling your work for USDC can be a taxable event in itself (you received property worth the sale price), and <i>spending or converting</i> USDC later (to dollars, to another token, on a card) can be a second one, with gain or loss measured from when you received it. For a stablecoin that's usually pennies of difference — but it's paperwork.</p>
+
+        <label style="margin-top:1rem">What this means in practice (US example)</label>
+        <p class="sub" style="line-height:1.5">A $10 sale is generally ~$10 of ordinary income at the moment you're paid in USDC. If you hold the USDC for a year and it drifts to $10.02, cashing out may produce a ~$0.02 capital gain. Track: (1) date received, (2) USDC amount, (3) dollar value at receipt — your <a href="#" onclick="return false" id="tax-ledger-link">earnings ledger</a> records all three. Tools like CoinTracker, Koinly or TokTax ingest those records directly.</p>
+
+        <label style="margin-top:1rem">What Frehold does &amp; doesn't do</label>
+        <p class="sub" style="line-height:1.5">
+          &#10003;&nbsp; Every payout is recorded permanently, with timestamps and amounts, in your earnings ledger — exportable.<br>
+          &#10003;&nbsp; Payments go straight from buyer to you. Frehold never holds your money (and takes its fee at the moment of sale), so there's no platform 1099-K position to worry about from us — the chain is your record.<br>
+          &#10007;&nbsp; We are not tax advisors. This is general information, not advice. Rules vary by country, change often, and stablecoin-specific guidance is actively evolving — hopefully toward simplicity. For anything material, talk to an accountant who has seen crypto before.
+        </p>
+
+        <label style="margin-top:1rem">Keeping clean records (the 10-minute habit)</label>
+        <p class="sub" style="line-height:1.5">Once a month: export your earnings ledger (Royalties tab), note the USDC price that day (for stablecoins, the dollar value you received is the anchor number), save both. That's the entire burden. At year-end, hand the file to your accountant or upload it to a crypto tax tool. Because your earnings are on-chain, <b>you can always reconstruct history even if you lose your local files</b> — permanence is good bookkeeping.</p>
       </div>
     </div>`;
 
