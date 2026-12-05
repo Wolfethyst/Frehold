@@ -393,6 +393,9 @@ export async function renderDashboard() {
 
         <label style="margin-top:1rem">Keeping clean records (the 10-minute habit)</label>
         <p class="sub" style="line-height:1.5">Once a month: export your earnings ledger (Royalties tab), note the USDC price that day (for stablecoins, the dollar value you received is the anchor number), save both. That's the entire burden. At year-end, hand the file to your accountant or upload it to a crypto tax tool. Because your earnings are on-chain, <b>you can always reconstruct history even if you lose your local files</b> — permanence is good bookkeeping.</p>
+      <div class="tabpane" </div>
+      </div>
+      </div>
       <div class="tabpane" id="pane-account" hidden></div>
       <div class="tabpane" id="pane-customize" hidden>      <div class="statcard"><div class="statcard-head">Appearance</div>
         <p class="hint" style="margin-bottom:.6rem">Theme applies on this device. Frehold stays quietly out of the way.</p>
@@ -400,8 +403,9 @@ export async function renderDashboard() {
           ${THEMES.map((t) =>
             `<button class="ghost theme-btn" data-theme="${t}" style="${getTheme() === t ? "font-weight:700;border-color:var(--accent)" : ""}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}
         </div>
-      </div></div>
+      </div>
       </div>`;
+
 
   // Tab switching
   el.querySelectorAll("#studio-tabs .tab").forEach((b) => {
