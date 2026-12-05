@@ -978,8 +978,11 @@ app.post("/api/creator/upload", async (c) => {
     return c.json({ error: "file, title, creatorAddress, creatorSig required" }, 400);
   const payoutOk = !payoutAddress || /^0x[0-9a-fA-F]{40}$/.test(payoutAddress);
   if (!payoutOk) return c.json({ error: "payoutAddress must be a 0x… address" }, 400);
-  if (!/^[a-zA-Z0-9 ._'-]{1,80}$/.test(title))
-    return c.json({ error: "title: letters/digits/space ._'-, max 80 chars" }, 400);
+  // Titles render HTML-escaped everywhere and never touch filesystem paths,
+  // so punctuation is safe. Parens, !, ?, :, &, +, / included for chapter
+  // conventions like "Book Title (Chapter One/Sneak Peek)".
+  if (!/^[a-zA-Z0-9 ._()'!?&+:;/\-]{1,80}$/.test(title))
+    return c.json({ error: "title: letters/digits/space and ._'-,()!?&+:;/ max 80 chars" }, 400);
   if (!(await isAuthorizedCreator(creatorAddress, await creatorsList())))
     return c.json({ error: "creator not authorized (operator list)" }, 403);
 
