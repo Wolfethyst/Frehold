@@ -173,6 +173,14 @@ export async function repriceTitle(titleId, priceUsd) {
   return j;
 }
 
+export async function renameTitle(titleId, title) {
+  const dayWin = Math.floor(Date.now() / 86_400_000);
+  const j = await signedCall("/api/creator/rename",
+    { __messagePrefix: "frehold-rename:v1:", __win: dayWin, titleId, title });
+  msg(`Renamed to "${title}".`);
+  return j;
+}
+
 export async function saveCollection(name, blurb, titleIds, bundlePct, id) {
   const hourWin = Math.floor(Date.now() / 3_600_000);
   const j = await signedCall("/api/creator/collection",

@@ -510,6 +510,15 @@ window.saveProfileUI = async () => {
   } catch (e) { alert(e.message); }
 };
 
+window.renameUI = async (id, current) => {
+  const nt = prompt("Rename title:", current);
+  if (!nt || nt === current) return;
+  try {
+    await renameTitle(id, nt);
+    studioTitles();
+  } catch (e) { alert(e.message ?? String(e)); }
+};
+
 window.repriceUI = async (titleId, current) => {
   const inp = prompt("New price (USD). You can reprice anytime; prices only ever change because you changed them.", String(current));
   if (inp === null) return;

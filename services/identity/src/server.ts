@@ -700,6 +700,24 @@ app.post("/api/creator/profile", async (c) => {
 });
 
 // Sig-gated: reprice a title (doctrine: creators reprice freely, forever).
+app.post("/api/creator/rename", async (c) => {
+  const { wallet, sig, message, titleId, title } = await c.req.json<{
+    wallet: string; sig: string; message: string; titleId: string; title: string }>();
+  if (!(await sigGate(c, wallet, sig, message, "frehold-rename:v1:", 86_400_000)))
+    return c.json({ error: "bad signature or stale message" }, 401);
+  if (!/^[a-zA-Z0-9 ._()'!?&+:;/\-]{1,80}$/.test(title ?? ""))
+    return c.json({ error: "title: letters/digits/space and ._'-,()!?&+:;/ max 80 chars" }, 400);
+  const cat = await catalog();
+  const t = cat.titles.find((x: any) => x.id === titleId);
+  if (!t || (t.creatorAddress ?? "").toLowerCase() !== wallet.toLowerCase())
+    return c.json({ error: "title not yours" }, 403);
+  const old = t.title;
+  t.title = title;
+  t.renamedAt = new Date().toISOString();
+  await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
+  return c.json({ ok: true, titleId, from: old, to: title });
+});
+
 app.post("/api/creator/reprice", async (c) => {
   const { wallet, sig, message, titleId, priceUsd } = await c.req.json<{
     wallet: string; sig: string; message: string; titleId: string; priceUsd: number }>();
