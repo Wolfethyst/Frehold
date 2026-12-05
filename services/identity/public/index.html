@@ -17,7 +17,7 @@
   --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;
   --serif:Georgia,"Times New Roman",serif;
 }
-/* ---- Themes: viewers pick in Account, stored in localStorage, applied
+/* ---- Themes: viewers pick in Customize (Dashboard), stored in localStorage, applied
    to <html data-theme>. Light (above) is the default. ---- */
 html[data-theme="dark"] {
   --ink:#e8e6f0; --paper:#0f0d16; --surface:#1a1725;
@@ -376,7 +376,6 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
     <nav>
       <button id="nav-store" class="on" onclick="show('store')">Store</button>
       <button id="nav-library" onclick="show('library')">My Library</button>
-      <button id="nav-account" onclick="show('account')">Account</button>
       <button id="nav-dashboard" onclick="show('dashboard')">Dashboard</button>
       <button id="nav-market" onclick="show('market')" style="display:none">Marketplace</button>
       <button id="btn-connect" class="connect-pill" onclick="openWalletModal()">Connect</button>
@@ -387,7 +386,6 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
 <main>
   <section id="view-store" class="view active"><div id="catalog"></div></section>
   <section id="view-library" class="view"><div id="library"></div></section>
-  <section id="view-account" class="view"><div id="account"></div></section>
   <section id="view-dashboard" class="view"><div id="dashboard"></div></section>
   <section id="view-market" class="view"><div id="market"></div></section>
   <section id="view-creator" class="view"></section>

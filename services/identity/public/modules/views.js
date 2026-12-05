@@ -20,8 +20,8 @@ export function show(name) {
   const nb = document.getElementById("nav-" + name); if (nb) nb.classList.add("on");
   if (name === "store") renderCatalog();
   if (name === "library") renderLibrary();
-  if (name === "account") renderAccount();
-  if (name === "dashboard") renderDashboard();
+  if (name === "account") { show._dashTab = "account"; show("dashboard"); return; }
+  if (name === "dashboard") { renderDashboard(); if (show._dashTab) { const t = show._dashTab; show._dashTab = null; setTimeout(() => openDashTab(t), 0); } }
   if (name === "market") renderMarket();
 }
 
@@ -183,11 +183,18 @@ export async function renderLibrary() {
 }
 
 // ---------- account ----------
+// Open a Dashboard tab by name by clicking its tab button — reuses the
+// studio's own tab wiring (on-state, pane toggling, account render).
+export function openDashTab(name) {
+  const btn = document.querySelector('#studio-tabs .tab[data-tab="' + name + '"]');
+  if (btn) btn.click();
+}
+
 export async function renderAccount() {
-  const el = document.getElementById("account");
+  const el = document.getElementById("pane-account");
+  if (!el) return;
   const invisibleEmail = state.invisible ? state.invisible.email : null;
   el.innerHTML = `
-    <div class="studio-head"><h1>Account</h1></div>
     <p class="sub" style="margin-bottom:1.2rem">Your account lives on your devices. Your purchases live where no company can reach them.</p>
     <div class="acct-grid">
       <div class="statcard"><div class="statcard-head">Signed in as</div>
@@ -220,13 +227,6 @@ export async function renderAccount() {
           : `<p>Seals your decryption keys behind a passphrase on this device.</p>
              <button class="ghost" style="margin-top:.6rem" onclick="window.lockLibrary()">Lock library</button>`}
       </div>
-      <div class="statcard"><div class="statcard-head">Appearance</div>
-        <p class="hint" style="margin-bottom:.6rem">Theme applies on this device. Frehold stays quietly out of the way.</p>
-        <div style="display:flex;gap:.5rem;flex-wrap:wrap">
-          ${THEMES.map((t) =>
-            `<button class="ghost theme-btn" data-theme="${t}" style="${getTheme() === t ? "font-weight:700;border-color:var(--accent)" : ""}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}
-        </div>
-      </div>
       <div class="statcard"><div class="statcard-head">Creators you follow</div>
         <div id="acct-follows" class="followchips"><span class="hint">Loading…</span></div></div>
     </div>`;
@@ -236,8 +236,8 @@ export async function renderAccount() {
         `<span class="chip"><a href="#/creator/${addr}">${escapeHtml(f.name ?? addr.slice(0, 10) + "…")}</a>
          <button onclick="window.toggleFollow('${addr}')" title="Unfollow">×</button></span>`).join("")
     : `<span class="hint">Nothing yet. Press Follow on any creator page.</span>`;
-  el.querySelectorAll(".theme-btn").forEach((b) =>
-    (b.onclick = () => { setTheme(b.dataset.theme); renderAccount(); }));
+  document.querySelectorAll(".theme-btn").forEach((b) =>
+    (b.onclick = () => { setTheme(b.dataset.theme); openDashTab("customize"); }));
   document.getElementById("import-keys").addEventListener("change", async (e) => {
     const f = e.target.files[0]; if (!f) return;
     const st = document.getElementById("import-status");
@@ -275,6 +275,8 @@ export async function renderDashboard() {
       <button class="tab" data-tab="collections">Collections</button>
       <button class="tab" data-tab="identity">Identity</button>
       <button class="tab" data-tab="taxes">Taxes</button>
+      <button class="tab" data-tab="account">Account</button>
+      <button class="tab" data-tab="customize">Customize</button>
     </div>
 
     <div class="tabpane" id="pane-overview">
@@ -391,8 +393,15 @@ export async function renderDashboard() {
 
         <label style="margin-top:1rem">Keeping clean records (the 10-minute habit)</label>
         <p class="sub" style="line-height:1.5">Once a month: export your earnings ledger (Royalties tab), note the USDC price that day (for stablecoins, the dollar value you received is the anchor number), save both. That's the entire burden. At year-end, hand the file to your accountant or upload it to a crypto tax tool. Because your earnings are on-chain, <b>you can always reconstruct history even if you lose your local files</b> — permanence is good bookkeeping.</p>
-      </div>
-    </div>`;
+      <div class="tabpane" id="pane-account" hidden></div>
+      <div class="tabpane" id="pane-customize" hidden>      <div class="statcard"><div class="statcard-head">Appearance</div>
+        <p class="hint" style="margin-bottom:.6rem">Theme applies on this device. Frehold stays quietly out of the way.</p>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+          ${THEMES.map((t) =>
+            `<button class="ghost theme-btn" data-theme="${t}" style="${getTheme() === t ? "font-weight:700;border-color:var(--accent)" : ""}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}
+        </div>
+      </div></div>
+      </div>`;
 
   // Tab switching
   el.querySelectorAll("#studio-tabs .tab").forEach((b) => {
@@ -401,6 +410,14 @@ export async function renderDashboard() {
       b.classList.add("on");
       el.querySelectorAll(".tabpane").forEach((p) => (p.hidden = true));
       el.querySelector("#pane-" + b.dataset.tab).hidden = false;
+      if (b.dataset.tab === "account" && !el.querySelector("#pane-account").dataset.rendered) {
+        el.querySelector("#pane-account").dataset.rendered = "1";
+        renderAccount();
+      }
+      if (b.dataset.tab === "customize") {
+        document.querySelectorAll(".theme-btn").forEach((tb) =>
+          (tb.onclick = () => { setTheme(tb.dataset.theme); openDashTab("customize"); }));
+      }
     };
   });
   const pct = document.getElementById("col-pct");

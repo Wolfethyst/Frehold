@@ -73,6 +73,12 @@ describe("frehold identity service", () => {
     // operator uploads with no FREHOLD_ARDRIVE_TOKEN -> storageMode "local",
     // arweaveTx null, vault+catalog record the storage mode. Publishing must
     // NEVER hard-fail on storage.
+    // Pen-name gate: the test account must have a display name first.
+    const pn = "frehold-profile:v1:" + account.address.toLowerCase() + ":" + Math.floor(Date.now() / 86_400_000);
+    const pSig = await account.signMessage({ message: pn });
+    await req("POST", "/api/creator/profile",
+      { wallet: account.address, message: pn, sig: pSig,
+        name: "Test Author", tagline: "tests things" });
     const bytes = new Uint8Array([72, 101, 108, 108, 111]); // "Hello"
     const digestBuf = await crypto.subtle.digest("SHA-256", bytes);
     const digest = "0x" + [...new Uint8Array(digestBuf)]

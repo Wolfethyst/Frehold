@@ -24,6 +24,9 @@ const PEN_CACHE = "__frehold_pen_cache";
 export async function refreshHeaderIdentity(addr) {
   const btn = document.getElementById("btn-connect");
   if (!btn || !addr) return;
+  // Signed-in pill = identity button: goes to your Dashboard, not the wallet modal.
+  btn.onclick = () => { show("dashboard"); };
+  btn.title = "Go to your dashboard";
   btn.textContent = addr.slice(0, 6) + "…" + addr.slice(-4);
   try {
     let name = null;
