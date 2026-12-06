@@ -38,9 +38,16 @@ if [[ $SKIP_PUSH -eq 0 ]]; then
   fi
   PREV_RUN=$(gh run list --branch main --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || echo 0)
   echo "» pushing to main…"
+  REMOTE_HEAD_BEFORE=$(git ls-remote origin main 2>/dev/null | cut -f1)
   git push origin main --quiet
+  REMOTE_HEAD_AFTER=$(git ls-remote origin main 2>/dev/null | cut -f1)
+  if [[ "$REMOTE_HEAD_BEFORE" == "$REMOTE_HEAD_AFTER" ]]; then
+    echo "  (remote already at HEAD — no new CI run will appear; skipping new-run gate)"
+    PREV_RUN=0
+  fi
 else
-  PREV_RUN=$(gh run list --branch main --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || echo 0)
+  # --skip-push: don't demand a NEW run, just require latest to be green.
+  PREV_RUN=0
 fi
 
 echo "» waiting for CI to finish building the image (up to ${MAX_WAIT}s)…"
@@ -52,7 +59,7 @@ while :; do
     status=$(gh run list --branch main --limit 1 --json status,conclusion,databaseId --jq '.[0] | "\(.status) \(.conclusion) \(.databaseId)"' 2>/dev/null || echo "unknown")
     set -- $status
     RUN_ID="${3:-0}"
-    if [[ "$RUN_ID" == "$PREV_RUN" ]]; then
+    if [[ "$PREV_RUN" != "0" && "$RUN_ID" == "$PREV_RUN" ]]; then
       status="waiting for new CI run to appear (latest is still #$RUN_ID)"
     elif [[ "${1:-}" == "completed" ]]; then
       if [[ "${2:-}" != "success" ]]; then
