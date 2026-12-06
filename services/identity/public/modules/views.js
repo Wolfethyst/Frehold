@@ -397,6 +397,10 @@ export async function renderDashboard() {
 
         <label style="margin-top:1rem">Keeping clean records (the 10-minute habit)</label>
         <p class="sub" style="line-height:1.5">Once a month: export your earnings ledger (Royalties tab), note the USDC price that day (for stablecoins, the dollar value you received is the anchor number), save both. That's the entire burden. At year-end, hand the file to your accountant or upload it to a crypto tax tool. Because your earnings are on-chain, <b>you can always reconstruct history even if you lose your local files</b> — permanence is good bookkeeping.</p>
+        <div class="statcard"><div class="statcard-head">Revenue records (CSV)</div>
+          <p class="hint" style="margin-bottom:.6rem">Every completed sale — date, work, gross, platform fee, net, and the on-chain transaction. Downloadable for your accountant or any crypto tax tool. Records come straight from the payment ledger; nothing is estimated.</p>
+          <button class="ghost" onclick="window.exportRevenue()">Download revenue CSV</button>
+        </div>
       </div>
       </div>
       <div class="tabpane" id="pane-account" hidden></div>
@@ -564,6 +568,36 @@ window.saveProfileUI = async () => {
     await refreshHeaderIdentity(state_walletAddr());
     msg("Saved. Your public page and the store now show your name.");
   } catch (e) { alert(e.message); }
+};
+
+window.exportRevenue = async () => {
+  try {
+    const { acquireSession } = await import("./followsync.js");
+    const { requestWithTimeout } = await import("./wallet.js");
+    let sess = null;
+    try { sess = await acquireSession(state.walletAddr); } catch {}
+    let url = api("/api/creator/revenue/" + state.walletAddr);
+    const params = [];
+    if (sess) {
+      params.push(`sessionSig=${encodeURIComponent(sess.sig)}`);
+      params.push(`sessionMsg=${encodeURIComponent(sess.msg)}`);
+    } else if (state.provider) {
+      // No valid session: fall back to a one-off signed request.
+      const m = "frehold-revenue:v1:" + state.walletAddr.toLowerCase() + ":" + Math.floor(Date.now() / 86_400_000);
+      const sig = await requestWithTimeout(state.provider, "personal_sign", [m, state.walletAddr], 60000, "confirmation");
+      params.push(`sig=${encodeURIComponent(sig)}`);
+      params.push(`msg=${encodeURIComponent(m)}`);
+    } else { msg("Sign in first."); return; }
+    const r = await fetch(url + "?" + params.join("&"));
+    if (!r.ok) { msg("Export failed: " + r.status); return; }
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "frehold-revenue.csv";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    msg("Revenue CSV downloaded.");
+  } catch (e) { msg("Export failed: " + (e.message ?? e)); }
 };
 
 window.renameUI = async (id) => {

@@ -48,11 +48,13 @@ const registry = new RegistryClient({ rpcUrl, registryAddress });
 const ZERO_PROFILE = ("0x" + "0".repeat(64)) as `0x${string}`;
 
 // Serve the storefront (multi-view SPA). WC_PROJECT_ID is substituted in BOTH
-// the html shell and the module entrypoint (modules/main.js) at serve time.
+//
+
 async function withProjectId(pathUrl: URL) {
   const file = await readFile(pathUrl);
-  return file.toString().replaceAll(
-    "{{WC_PROJECT_ID}}", process.env.WC_PROJECT_ID ?? "");
+  return file.toString()
+    .replaceAll("{{WC_PROJECT_ID}}", process.env.WC_PROJECT_ID ?? "")
+    .replaceAll("{{BUILD_STAMP}}", BUILD_STAMP);
 }
 app.get("/", async (c) =>
   c.html(await withProjectId(new URL("../public/index.html", import.meta.url))));
@@ -82,7 +84,27 @@ app.use("*", serveStatic({
 // Without it, publishing stores local-only (storageMode "local") and the
 // catalog records the slot for later backfill — publishing never hard-fails.
 import { TurboFactory, ArweaveSigner, EthereumSigner, X402Funding } from "@ardrive/turbo-sdk";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+// Cache-busting: every asset URL under /modules gets ?v=<stamp> where stamp
+// is a content hash of the public tree, computed once at boot (sync — cheap,
+// tiny tree). Browsers fetch fresh bytes whenever ANY module changes — no
+// more stale-module ghost hunts.
+let BUILD_STAMP = "";
+{
+  const h = createHash("sha1");
+  const pubDir = new URL("../public/", import.meta.url);
+  const walk = (dirUrl) => {
+    for (const e of readdirSync(dirUrl, { withFileTypes: true })) {
+      const u = new URL(e.name + (e.isDirectory() ? "/" : ""), dirUrl);
+      if (e.isDirectory()) walk(u);
+      else h.update(e.name + ":").update(new Uint8Array(readFileSync(u)));
+    }
+  };
+  try { walk(pubDir); BUILD_STAMP = h.digest("hex").slice(0, 10); }
+  catch { BUILD_STAMP = String(Date.now()).slice(-10); }
+}
+
 
 import { writeFileSync } from "node:fs";
 // Keyfile can arrive two ways: a path (local dev) or inline JSON contents
@@ -1183,6 +1205,60 @@ app.post("/api/creator/upload", async (c) => {
     arweaveTx, storageMode });
 });
 
+// Revenue export (CSV): every PAID sale for this creator's payout address.
+// Read-only, signature/session-gated like every creator endpoint — we do not
+// mess with money here, we just report it honestly: gross, platform fee, net.
+app.get("/api/creator/revenue/:wallet", async (c) => {
+  const wallet = (c.req.param("wallet") ?? "").toLowerCase();
+  const sig = c.req.query("sig") ?? "";
+  const message = c.req.query("msg") ?? "";
+  const sessionSig = c.req.query("sessionSig");
+  const sessionMsg = c.req.query("sessionMsg");
+  if (!(await signedActionGate(c, wallet, sig, message, "frehold-revenue:v1:", 86_400_000, ...(await sessionFieldsArray(c)))))
+    return c.json({ error: "bad signature or stale message" }, 401);
+  if (!(await isAuthorizedCreator(wallet, await creatorsList())))
+    return c.json({ error: "creator not authorized" }, 403);
+  const p = await paymentsLedger();
+  const rows = (p.intents ?? [])
+    .filter((it: any) => it.status === "paid" &&
+      (String(it.creatorPayoutAddress ?? "").toLowerCase() === wallet ||
+       (it.perTitle ?? []).some((pt: any) => String(pt.creatorAddress ?? "").toLowerCase() === wallet)))
+    .map((it: any) => {
+      // per-title rows when a multi-item purchase; else one row.
+      if (Array.isArray(it.perTitle) && it.perTitle.length > 1) {
+        return it.perTitle
+          .filter((pt: any) => String(pt.creatorAddress ?? "").toLowerCase() === wallet)
+          .map((pt: any) => ({
+            date: new Date(it.createdAt).toISOString(),
+            title: pt.title ?? "", grossUsd: Number(pt.priceUsd ?? 0) / 100,
+            feeUsd: Number(pt.feeUnits ?? 0) / 1e6,
+            netUsd: Number(pt.priceUsd ?? 0) - Number(pt.feeUnits ?? 0) / 1e6,
+            txHash: it.txHash ?? "", }));
+      }
+      return [{
+        date: new Date(it.createdAt).toISOString(),
+        title: it.title ?? "", grossUsd: it.priceUsd ?? 0,
+        feeUsd: Number(it.feeAmountUnits ?? 0) / 1e6,
+        netUsd: (it.priceUsd ?? 0) - Number(it.feeAmountUnits ?? 0) / 1e6,
+        txHash: it.txHash ?? "" }];
+    })
+    .flat()
+    .sort((a: any, b: any) => a.date.localeCompare(b.date));
+  const esc = (v: any) => '"' + String(v ?? "").replaceAll('"', '""') + '"';
+  const csv = [
+    "date,title,gross_usd,platform_fee_usd,net_usd,tx_hash",
+    ...rows.map((r: any) => [r.date, r.title, r.grossUsd, r.feeUsd, r.netUsd, r.txHash].map(esc).join(",")),
+    "", // summary block
+    esc("totals") + "," + esc("gross") + "," + esc("fees") + "," + esc("net"),
+    esc("count") + "," + esc(rows.length) + "," +
+      esc(rows.reduce((a: number, r: any) => a + r.feeUsd, 0).toFixed(2)) + "," +
+      esc(rows.reduce((a: number, r: any) => a + r.netUsd, 0).toFixed(2)),
+  ].join("\n");
+  return c.body(csv, 200, {
+    "content-type": "text/csv; charset=utf-8",
+    "content-disposition": 'attachment; filename="frehold-revenue.csv"' });
+});
+
 app.get("/api/creator/titles/:wallet", async (c) => {
   const wallet = c.req.param("wallet");
   if (!isAuthorizedCreator(wallet, await creatorsList()))
@@ -1682,7 +1758,9 @@ async function deployStorefront() {
     let bytes = new Uint8Array(await rf(resolvePath(pubRoot, f.path)));
     if ((f.path === "modules/main.js" || f.path === "index.html") && wcProjectId) {
       bytes = new Uint8Array(Buffer.from(
-        Buffer.from(bytes).toString("utf8").replaceAll("{{WC_PROJECT_ID}}", wcProjectId),
+        Buffer.from(bytes).toString("utf8")
+          .replaceAll("{{WC_PROJECT_ID}}", wcProjectId)
+          .replaceAll("{{BUILD_STAMP}}", BUILD_STAMP),
         "utf8"));
     }
     const contentType = f.path.endsWith(".html") ? "text/html"
