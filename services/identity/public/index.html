@@ -341,8 +341,58 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
   border-radius:10px; opacity:0; pointer-events:none; transition:all .25s; z-index:100;
   max-width:min(90vw,34rem); }
 #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
-@media (max-width:640px){ main{padding:2rem 1rem 5rem} h1{font-size:1.5rem} .hero h1{font-size:1.9rem}
-  .reader{padding:1.5rem} nav{gap:.7rem} nav button{font-size:.82rem} }
+@media (max-width:700px){
+  /* ---- Bottom tab bar (mobile nav pattern) ---- */
+  nav { position:fixed; bottom:0; left:0; right:0; top:auto;
+    display:flex; justify-content:space-around; gap:0;
+    background:var(--paper); border-top:1px solid var(--border);
+    border-bottom:none; padding:.4rem .4rem calc(.4rem + env(safe-area-inset-bottom,0));
+    z-index:120; box-shadow:0 -4px 16px rgba(0,0,0,.06); }
+  nav button { flex:1 1 0; font-size:.78rem; padding:.6rem .25rem; border-radius:10px; text-align:center; }
+  nav .connect-pill { max-width:38%; }
+  body { padding-bottom:4.6rem; }  /* clearance for the fixed bar */
+  main { padding:1.5rem 1rem 5.5rem; }
+
+  /* ---- Store ---- */
+  .hero h1 { font-size:1.7rem; }
+  .grid { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:.9rem; }
+  .card { padding:1.05rem; margin-bottom:.75rem; }
+
+  /* ---- Lists (works/library rows): stack, bigger touch targets ---- */
+  .librow { flex-direction:row; align-items:center; padding:.8rem; gap:.8rem; }
+  .librow .thumb { width:44px; height:60px; }
+  .rowbtns { display:flex; flex-wrap:wrap; gap:.4rem; }
+  .rowbtns button { padding:.55rem .9rem; min-height:44px; }
+
+  /* ---- Buttons: comfortable tap targets everywhere ---- */
+  button.primary, .ghost, .btn { min-height:44px; }
+  nav button { min-height:44px; }
+
+  /* ---- Dashboard ---- */
+  .tabbar { overflow-x:auto; flex-wrap:nowrap; scrollbar-width:none;
+    -webkit-overflow-scrolling:touch; margin-bottom:1rem; }
+  .tabbar::-webkit-scrollbar { display:none; }
+  .tabbar .tab { padding:.55rem .75rem; white-space:nowrap; font-size:.84rem; }
+  .dash-form { padding:1.05rem; }
+  .acct-grid { grid-template-columns:1fr !important; }
+
+  /* ---- Reader ---- */
+  .reader { padding:1.1rem 1rem; font-size:1.02rem; }
+  .reader select, .reader button { min-height:44px; }
+
+  /* ---- Modals & dialogs: near-fullscreen with safe scrolling ---- */
+  .modal-bg { align-items:flex-end; padding:.5rem; }
+  .modal { max-height:92vh; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+
+  /* ---- Publish dropzones ---- */
+  #pub-filebox, #pub-coverbox { min-height:72px; font-size:.85rem; }
+}
+
+@media (max-width:420px){
+  .hero h1 { font-size:1.45rem; }
+  .grid { grid-template-columns:1fr 1fr; gap:.7rem; }
+  nav button { font-size:.72rem; }
+}
 
 /* ---------- modal ---------- */
 .modal-bg { position:fixed; inset:0; background:rgba(22,19,28,.4); z-index:90;
