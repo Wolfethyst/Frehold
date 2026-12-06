@@ -581,10 +581,12 @@ window.editUI = async (id) => {
   try {
     let t = null;
     try {
-      const r = await api("/api/creator/titles/" + state.walletAddr);
+      const r = await fetch(api("/api/creator/titles/" + state.walletAddr));
+      if (!r.ok) throw new Error("HTTP " + r.status);
       const j = await r.json();
       t = (j.titles ?? []).find(x => x.id === id);
-    } catch {}
+      if (!t) throw new Error("not in your works list");
+    } catch (e) { msg("Could not load that work: " + e.message); return; }
     if (!t) { msg("Could not load that work."); return; }
     const res = await themedForm({
       heading: "Edit work",
@@ -638,8 +640,9 @@ window.switchWalletFlow = async () => {
             const m = "frehold-migrate:v1:" + prevAddr.toLowerCase() + ":" + state.walletAddr.toLowerCase() + ":" + Math.floor(Date.now() / 3_600_000);
             const { requestWithTimeout } = await import("./wallet.js");
             const sig = await requestWithTimeout(state.provider, "personal_sign", [m, state.walletAddr], 60000, "confirming");
-            await api("/api/account/migrate", {
-              method: "POST", body: JSON.stringify({ from: prevAddr, to: state.walletAddr, sig, message: m }) });
+            await fetch(api("/api/account/migrate"), {
+              method: "POST", headers: { "content-type": "application/json" },
+              body: JSON.stringify({ from: prevAddr, to: state.walletAddr, sig, message: m }) });
           } catch (e) { /* journal write best-effort; library is client-authoritative */ }
           // 5. Refresh UI.
           refreshHeaderIdentity();
