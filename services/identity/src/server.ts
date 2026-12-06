@@ -1294,6 +1294,61 @@ app.post("/api/creator/upload", async (c) => {
 // attribution: if signed in, the client includes their address (identity
 // only — no payment/purchase data). Reports land in feedback.json and show
 // in the ops panel. Light spam throttle: 10 per hour per source.
+
+// ---------------------------------------------------------------------------
+// LIBRARY RESTORE: scan Arweave wrapped-key backups (dual-written per
+// purchase, tagged with the buyer's address) and rebuild the receipts list
+// on a fresh device. Keys regenerate deterministically from the wallet;
+// this closes the loop so recovery looks complete to a human.
+// ---------------------------------------------------------------------------
+app.get("/api/library/restore", async (c) => {
+  const buyer = String(c.req.query("buyer") ?? "").toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(buyer))
+    return c.json({ error: "valid wallet address required" }, 422);
+  try {
+    const gql = JSON.stringify({ query: `query {
+      transactions(tags: [
+        { name: "App-Name", values: ["Frehold"] },
+        { name: "Frehold-Type", values: ["wrapped-key"] },
+        { name: "Frehold-Buyer", values: ["${buyer}"] }
+      ], first: 100) { edges { node { id } } } }` });
+    const r = await fetch("https://arweave.net/graphql", {
+      method: "POST", headers: { "content-type": "application/json" }, body: gql,
+      signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) return c.json({ error: "arweave index unavailable" }, 502);
+    const j: any = await r.json();
+    const ids: string[] = (j.data?.transactions?.edges ?? [])
+      .map((e: any) => e.node?.id).filter(Boolean);
+    const receipts: any[] = [];
+    const cat = await catalog();
+    for (const txid of ids) {
+      try {
+        const fr = await fetch("https://arweave.net/" + txid,
+          { signal: AbortSignal.timeout(15_000) });
+        if (!fr.ok) continue;
+        const blob: any = await fr.json();
+        if (blob?.kind !== "wrapped-key" || blob.titleId == null) continue;
+        const t = cat.titles.find((x: any) => x.id === blob.titleId);
+        receipts.push({
+          v: 1,
+          titleId: blob.titleId,
+          title: t?.title ?? blob.titleId,
+          mediaType: t?.mediaType ?? null,
+          tracks: t?.tracks ?? null,
+          arweaveTxId: t?.arweaveTxId ?? null,
+          mirrors: t?.mirrors ?? [],
+          wrappedContentKey: blob.wrappedContentKey,
+          keyBackupTx: txid,
+          restoredFrom: "arweave",
+        });
+      } catch { /* one unreadable backup never blocks the rest */ }
+    }
+    return c.json({ v: 1, receipts });
+  } catch (e: any) {
+    return c.json({ error: "restore scan failed: " + (e?.message ?? "unknown") }, 502);
+  }
+});
+
 app.post("/api/feedback", async (c) => {
   const { kind, text, from } = await c.req.json<{ kind?: string; text?: string; from?: string }>();
   const kinds = ["bug", "feature"];

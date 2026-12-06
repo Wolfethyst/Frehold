@@ -2,7 +2,7 @@
 // Money never pools: the buyer's wallet pays the creator's address directly.
 // This module only VERIFIES and orchestrates — crypto's only sanctioned
 // appearance in the flow, with the checkout dialogue per copy doctrine.
-import { msg, api, getCart, removeFromCart } from "./helpers.js";
+import { msg, api, getCart, removeFromCart, checkoutStatus, checkoutStatusClose } from "./helpers.js";
 import { state } from "./state.js";
 import { connectWallet, requestWithTimeout } from "./wallet.js";
 import { ensureKeyPair } from "./keys.js";
@@ -48,7 +48,9 @@ export async function buySignature(addr, titleIds, paymentRef) {
 async function pollIntent(intentId) {
   let delay = 3000;
   for (let i = 0; i < 60; i++) {
-    const pi = await (await fetch(api("/api/payments/intent/" + intentId))).json();
+    let pi;
+    try { pi = await (await fetch(api("/api/payments/intent/" + intentId))).json(); }
+    catch { await new Promise((r) => setTimeout(r, delay)); continue; } // transient network blip: keep polling
     if (pi.status === "paid") return "paid";
     if (pi.status === "expired") return "expired";
     const jitter = 0.8 + Math.random() * 0.4; // 0.8x..1.2x
@@ -68,7 +70,7 @@ export async function checkoutCart() {
     if (!ids.length) { msg("Your cart is empty."); return; }
     await ensureKeyPair();
     const addr = await connectWallet();
-    msg("Preparing your checkout…", true);
+    checkoutStatus("Connect your wallet to begin checkout.");
 
     // 1. One intent covering all cart titles.
     const ir = await fetch(api("/api/payments/intent"), {
@@ -79,24 +81,25 @@ export async function checkoutCart() {
     const intent = await ir.json();
 
     // 2. One signature covers the whole cart, bound to THIS payment's intent id.
+    checkoutStatus("<b>Action needed in your wallet:</b><br>Open your wallet and SIGN the purchase authorization.<br><span style=\"font-weight:400;color:var(--soft)\">One signature covers your whole cart.</span>");
     const { sig, msg: buyMsg } = await buySignature(addr, ids, intent.id);
 
     // 3. One USDC transfer for the whole cart.
-    msg("Approve the payment in your wallet. $" + intent.amount +
-      " USDC (a digital dollar, always worth exactly $1) goes straight to the" +
-      " creator(s) for " + (intent.itemCount ?? ids.length) + " works. All sales" +
-      " final; your licenses can be resold later through the marketplace.", true);
+    checkoutStatus("<b>Action needed in your wallet:</b><br>APPROVE the payment of <b>$" + intent.amount +
+      " USDC</b> (a digital dollar, always worth exactly $1) going straight to the" +
+      " creator(s) for " + (intent.itemCount ?? ids.length) + " works." +
+      "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your licenses can be resold later through the marketplace.</span>");
     const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
     const txHash = await state.provider.request({
       method: "eth_sendTransaction",
       params: [{ from: addr, to: intent.usdc, value: "0x0", data: calldata }],
     });
-    msg("Confirming your payment on-chain (usually within a minute or two)…", true);
+    checkoutStatus("Confirming your payment on-chain (usually within a minute or two)…");
 
     // 4. Poll the watcher until the server sees the transfer.
     const outcome = await pollIntent(intent.id);
-    if (outcome === "expired") { msg("That payment window expired. Please try again."); return; }
-    if (outcome !== "paid") { msg("We haven't seen your payment yet. If you sent it, it will confirm on its own shortly. Contact support if it doesn't."); return; }
+    if (outcome === "expired") { checkoutStatusClose(); msg("That payment window expired. Please try again."); return; }
+    if (outcome !== "paid") { checkoutStatusClose(); msg("We haven't seen your payment yet. If you sent it, it will confirm on its own shortly. Contact support if it doesn't."); return; }
 
     // 5. Unwrap every cart title with the same cart-wide signature.
     const purchased = [];
@@ -116,12 +119,14 @@ export async function checkoutCart() {
     }
     for (const tid of purchased) removeFromCart(tid);
     if (purchased.length === ids.length) {
-      msg("Cart purchased. Receipts are downloading for every work, and they never expire.");
+      checkoutStatusClose();
+    msg("Cart purchased. Receipts are downloading for every work, and they never expire.");
     } else {
+      checkoutStatusClose();
       msg("Partially delivered — the remaining titles can be retried from your cart.");
     }
     show("library");
-  } catch (e) { msg(e.message); }
+  } catch (e) { checkoutStatusClose(); msg(e.message); }
 }
 window.checkoutCart = checkoutCart;
 
@@ -129,7 +134,7 @@ export async function buyWithPayment(titleId) {
   try {
     await ensureKeyPair();
     const addr = await connectWallet();
-    msg("Preparing your purchase…", true);
+    checkoutStatus("Connect your wallet to begin your purchase.");
 
     // 1. Intent: server computes the split and returns pay-to addresses.
     const ir = await fetch(api("/api/payments/intent"), {
@@ -147,23 +152,24 @@ export async function buyWithPayment(titleId) {
     //    address; the 5% fee is settled from the ledger manually until the
     //    payment-contract era encodes the split. Simple, honest, visible.
     // 2. One signature bound to this intent, then the USDC transfer.
+    checkoutStatus("<b>Action needed in your wallet:</b><br>Open your wallet and SIGN the purchase authorization." +
+      "<br><span style=\"font-weight:400;color:var(--soft)\">This signature proves you authorized this purchase. It does not move funds.</span>");
     const { sig, msg: buyMsg } = await buySignature(addr, [titleId], intent.id);
-    msg("Approve the payment in your wallet. " +
-        "$" + intent.amount + " USDC (a digital dollar, always worth exactly $1) " +
-        "goes straight to the creator. All sales final; your license can be " +
-        "resold later through the marketplace.", true);
+    checkoutStatus("<b>Action needed in your wallet:</b><br>APPROVE the payment of <b>$" + intent.amount +
+      " USDC</b> (a digital dollar, always worth exactly $1) going straight to the creator." +
+      "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your license can be resold later through the marketplace.</span>");
     const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
     const txHash = await state.provider.request({
       method: "eth_sendTransaction",
       params: [{ from: addr, to: intent.usdc, value: "0x0", data: calldata }],
     });
 
-    msg("Confirming your payment on-chain (usually within a minute or two)…", true);
+    checkoutStatus("Confirming your payment on-chain (usually within a minute or two)…");
 
     // 3. Poll the watcher until the server sees the transfer.
     const outcome = await pollIntent(intent.id);
-    if (outcome === "expired") { msg("That payment window expired. Please try again."); return; }
-    if (outcome !== "paid") { msg("We haven't seen your payment yet. If you sent it, it will confirm on its own shortly. Contact support if it doesn't."); return; }
+    if (outcome === "expired") { checkoutStatusClose(); msg("That payment window expired. Please try again."); return; }
+    if (outcome !== "paid") { checkoutStatusClose(); msg("We haven't seen your payment yet. If you sent it, it will confirm on its own shortly. Contact support if it doesn't."); return; }
 
     // 4. Paid: existing purchase flow wraps the key to the buyer.
     const r = await fetch(api("/api/purchase/" + titleId), {
@@ -176,9 +182,10 @@ export async function buyWithPayment(titleId) {
     receipt.paymentTx = txHash || null;
     saveReceipt(receipt);
     downloadReceipt(receipt);
+    checkoutStatusClose();
     msg("Purchased. Your receipt is downloading, and it never expires.");
     show("library");
-  } catch (e) { msg(e.message); }
+  } catch (e) { checkoutStatusClose(); msg(e.message); }
 }
 
 function b64ePub() {
@@ -202,7 +209,7 @@ export async function buyCollection(collectionId) {
   try {
     await ensureKeyPair();
     const addr = await connectWallet();
-    msg("Preparing your bundle…", true);
+    checkoutStatus("Connect your wallet to begin your bundle purchase.");
     const ir = await fetch(api("/api/payments/intent"), {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ collectionId, buyerAddress: addr }),
@@ -212,19 +219,20 @@ export async function buyCollection(collectionId) {
     const pi0 = await (await fetch(api("/api/payments/intent/" + intent.id))).json();
     const { sig, msg: buyMsg } = await buySignature(addr, pi0.titleIds ?? [], intent.id);
 
-    msg("Approve the payment in your wallet. $" + intent.amount +
-      " USDC (a digital dollar, always worth exactly $1) goes straight to" +
-      " the creator for " + intent.itemCount + " titles. All sales final.", true);
+    checkoutStatus("<b>Action needed in your wallet:</b><br>APPROVE the payment of <b>$" + intent.amount +
+      " USDC</b> (a digital dollar, always worth exactly $1) going straight to" +
+      " the creator for " + intent.itemCount + " titles." +
+      "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final.</span>");
     const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
     const txHash = await state.provider.request({
       method: "eth_sendTransaction",
       params: [{ from: addr, to: intent.usdc, value: "0x0", data: calldata }],
     });
-    msg("Confirming your payment on-chain (usually within a minute or two)…", true);
+    checkoutStatus("Confirming your payment on-chain (usually within a minute or two)…");
 
     const outcome = await pollIntent(intent.id);
-    if (outcome === "expired") { msg("That payment window expired. Please try again."); return; }
-    if (outcome !== "paid") { msg("We haven't seen your payment yet."); return; }
+    if (outcome === "expired") { checkoutStatusClose(); msg("That payment window expired. Please try again."); return; }
+    if (outcome !== "paid") { checkoutStatusClose(); msg("We haven't seen your payment yet."); return; }
 
     // Unwrap each title in the bundle (signature attached to each).
     const pi = pi0;
@@ -241,7 +249,8 @@ export async function buyCollection(collectionId) {
       saveReceipt(receipt);
       downloadReceipt(receipt);
     }
+    checkoutStatusClose();
     msg("Bundle purchased. Receipts are downloading for every title.");
     show("library");
-  } catch (e) { msg(e.message); }
+  } catch (e) { checkoutStatusClose(); msg(e.message); }
 }

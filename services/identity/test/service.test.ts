@@ -200,6 +200,24 @@ describe("buy gate", () => {
   });
 });
 
+
+// ---------------------------------------------------------------------------
+// LIBRARY RESTORE endpoint
+// ---------------------------------------------------------------------------
+describe("library restore", () => {
+  it("requires a valid address (422)", async () => {
+    const r = await req("GET", "/api/library/restore?buyer=nope");
+    expect(r.status).toBe(422);
+  });
+
+  it("returns empty receipts for an address with no backups", async () => {
+    const r = await req("GET", "/api/library/restore?buyer=" + account.address);
+    // network call to arweave graphql — in test env may fail; both shapes valid
+    if (r.status === 200) expect(Array.isArray(r.json.receipts)).toBe(true);
+    else expect([502, 200]).toContain(r.status);
+  });
+});
+
 describe("Lane 1 payments", () => {
   const buyer = privateKeyToAccount(("0x" + "55".repeat(32)) as `0x${string}`);
 

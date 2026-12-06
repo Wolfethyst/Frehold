@@ -17,6 +17,7 @@
     "@solana-program/system": "^0.16.0",
     "@walletconnect/modal": "^2.6.0",
     "@walletconnect/sign-client": "^2.0.0",
+    "better-sqlite3": "^13.2.0",
     "hono": "^4.6.0",
     "qrcode": "^1.5.4",
     "viem": "^2.21.0",

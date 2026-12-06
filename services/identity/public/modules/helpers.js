@@ -226,6 +226,62 @@ export function themedPrompt(titleText, initialValue = "", opts = {}) {
 }
 
 
+// Large centered checkout status panel: the user needs to know exactly
+// what their wallet is asking of them ("sign the message", "approve $X").
+// Shows throughout checkout; replaces the tiny bottom toast for money flows.
+export function checkoutStatus(html, { spin = true } = {}) {
+  document.getElementById("checkout-panel")?.remove();
+  const bg = document.createElement("div");
+  bg.id = "checkout-panel";
+  bg.style.cssText = "position:fixed;inset:0;background:rgba(10,8,18,.55);display:flex;align-items:center;justify-content:center;z-index:9998;padding:1rem";
+  bg.innerHTML = `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:2rem 2.2rem;width:min(30rem,94vw);box-shadow:0 12px 40px rgba(0,0,0,.3);text-align:center">
+      ${spin ? `<div style="margin:0 auto .9rem;width:34px;height:34px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:frehold-spin 1s linear infinite"></div>` : ""}
+      <div style="font-weight:600;font-size:1.05rem;line-height:1.5;margin-bottom:.5rem">${html}</div>
+    </div>`;
+  // spin keyframes (add once)
+  if (!document.getElementById("frehold-spin-style")) {
+    const st = document.createElement("style");
+    st.id = "frehold-spin-style";
+    st.textContent = "@keyframes frehold-spin { to { transform: rotate(360deg); } }";
+    document.head.appendChild(st);
+  }
+  document.body.appendChild(bg);
+}
+export function checkoutStatusClose() {
+  document.getElementById("checkout-panel")?.remove();
+}
+
+// Centered confirmation dialog (money actions: give them room to breathe).
+export function themedConfirm(titleText, opts = {}) {
+  document.getElementById("tc-modal")?.remove();
+  const bg = document.createElement("div");
+  bg.id = "tc-modal";
+  bg.style.cssText = "position:fixed;inset:0;background:rgba(10,8,18,.5);display:flex;align-items:center;justify-content:center;z-index:9999;padding:1rem";
+  bg.innerHTML = `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1.8rem 1.9rem;width:min(30rem,94vw);box-shadow:0 12px 40px rgba(0,0,0,.3);text-align:center">
+      <div style="font-weight:600;font-size:1.15rem;margin-bottom:.6rem">${titleText}</div>
+      <p style="color:var(--soft);font-size:.9rem;line-height:1.55;margin:0 0 1.4rem">${opts.body ?? ""}</p>
+      <div style="display:flex;gap:.8rem;justify-content:center">
+        <button id="tc-cancel" class="ghost" style="font:inherit;padding:.55rem 1.3rem">$(opts.cancelText ?? "Cancel")</button>
+        <button id="tc-ok" style="font:inherit;background:var(--accent);color:var(--paper);border:1px solid var(--accent);border-radius:8px;padding:.55rem 1.5rem;cursor:pointer;font-weight:600">$(opts.okText ?? "Confirm")</button>
+      </div>
+    </div>`;
+  document.body.appendChild(bg);
+  const okBtn = bg.querySelector("#tc-ok");
+  okBtn.focus();
+  return new Promise((resolve) => {
+    const done = (v) => { bg.remove(); resolve(v); };
+    okBtn.onclick = () => done(true);
+    bg.querySelector("#tc-cancel").onclick = () => done(false);
+    bg.onclick = (e) => { if (e.target === bg) done(false); };
+    bg.onkeydown = (e) => {
+      if (e.key === "Enter") done(true);
+      if (e.key === "Escape") done(false);
+    };
+  });
+}
+
 // ---------- CART (local-only, anonymous, one copy per work) ----------
 export function getCart() {
   try { return JSON.parse(localStorage.getItem("frehold.cart") ?? "[]"); }

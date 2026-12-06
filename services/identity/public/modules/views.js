@@ -7,7 +7,7 @@ const escapeHtml = eh;
 import { themedForm, avatarGradient, THEMES, setTheme, getTheme, getCart, inCart, addToCart, removeFromCart, clearCart, renderCartBadge } from "./helpers.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
-import { msg, api, themedPrompt, escapeHtml as eh, getFollows, isFollowing, initial, coverStyle, toggleFollow } from "./helpers.js";
+import { msg, api, themedPrompt, escapeHtml as eh, getFollows, isFollowing, initial, coverStyle, toggleFollow, themedConfirm } from "./helpers.js";
 import { state, SESSION_PROOF, sessionProofValid } from "./state.js";
 import { connectWallet } from "./wallet.js";
 import { startStudioTour } from "./tutorial.js";
@@ -43,6 +43,40 @@ export async function renderCart() {
 window.renderCart = renderCart; window.rmCart = (id) => { removeFromCart(id); renderCart(); renderCatalog(); };
 window.clearCartUI = () => { clearCart(); renderCart(); };
 window.addCart = (id) => { addToCart(id); msg("Added to cart"); renderCatalog(); };
+window.rmCartAnywhere = (id) => { removeFromCart(id); msg("Removed from cart"); renderCatalog(); renderCart?.(); };
+window.restoreLibraryFromArweave = async () => {
+  const st = document.getElementById("restore-status");
+  try {
+    st.textContent = "";
+    const { state } = await import("./state.js");
+    if (!state.walletAddr) { st.textContent = "Connect your wallet first."; return; }
+    st.textContent = "Scanning Arweave backups…";
+    const r = await fetch(api("/api/library/restore?buyer=" + state.walletAddr));
+    const j = await r.json();
+    if (!r.ok) { st.textContent = "Restore failed: " + (j.error ?? r.status); return; }
+    const incoming = j.receipts ?? [];
+    const lib = JSON.parse(localStorage.getItem("frehold.library") ?? "[]");
+    const have = new Set(lib.map((x) => x.titleId + "|" + (x.wrappedContentKey?.wrapped ?? "")));
+    let added = 0;
+    for (const rec of incoming) {
+      const k = rec.titleId + "|" + (rec.wrappedContentKey?.wrapped ?? "");
+      if (have.has(k)) continue;
+      lib.push(rec); have.add(k); added++;
+    }
+    localStorage.setItem("frehold.library", JSON.stringify(lib));
+    st.textContent = added
+      ? "Restored " + added + " purchase" + (added > 1 ? "s" : "") + " from Arweave."
+      : "You already have everything this scan found.";
+    if (added) { show("library"); }
+  } catch (e) { st.textContent = "Restore failed: " + (e.message ?? e); }
+};
+
+window.confirmBuy = async (id, title, price) => {
+  const ok = await themedConfirm("Buy \"" + title + "\"?", {
+    body: "$" + price.toFixed(2) + " USDC (a digital dollar, always worth exactly $1) goes straight to the creator. One payment · yours to keep forever. All sales final.",
+    okText: "Buy now", cancelText: "Cancel" });
+  if (ok) window.buy(id);
+};
 
 export function show(name) {
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
@@ -182,7 +216,14 @@ function titleCard(t) {
             ${t.tracks.length} tracks</span></div></div>` : ""}
         <div class="pricerow">
           <div class="price">$${t.priceUsd.toFixed(2)}<small>one payment · yours to keep</small></div>
-          <button class="primary" onclick="window.buy('${t.id}')">Buy</button>
+          <div style="display:flex;gap:.5rem">
+            ${t.priceUsd > 0 && !inCart(t.id)
+              ? `<button class="ghost" onclick="window.addCart('${t.id}')">Add to cart</button>`
+              : t.priceUsd > 0 && inCart(t.id)
+              ? `<button class="ghost" onclick="window.rmCartAnywhere('${t.id}')">In cart ✓ — remove</button>`
+              : ""}
+            <button class="primary" onclick="window.confirmBuy('${t.id}', ${JSON.stringify(t.title)}, ${t.priceUsd})">Buy</button>
+          </div>
         </div>
       </div>
     </div>`;
@@ -264,6 +305,11 @@ export async function renderAccount() {
           </label>
         </div>
         <div id="import-status" class="hint" style="margin-top:.6rem"></div>
+      </div>
+      <div class="statcard"><div class="statcard-head">Restore library from Arweave</div>
+        <p>New device? Your decryption keys regenerate from your wallet signature — and this pulls your purchase list back from the permanent wrapped-key backups recorded with each sale.</p>
+        <button class="ghost" style="margin-top:.6rem" onclick="window.restoreLibraryFromArweave()">Restore my purchases…</button>
+        <div id="restore-status" class="hint" style="margin-top:.6rem"></div>
       </div>
       <div class="statcard"><div class="statcard-head">Library lock (theft protection)</div>
         ${keypairLocked()
