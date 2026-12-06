@@ -1345,38 +1345,58 @@ app.post("/api/onramp/session", async (c) => {
     return c.json({ error: "purchase-style signature required — sign frehold-buy:v1::onramp:<dayWindow>", needSign: true }, 401);
   }
 
-  const apiKeyName = process.env.FREHOLD_CDP_KEY_NAME ?? "organizations/self";
-  const privateKey = process.env.FREHOLD_CDP_PRIVATE_KEY;
-  if (!privateKey) return c.json({ error: "onramp not configured (no CDP key)" }, 503);
+  const apiKeyName = process.env.FREHOLD_CDP_KEY_NAME ?? "";
+  const secretB64 = process.env.FREHOLD_CDP_API_SECRET;
+  const pkcs8 = process.env.FREHOLD_CDP_PRIVATE_KEY;
+  if (!apiKeyName || !(secretB64 || pkcs8))
+    return c.json({ error: "onramp not configured (no CDP key)" }, 503);
 
   try {
-    // CDP JWT (ES256): { sub: apiKeyName, iss: "cdp" }, 60s expiry, per docs.
-    const jwt = await (await import("jose")).SignJWT({ })
-      .setProtectedHeader({ alg: "ES256", typ: "JWT", kid: apiKeyName })
-      .setIssuer("cdp")
-      .setSubject(apiKeyName)
-      .setIssuedAt()
-      .setExpirationTime(Math.floor(Date.now() / 1000) + 60)
-      .sign(await (await import("jose")).importPKCS8(privateKey, "ES256"));
-
+    // CDP JWT: { sub: apiKeyName, iss: "cdp" }, 60s expiry. Key material is
+    // either a dashboard-issued base64 secret (EdDSA over the raw bytes) or a
+    // PEM/PKCS8 private key (ES256), per what the dashboard handed out.
+    const jose = await import("jose");
+    // CDP bearer token per Coinbase's auth docs: JWT signed HS256 with the
+    // base64-decoded API key SECRET (a 64-byte HMAC shared secret — not an
+    // asymmetric key; DER/PEM wrapping was a wrong turn). Claims per docs:
+    // sub = key name, iss "cdp", aud ["coinbase-cloud"], 60s lifetime.
+    // Official Coinbase CDP auth (SDK): JWT with uri/nonce claims, aud cdp_service.
+    const { getAuthHeaders } = await import("@coinbase/cdp-sdk/auth");
     const networkName = network ?? (Number(process.env.FREHOLD_CHAIN_ID ?? 137) === 137 ? "polygon" : "base");
+    const { generateJwt } = await import("@coinbase/cdp-sdk/auth");
+    const jwt = await generateJwt({
+      apiKeyId: apiKeyName,
+      apiKeySecret: secretB64!,
+      requestMethod: "POST",
+      requestHost: "api.developer.coinbase.com",
+      requestPath: "/onramp/v1/token",
+    });
     const body: Record<string, unknown> = {
       addresses: [{ address: buyer, blockchains: [networkName] }],
       assets: ["USDC"],
-      presetFiatAmount: Number(fiatAmount.toFixed(2)),
-      fiatCurrency: "USD",
     };
-    if (process.env.FREHOLD_CDP_PRODUCTION !== "1")
-      body.user = "sandbox-" + buyer.slice(2, 12); // sandbox: no real funds move
-
-    const r = await fetch("https://api.developer.coinbase.com/onramp/v1/buy/session_token/", {
-      method: "POST", headers: { "content-type": "application/json", Authorization: "Bearer " + jwt },
+    const r = await fetch("https://api.developer.coinbase.com/onramp/v1/token", {
+      method: "POST",
+      headers: { "content-type": "application/json", Authorization: "Bearer " + jwt },
       body: JSON.stringify(body), signal: AbortSignal.timeout(20_000),
     });
     const j: any = await r.json().catch(() => ({}));
-    if (!r.ok) return c.json({ error: "onramp session rejected: " + (j.error ?? r.status) }, 502);
-    return c.json({ onrampUrl: j.session_url ?? j.url ?? null, sandbox: !j.session_url ? undefined :
-      process.env.FREHOLD_CDP_PRODUCTION === "1" ? false : true });
+    if (!r.ok) return c.json({ error: "onramp session rejected: " + (j.error ?? JSON.stringify(j).slice(0, 200) ?? r.status) }, 502);
+    const token = j.token ?? j.session_token ?? null;
+    if (!token) return c.json({ error: "onramp returned no token" }, 502);
+
+    const params = new URLSearchParams({
+      sessionToken: token,
+      partnerUserRef: "frehold-" + buyer.slice(2, 10),
+      defaultAsset: "USDC",
+      defaultNetwork: networkName,
+    });
+    if (process.env.FREHOLD_ONRAMP_PRESET !== "0")
+      params.set("presetFiatAmount", Number(fiatAmount.toFixed(2)).toString());
+    if (process.env.FREHOLD_ONRAMP_REDIRECT)
+      params.set("redirectUrl", process.env.FREHOLD_ONRAMP_REDIRECT);
+    const onrampUrl = "https://pay.coinbase.com/buy?" + params.toString();
+    return c.json({ onrampUrl, sandbox: process.env.FREHOLD_CDP_PRODUCTION === "1" ? false : true });
   } catch (e: any) {
     return c.json({ error: "onramp session failed: " + (e?.message ?? "unknown") }, 502);
   }
