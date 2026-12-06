@@ -1301,6 +1301,39 @@ app.post("/api/creator/upload", async (c) => {
 // on a fresh device. Keys regenerate deterministically from the wallet;
 // this closes the loop so recovery looks complete to a human.
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// FUNDS: USDC balance for a wallet + onramp config (when a provider is
+// configured). Powers the header pill and the checkout top-up flow.
+// ---------------------------------------------------------------------------
+app.get("/api/wallet/usdc-balance", async (c) => {
+  const addr = String(c.req.query("address") ?? "").toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(addr))
+    return c.json({ error: "valid wallet address required" }, 422);
+  try {
+    const { publicClient } = await import("./payments.js");
+    const chainId = Number(process.env.FREHOLD_CHAIN_ID ?? 137);
+    const client = publicClient(chainId);
+    const usdc = usdcAddress(chainId, process.env.FREHOLD_USDC_ADDRESS);
+    const raw = await client.readContract({
+      address: usdc, abi: [{ name: "balanceOf", type: "function", stateMutability: "view",
+        inputs: [{ name: "", type: "address" }], outputs: [{ name: "", type: "uint256" }] }],
+      functionName: "balanceOf", args: [addr as `0x${string}`],
+    });
+    const units = BigInt(raw as any);
+    return c.json({
+      address: addr, chainId, usdc,
+      balanceUsd: (Number(units) / 1_000_000).toFixed(2),
+      balanceUnits: units.toString(),
+      onramp: process.env.FREHOLD_ONRAMP_URL
+        ? { provider: process.env.FREHOLD_ONRAMP_PROVIDER ?? "coinbase", url: process.env.FREHOLD_ONRAMP_URL }
+        : null,
+    });
+  } catch (e: any) {
+    return c.json({ error: "balance lookup failed: " + (e?.message ?? "unknown") }, 502);
+  }
+});
+
 app.get("/api/library/restore", async (c) => {
   const buyer = String(c.req.query("buyer") ?? "").toLowerCase();
   if (!/^0x[0-9a-f]{40}$/.test(buyer))

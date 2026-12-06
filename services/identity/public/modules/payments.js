@@ -106,6 +106,8 @@ export async function checkoutCart() {
       " (a digital dollar, always worth exactly $1) going straight to the" +
       " creator(s) for " + (intent.itemCount ?? ids.length) + " works." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your licenses can be resold later through the marketplace.</span>");
+    const funded = await ensureFunds(addr, intent.amount);
+    if (!funded) { checkoutStatusClose(); msg("Checkout paused — your cart is saved."); return; }
     const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
     const txHash = await state.provider.request({
       method: "eth_sendTransaction",
@@ -175,6 +177,8 @@ export async function buyWithPayment(titleId) {
     checkoutStatus(statusApproveCopy(intent.amount) +
       " (a digital dollar, always worth exactly $1) going straight to the creator." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your license can be resold later through the marketplace.</span>");
+    const funded = await ensureFunds(addr, intent.amount);
+    if (!funded) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
     const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
     const txHash = await state.provider.request({
       method: "eth_sendTransaction",
@@ -240,6 +244,8 @@ export async function buyCollection(collectionId) {
       " (a digital dollar, always worth exactly $1) going straight to" +
       " the creator for " + intent.itemCount + " titles." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final.</span>");
+    const funded = await ensureFunds(addr, intent.amount);
+    if (!funded) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
     const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
     const txHash = await state.provider.request({
       method: "eth_sendTransaction",

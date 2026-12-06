@@ -473,6 +473,8 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
       <button id="nav-library" onclick="show('library')">My Library</button>
       <button id="nav-dashboard" onclick="show('dashboard')">Dashboard</button>
       <button id="nav-market" onclick="show('market')" style="display:none">Marketplace</button>
+      <span id="funds-pill" class="connect-pill" title="Your USDC balance — click to top up"
+  style="display:none;cursor:pointer;background:var(--wash);font-size:.82rem"></span>
       <button id="btn-connect" class="connect-pill" onclick="openWalletModal()">Connect</button>
       <button id="nav-cart" style="position:relative" onclick="show('cart')" title="Cart">🛒<span id="cart-badge" style="display:none;position:absolute;top:-4px;right:-6px;background:var(--accent);color:var(--paper);border-radius:10px;font-size:.65rem;padding:0 .3rem;font-weight:700">0</span></button>
 </nav>

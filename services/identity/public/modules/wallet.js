@@ -10,6 +10,11 @@ window.addEventListener("eip6963:announceProvider", (e) =>
 window.dispatchEvent(new Event("eip6963:requestProvider"));
 
 export function markConnected(addr) {
+  import("./funds.js").then(({ refreshFundsPill, openTopUpModal }) => {
+    refreshFundsPill(addr);
+    const pill = document.getElementById("funds-pill");
+    if (pill) pill.onclick = () => { if (state.walletAddr) openTopUpModal({}); };
+  }).catch(() => {});
   setWallet(state.provider, addr);
   const btn = document.getElementById("btn-connect");
   btn.classList.add("connected");
