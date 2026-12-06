@@ -46,8 +46,8 @@ if [[ $SKIP_PUSH -eq 0 ]]; then
     PREV_RUN=0
   fi
 else
-  # --skip-push: don't demand a NEW run, just require latest to be green.
-  PREV_RUN=0
+  # --skip-push: still gate on CI for THIS commit (headSha must match HEAD).
+  PREV_RUN=-1
 fi
 
 echo "» waiting for CI to finish building the image (up to ${MAX_WAIT}s)…"
@@ -59,7 +59,16 @@ while :; do
     status=$(gh run list --branch main --limit 1 --json status,conclusion,databaseId --jq '.[0] | "\(.status) \(.conclusion) \(.databaseId)"' 2>/dev/null || echo "unknown")
     set -- $status
     RUN_ID="${3:-0}"
-    if [[ "$PREV_RUN" != "0" && "$RUN_ID" == "$PREV_RUN" ]]; then
+    if [[ "$PREV_RUN" == "-1" ]]; then
+      # skip-push mode: latest run must be completed+green AND built from HEAD.
+      HEAD_SHA=$(git rev-parse HEAD)
+      RUN_SHA=$(gh run list --branch main --limit 1 --json headSha --jq '.[0].headSha' 2>/dev/null || echo "")
+      if [[ "${1:-}" == "completed" && "${2:-}" == "success" && "$RUN_SHA" == "$HEAD_SHA" ]]; then
+        echo "✓ CI green for current HEAD ($HEAD_SHA)."
+        break
+      fi
+      status="waiting for CI run for HEAD ${HEAD_SHA:0:7} (latest run is ${RUN_SHA:0:7})"
+    elif [[ "$PREV_RUN" != "0" && "$RUN_ID" == "$PREV_RUN" ]]; then
       status="waiting for new CI run to appear (latest is still #$RUN_ID)"
     elif [[ "${1:-}" == "completed" ]]; then
       if [[ "${2:-}" != "success" ]]; then
