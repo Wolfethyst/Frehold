@@ -3,6 +3,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { x25519 } from "@noble/curves/ed25519.js";
 import { generateSiweMessage } from "./helpers.js";
 
 const account = privateKeyToAccount(("0x" + "44".repeat(32)) as `0x${string}`);
@@ -107,6 +108,97 @@ describe("frehold identity service", () => {
   });
 });
 
+
+
+// ---------------------------------------------------------------------------
+// BUY GATE E2E: unsigned -> 401, valid signature -> 200, cart-of-two -> one sig
+// ---------------------------------------------------------------------------
+describe("buy gate", () => {
+  const buyer = privateKeyToAccount(("0x" + "66".repeat(32)) as `0x${string}`);
+
+  beforeAll(async () => {
+    const { mkdirSync, writeFileSync: wf } = await import("node:fs");
+    for (const [id, price] of [["gate-a", 5], ["gate-b", 7]] as const) {
+      const dir = join(TEST_DATA, "titles", id);
+      mkdirSync(dir, { recursive: true });
+      wf(join(dir, "vault.json"), JSON.stringify({
+        v: 1, title: id, blurb: "b", priceUsd: price, mediaType: "book",
+        creatorAddress: account.address, payoutAddress: account.address,
+        license: {}, contentKeyBase64: "AA==" }));
+    }
+    wf(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [
+      { id: "gate-a", title: "A", blurb: "b", priceUsd: 5, mediaType: "book",
+        creatorAddress: account.address, payoutAddress: account.address,
+        envelopePath: "titles/gate-a/envelope.json", vaultPath: "titles/gate-a/vault.json" },
+      { id: "gate-b", title: "B", blurb: "b", priceUsd: 7, mediaType: "book",
+        creatorAddress: account.address, payoutAddress: account.address,
+        envelopePath: "titles/gate-b/envelope.json", vaultPath: "titles/gate-b/vault.json" },
+    ] }));
+  });
+
+  const buySig = async (titles: string[], ref: string) => {
+    const dayWindow = Math.floor(Date.now() / 86400000);
+    const m = ["frehold-buy", "v1", [...titles].sort().join(","), ref, String(dayWindow)].join(":");
+    return { sig: await buyer.signMessage({ message: m }), msg: m };
+  };
+
+  // Real X25519 public key (32 bytes) — noble rejects all-zero u-coordinates.
+  const kp = x25519.utils.randomPrivateKey();
+  const keyB64 = Buffer.from(x25519.getPublicKey(kp)).toString("base64");
+  const purchase = (titleId: string, body: any) => req("POST", "/api/purchase/" + titleId, body);
+
+  it("rejects unsigned purchase (401)", async () => {
+    const r = await purchase("gate-a", { buyerPublicKeyBase64: keyB64, buyerAddress: buyer.address });
+    expect(r.status).toBe(401);
+    expect(r.json.error).toContain("signature required");
+  });
+
+  it("accepts a valid signature (200) and wraps the key", async () => {
+    const { sig, msg } = await buySig(["gate-a"], "direct");
+    const r = await purchase("gate-a", {
+      buyerPublicKeyBase64: keyB64, buyerAddress: buyer.address,
+      sig, msg, paymentRef: "direct" });
+    expect(r.status).toBe(200);
+    expect(r.json.wrappedContentKey).toBeDefined();
+    expect(r.json.titleId).toBe("gate-a");
+  });
+
+  it("rejects a signature covering different titles (422)", async () => {
+    const { sig, msg } = await buySig(["gate-b"], "direct");
+    const r = await purchase("gate-a", {
+      buyerPublicKeyBase64: keyB64, buyerAddress: buyer.address,
+      sig, msg, paymentRef: "direct" });
+    expect(r.status).toBe(422);
+  });
+
+  it("cart-of-two: one signature authorizes both titles", async () => {
+    const { sig, msg } = await buySig(["gate-a", "gate-b"], "pi_cart");
+    for (const tid of ["gate-a", "gate-b"]) {
+      const r = await purchase(tid, {
+        buyerPublicKeyBase64: keyB64, buyerAddress: buyer.address,
+        sig, msg, paymentRef: "pi_cart" });
+      expect(r.status).toBe(200);
+      expect(r.json.titleId).toBe(tid);
+    }
+  });
+
+  it("rejects a signature for a different paymentRef (422)", async () => {
+    const { sig, msg } = await buySig(["gate-a"], "pi_other");
+    const r = await purchase("gate-a", {
+      buyerPublicKeyBase64: keyB64, buyerAddress: buyer.address,
+      sig, msg, paymentRef: "pi_cart" });
+    expect(r.status).toBe(422);
+  });
+
+  it("rejects a stale signature from an old day-window (410)", async () => {
+    const m = ["frehold-buy", "v1", "gate-a", "direct", String(Math.floor(Date.now() / 86400000) - 5)].join(":");
+    const sig = await buyer.signMessage({ message: m });
+    const r = await purchase("gate-a", {
+      buyerPublicKeyBase64: keyB64, buyerAddress: buyer.address,
+      sig, msg: m, paymentRef: "direct" });
+    expect(r.status).toBe(410);
+  });
+});
 
 describe("Lane 1 payments", () => {
   const buyer = privateKeyToAccount(("0x" + "55".repeat(32)) as `0x${string}`);

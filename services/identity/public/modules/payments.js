@@ -2,9 +2,9 @@
 // Money never pools: the buyer's wallet pays the creator's address directly.
 // This module only VERIFIES and orchestrates — crypto's only sanctioned
 // appearance in the flow, with the checkout dialogue per copy doctrine.
-import { msg, api} from "./helpers.js";
+import { msg, api, getCart, removeFromCart } from "./helpers.js";
 import { state } from "./state.js";
-import { connectWallet } from "./wallet.js";
+import { connectWallet, requestWithTimeout } from "./wallet.js";
 import { ensureKeyPair } from "./keys.js";
 import { show, saveReceipt, downloadReceipt } from "./views.js";
 
@@ -30,6 +30,90 @@ const ERC20_ABI = [
     outputs: [{ name: "", type: "bool" }] },
 ];
 
+// BUY SIGNATURE: one wallet signature authorizes a purchase (or a whole
+// cart). Message: frehold-buy:v1:<titleIds comma-joined, sorted>:<paymentRef>:<dayWindow>
+// — mirrors the server's buyGate exactly. dayWindow allows yesterday's window
+// too, so a checkout that spans midnight keeps working without a re-sign.
+export async function buySignature(addr, titleIds, paymentRef) {
+  const dayWindow = Math.floor(Date.now() / 86400000);
+  const msg = ["frehold-buy", "v1", [...titleIds].sort().join(","), paymentRef, String(dayWindow)].join(":");
+  const sig = await requestWithTimeout(state.provider, "personal_sign", [msg, addr], 60000,
+    "signing your purchase authorization");
+  return { sig, msg };
+}
+
+// CART CHECKOUT: one intent for every cart title → ONE USDC transfer →
+// ONE signature covering the whole cart → per-title /api/purchase calls
+// each carrying that same signature. Money never pools; the buyer's wallet
+// pays the creators directly and the signature proves intent to buy.
+export async function checkoutCart() {
+  try {
+    const ids = getCart();
+    if (!ids.length) { msg("Your cart is empty."); return; }
+    await ensureKeyPair();
+    const addr = await connectWallet();
+    msg("Preparing your checkout…", true);
+
+    // 1. One intent covering all cart titles.
+    const ir = await fetch(api("/api/payments/intent"), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ titleIds: ids, buyerAddress: addr }),
+    });
+    if (!ir.ok) { msg("Checkout failed: " + (await ir.text())); return; }
+    const intent = await ir.json();
+
+    // 2. One signature covers the whole cart, bound to THIS payment's intent id.
+    const { sig, msg: buyMsg } = await buySignature(addr, ids, intent.id);
+
+    // 3. One USDC transfer for the whole cart.
+    msg("Approve the payment in your wallet. $" + intent.amount +
+      " USDC (a digital dollar, always worth exactly $1) goes straight to the" +
+      " creator(s) for " + (intent.itemCount ?? ids.length) + " works. All sales" +
+      " final; your licenses can be resold later through the marketplace.", true);
+    const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
+    const txHash = await state.provider.request({
+      method: "eth_sendTransaction",
+      params: [{ from: addr, to: intent.usdc, value: "0x0", data: calldata }],
+    });
+    msg("Confirming your payment on-chain (usually within a minute or two)…", true);
+
+    // 4. Poll the watcher until the server sees the transfer.
+    let paid = false;
+    for (let i = 0; i < 60; i++) {
+      const pi = await (await fetch(api("/api/payments/intent/" + intent.id))).json();
+      if (pi.status === "paid") { paid = true; break; }
+      if (pi.status === "expired") { msg("That payment window expired. Please try again."); return; }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    if (!paid) { msg("We haven't seen your payment yet. If you sent it, it will confirm on its own shortly. Contact support if it doesn't."); return; }
+
+    // 5. Unwrap every cart title with the same cart-wide signature.
+    const purchased = [];
+    for (const tid of ids) {
+      const r = await fetch(api("/api/purchase/" + tid), {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ buyerPublicKeyBase64: b64ePub(), buyerAddress: addr,
+          sig, msg: buyMsg, paymentRef: intent.id }),
+      });
+      if (!r.ok) { msg("Paid, but a title couldn't be delivered: " + (await r.text())); break; }
+      const receipt = await stampMeta(await r.json(), tid);
+      receipt.titleId = tid;
+      receipt.paymentTx = txHash;
+      saveReceipt(receipt);
+      downloadReceipt(receipt);
+      purchased.push(tid);
+    }
+    for (const tid of purchased) removeFromCart(tid);
+    if (purchased.length === ids.length) {
+      msg("Cart purchased. Receipts are downloading for every work, and they never expire.");
+    } else {
+      msg("Partially delivered — the remaining titles can be retried from your cart.");
+    }
+    show("library");
+  } catch (e) { msg(e.message); }
+}
+window.checkoutCart = checkoutCart;
+
 export async function buyWithPayment(titleId) {
   try {
     await ensureKeyPair();
@@ -51,6 +135,8 @@ export async function buyWithPayment(titleId) {
     //    Beta interim: full price in one transfer to the creator's payout
     //    address; the 5% fee is settled from the ledger manually until the
     //    payment-contract era encodes the split. Simple, honest, visible.
+    // 2. One signature bound to this intent, then the USDC transfer.
+    const { sig, msg: buyMsg } = await buySignature(addr, [titleId], intent.id);
     msg("Approve the payment in your wallet. " +
         "$" + intent.amount + " USDC (a digital dollar, always worth exactly $1) " +
         "goes straight to the creator. All sales final; your license can be " +
@@ -118,6 +204,8 @@ export async function buyCollection(collectionId) {
     });
     if (!ir.ok) { msg("Checkout failed: " + (await ir.text())); return; }
     const intent = await ir.json();
+    const pi0 = await (await fetch(api("/api/payments/intent/" + intent.id))).json();
+    const { sig, msg: buyMsg } = await buySignature(addr, pi0.titleIds ?? [], intent.id);
 
     msg("Approve the payment in your wallet. $" + intent.amount +
       " USDC (a digital dollar, always worth exactly $1) goes straight to" +
@@ -138,12 +226,13 @@ export async function buyCollection(collectionId) {
     }
     if (!paid) { msg("We haven't seen your payment yet."); return; }
 
-    // Unwrap each title in the bundle.
-    const pi = await (await fetch(api("/api/payments/intent/" + intent.id))).json();
+    // Unwrap each title in the bundle (signature attached to each).
+    const pi = pi0;
     for (const tid of pi.titleIds ?? []) {
       const r = await fetch(api("/api/purchase/" + tid), {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ buyerPublicKeyBase64: b64ePub(), buyerAddress: addr }),
+        body: JSON.stringify({ buyerPublicKeyBase64: b64ePub(), buyerAddress: addr,
+          sig, msg: buyMsg, paymentRef: intent.id }),
       });
       if (!r.ok) { msg("Couldn't wrap a title in your bundle: " + (await r.text())); return; }
       const receipt = await stampMeta(await r.json(), tid);

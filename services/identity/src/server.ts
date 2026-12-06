@@ -497,10 +497,48 @@ app.get("/api/payments/intent/:id", async (c) => {
   }
 });
 
+// BUY GATE: purchases ALWAYS require a wallet signature (doctrine: money actions
+// are never session-covered; one signature covers a whole cart checkout).
+// Message format: frehold-buy:v1:<titleIds comma-joined>:<paymentRef>:<dayWindow>
+async function buyGate(c: any, buyerAddress: string, titleIds: string[], paymentRef: string,
+  sig: string, msg: string): Promise<Response | null> {
+  if (!/^0x[0-9a-f]{40}$/.test((buyerAddress ?? "").toLowerCase()))
+    return c.json({ error: "valid wallet address required" }, 422);
+  if (!sig || !msg)
+    return c.json({ error: "purchase signature required — connect your wallet", needSign: true }, 401);
+  try {
+    const recovered = await recoverMessageAddress({ message: msg, signature: sig });
+    if (recovered.toLowerCase() !== buyerAddress.toLowerCase())
+      return c.json({ error: "signature does not match buyer" }, 401);
+    // message must cover exactly these titles + paymentRef + current day window
+    const parts = msg.split(":");
+    if (parts.length !== 5 || parts[0] !== "frehold-buy" || parts[1] !== "v1")
+      return c.json({ error: "bad purchase message" }, 422);
+    // Subset semantics: the signature must COVER every requested title, but may
+    // cover MORE (cart checkout signs once for the whole cart, then each
+    // per-title /api/purchase call carries that same cart-wide signature).
+    const signedSet = new Set((parts[2] ?? "").split(",").filter(Boolean));
+    if ([...titleIds].some((t) => !signedSet.has(t)))
+      return c.json({ error: "signature does not cover these titles" }, 422);
+    if (parts[3] !== paymentRef)
+      return c.json({ error: "signature does not match this payment" }, 422);
+    const dayWin = Math.floor(Date.now() / 86_400_000);
+    const win = Number(parts[4]);
+    if (win !== dayWin && win !== dayWin - 1)
+      return c.json({ error: "stale purchase signature" }, 410);
+    return null; // authorized
+  } catch {
+    return c.json({ error: "bad signature or stale message" }, 401);
+  }
+}
+
 app.post("/api/purchase/:titleId", async (c) => {
-  const { buyerPublicKeyBase64, buyerAddress } = await c.req.json<{
+  const { buyerPublicKeyBase64, buyerAddress, sig, msg, paymentRef } = await c.req.json<{
     buyerPublicKeyBase64: string; buyerAddress: `0x${string}`;
+    sig?: string; msg?: string; paymentRef?: string;
   }>();
+  const gate = await buyGate(c, buyerAddress, [c.req.param("titleId")], paymentRef ?? "direct", sig ?? "", msg ?? "");
+  if (gate) return gate;
   const cat = await catalog();
   const t2 = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
   if (t2?.delisted)
