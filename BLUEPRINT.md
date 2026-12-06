@@ -171,3 +171,16 @@ Mobile responsive pass (beta blocker) → PWA → first real purchase E2E
 (buy own title from second wallet — Mom?) → avatar upload UI in Customize →
 ops user drill-downs + transaction history → `FREHOLD_FEE_ADDRESS` when the
 second Tangem arrives → wait-for-CI step in deploy ritual → beta by Christmas.
+
+## Post-quantum readiness (assessed 2026-12-06)
+
+Assumption on the record: all current key material (wallet ECDSA, x25519 content
+wraps, PBKDF2 escrow) is classical. Exposure ranking:
+1. x25519 wraps + permanent public Arweave bytes = "harvest now, decrypt later" risk.
+   Mitigation path: hybrid classical+PQ (ML-KEM) RE-WRAP campaign — same machinery
+   as the wallet-switch/library-rebind feature. No re-upload needed.
+2. Wallet ECDSA = ecosystem-wide migration; we just swap the verification lib.
+3. SHA-256 derivation and AES-GCM content encryption: quantum-resistant as-is.
+Action rule: revisit when consumer wallets ship post-quantum signing, or if a
+credible break of ECC is demonstrated. Do NOT vendor experimental PQ libraries
+into money/content paths before then.
