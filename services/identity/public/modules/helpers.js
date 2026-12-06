@@ -224,3 +224,33 @@ export function themedPrompt(titleText, initialValue = "", opts = {}) {
     };
   });
 }
+
+
+// ---------- CART (local-only, anonymous, one copy per work) ----------
+export function getCart() {
+  try { return JSON.parse(localStorage.getItem("frehold.cart") ?? "[]"); }
+  catch { return []; }
+}
+export function inCart(id) { return getCart().includes(id); }
+export function addToCart(id) {
+  if (inCart(id)) return false;
+  const c = getCart(); c.push(id);
+  localStorage.setItem("frehold.cart", JSON.stringify(c));
+  renderCartBadge(); return true;
+}
+export function removeFromCart(id) {
+  const c = getCart().filter((x) => x !== id);
+  localStorage.setItem("frehold.cart", JSON.stringify(c));
+  renderCartBadge();
+}
+export function clearCart() {
+  localStorage.setItem("frehold.cart", "[]");
+  renderCartBadge();
+}
+export function renderCartBadge() {
+  const el = document.getElementById("cart-badge");
+  if (!el) return;
+  const n = getCart().length;
+  el.textContent = n ? String(n) : "";
+  el.style.display = n ? "" : "none";
+}

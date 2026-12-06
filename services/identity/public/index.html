@@ -452,6 +452,7 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
 .filebox:hover { border-color:var(--ink); color:var(--ink); }
 .filebox.has { border-style:solid; border-color:var(--ink); color:var(--ink); }
 .pricehint { font-size:.72rem; color:var(--soft); margin-top:.3rem; }
+#nav-cart{font-size:1rem;padding:.45rem .6rem;}
 </style>
 </head>
 <body>
@@ -473,12 +474,14 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
       <button id="nav-dashboard" onclick="show('dashboard')">Dashboard</button>
       <button id="nav-market" onclick="show('market')" style="display:none">Marketplace</button>
       <button id="btn-connect" class="connect-pill" onclick="openWalletModal()">Connect</button>
-    </nav>
+      <button id="nav-cart" style="position:relative" onclick="show('cart')" title="Cart">🛒<span id="cart-badge" style="display:none;position:absolute;top:-4px;right:-6px;background:var(--accent);color:var(--paper);border-radius:10px;font-size:.65rem;padding:0 .3rem;font-weight:700">0</span></button>
+</nav>
   </div>
 </header>
 
 <main>
   <section id="view-store" class="view active"><div id="catalog"></div></section>
+<section id="view-cart" class="view" hidden></section>
   <section id="view-library" class="view"><div id="library"></div></section>
   <section id="view-dashboard" class="view"><div id="dashboard"></div></section>
   <section id="view-market" class="view"><div id="market"></div></section>

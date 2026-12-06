@@ -5,6 +5,33 @@ import { state, setKeyPair } from "./state.js";
 import { msg } from "./helpers.js";
 import { keypairLocked, unlockLibrary } from "./lock.js"; // cycle: keys <-> lock handled via late import
 
+// Wallet-derived library keys: when a wallet is connected and this browser
+// has no local keypair, derive the x25519 content keypair from ONE wallet
+// signature instead of random bytes. Same wallet => same keys on any device:
+// lose your laptop, sign in anywhere, your library regenerates. Random
+// keypairs (legacy + export privacy) always take precedence if present.
+export async function deriveKeypairFromWallet() {
+  const { state } = await import("./state.js");
+  if (!state.provider || !state.walletAddr)
+    throw new Error("Connect your wallet to restore your library keys.");
+  const message = "Frehold library key derivation v1\n"
+    + "This signature regenerates your purchase decryption keys.\n"
+    + "It cannot move funds or approve payments.\n"
+    + "Account: " + state.walletAddr.toLowerCase();
+  const sig = await state.provider.request({
+    method: "personal_sign", params: [message, state.walletAddr] });
+  // SHA-256(signature) -> 32-byte x25519 secret.
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",
+    new TextEncoder().encode(sig)));
+  const x = await x25519();
+  const publicKey = x.getPublicKey(digest);
+  const kp = { secret: digest, publicKey };
+  setKeyPair(kp);
+  localStorage.setItem("frehold.keypair", JSON.stringify({
+    secret: b64e(digest), publicKey: b64e(publicKey), derived: true }));
+  return kp;
+}
+
 export async function ensureKeyPair() {
   const raw = localStorage.getItem("frehold.keypair");
   if (raw) {
@@ -15,6 +42,11 @@ export async function ensureKeyPair() {
   }
   if (keypairLocked())
     throw new Error("Your library is locked. Unlock it from the Account page to read or buy.");
+  // Wallet connected? Derive instead of random — this is the recovery story.
+  try {
+    const { state } = await import("./state.js");
+    if (state.provider && state.walletAddr) return await deriveKeypairFromWallet();
+  } catch (e) { if (/reject|denied/i.test(String(e?.message ?? e))) throw e; /* fall through to random */ }
   const secret = new Uint8Array(32); crypto.getRandomValues(secret);
   const x = await x25519();
   const publicKey = x.getPublicKey(secret);

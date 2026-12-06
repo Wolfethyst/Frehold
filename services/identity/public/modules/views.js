@@ -4,7 +4,7 @@ import { readerParagraphs } from "./player.js";
 
 // Many call sites use the full name; keep both available.
 const escapeHtml = eh;
-import { themedForm, avatarGradient, THEMES, setTheme, getTheme } from "./helpers.js";
+import { themedForm, avatarGradient, THEMES, setTheme, getTheme, getCart, inCart, addToCart, removeFromCart, clearCart, renderCartBadge } from "./helpers.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
 import { msg, api, themedPrompt, escapeHtml as eh, getFollows, isFollowing, initial, coverStyle, toggleFollow } from "./helpers.js";
@@ -13,12 +13,44 @@ import { connectWallet } from "./wallet.js";
 import { startStudioTour } from "./tutorial.js";
 import { saveProfile, repriceTitle, renameTitle, saveCollection, myAddress } from "./followsync.js";
 
+
+export async function renderCart() {
+  const el = document.getElementById("view-cart");
+  if (!el) return;
+  const ids = getCart();
+  renderCartBadge();
+  if (!ids.length) { el.innerHTML = '<div class="hero"><h1>Your cart is empty</h1><p>Browse the store and add works you want.</p><button class="primary" onclick="show(\'store\')">Browse the store</button></div>'; return; }
+  try {
+    const r = await fetch(api("/api/catalog"));
+    const j = await r.json();
+    const items = (j.titles ?? []).filter((t) => ids.includes(t.id));
+    let total = 0;
+    const rows = items.map((t) => { total += Number(t.priceUsd ?? 0);
+      return `<div class="card" style="display:flex;gap:1rem;align-items:center;justify-content:space-between">
+        <div><b>${escapeHtml(t.title)}</b><div style="opacity:.7;font-size:.85rem">by ${escapeHtml(t.creatorName ?? "unknown")}</div></div>
+        <div style="display:flex;gap:.6rem;align-items:center">
+          <span>$${Number(t.priceUsd ?? 0).toFixed(2)}</span>
+          <button class="ghost" onclick="window.rmCart('${t.id}')">Remove</button>
+        </div></div>`; }).join("");
+    el.innerHTML = `<div class="hero"><h1>Cart</h1><p>${items.length} work${items.length===1?"":"s"} · $${total.toFixed(2)} total</p></div>
+      ${rows}
+      <div style="margin-top:1rem;display:flex;gap:.8rem">
+        <button class="primary" onclick="window.checkoutCart()">Check out (${items.length}) — $${total.toFixed(2)}</button>
+        <button class="ghost" onclick="window.clearCartUI()">Clear cart</button>
+      </div>`;
+  } catch (e) { el.innerHTML = "<p>Could not load cart: " + escapeHtml(e.message ?? String(e)) + "</p>"; }
+}
+window.renderCart = renderCart; window.rmCart = (id) => { removeFromCart(id); renderCart(); renderCatalog(); };
+window.clearCartUI = () => { clearCart(); renderCart(); };
+window.addCart = (id) => { addToCart(id); msg("Added to cart"); renderCatalog(); };
+
 export function show(name) {
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
   document.getElementById("view-" + name).classList.add("active");
   document.querySelectorAll("nav button").forEach((b) => b.classList.remove("on"));
   const nb = document.getElementById("nav-" + name); if (nb) nb.classList.add("on");
   if (name === "store") renderCatalog();
+  if (name === "cart") renderCart();
   if (name === "library") renderLibrary();
   if (name === "account") { show._dashTab = "account"; show("dashboard"); return; }
   if (name === "dashboard") { renderDashboard(); if (show._dashTab) { const t = show._dashTab; show._dashTab = null; setTimeout(() => openDashTab(t), 0); } }

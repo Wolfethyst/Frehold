@@ -231,6 +231,16 @@ export async function emailDoorGo() {
       let keyObj;
       try { keyObj = await decryptWithPin(existing, pin); }
       catch { hint.textContent = "Wrong PIN for this email."; return; }
+      // RESTORE LIBRARY KEYS: if the escrow carries the x25519 content
+      // keypair, adopt it as this device's library keypair — but never
+      // overwrite one that already exists here (two accounts on one
+      // browser must not clobber each other's libraries).
+      if (keyObj.libraryKeypair && !localStorage.getItem("frehold.keypair")) {
+        localStorage.setItem("frehold.keypair", JSON.stringify({
+          secret: keyObj.libraryKeypair.secret,
+          publicKey: keyObj.libraryKeypair.publicKey,
+          restored: true }));
+      }
       await activateInvisibleWallet(keyObj, email);
     } else {
       hint.textContent = "Setting up your account…";
@@ -244,7 +254,16 @@ export async function emailDoorGo() {
       window.__pendingPenName = null;
       const S = await import("/frehold-signer.js");
       const privateKey = S.generatePrivateKey();
-      const keyObj = { privateKey, penName };
+      // LIBRARY KEYS RIDE IN THE ESCROW: without them, a lost device would
+      // restore the account but NOT the purchases. The x25519 content keypair
+      // is encrypted under the same PIN (server never sees it).
+      let libraryKeypair = null;
+      try {
+        const K = await import("./keys.js");
+        const kp = await K.ensureKeyPair();
+        libraryKeypair = { secret: b64e(kp.secret), publicKey: b64e(kp.publicKey) };
+      } catch (e) { /* locked/absent — restorable later via re-escrow */ }
+      const keyObj = { privateKey, penName, ...(libraryKeypair ? { libraryKeypair } : {}) };
       const blob = await encryptWithPin(keyObj, pin);
       // check string lets future rotations prove PIN knowledge without the server seeing the PIN
       const probe = await encryptWithPin({ ok: true }, pin);
