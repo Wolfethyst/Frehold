@@ -126,9 +126,16 @@ export function openTopUpModal(opts = {}) {
     if (!btn) return;
     const note = body.querySelector("#tu-card-note");
     if (note) note.textContent = "Asking Coinbase Onramp for a secure checkout link…";
+    btn.disabled = true; // prevent double-click storm while awaiting
     const res = await requestOnrampSession(addr, opts.needUsd);
-    if (res.error) { if (note) note.textContent = res.error; return; }
-    if (note) note.textContent = "Opening Coinbase — complete your card payment there; USDC lands in your wallet automatically.";
+    btn.disabled = false;
+    const errEl = body.querySelector("#tu-card-note");
+    if (res.error) {
+      if (errEl) { errEl.textContent = res.error; errEl.style.color = "#b00"; }
+      console.warn("[onramp]", res.error);
+      return;
+    }
+    if (errEl) errEl.textContent = "Opening Coinbase — complete your card payment there; USDC lands in your wallet automatically.";
     window.open(res.url, "_blank", "noopener");
   });
   fetchUsdcBalance(addr).then(render).catch(() => {});
