@@ -1205,6 +1205,46 @@ app.post("/api/creator/upload", async (c) => {
     arweaveTx, storageMode });
 });
 
+// Account wallet migration journal. The client migrates account identity from
+// one wallet to another (invisible wallet -> user's own Tangem, or any switch).
+// Purchases are bound to the CONTENT keypair (x25519), not the wallet, so
+// libraries travel untouched; the wallet only signs. This endpoint RECORDS
+// the migration (auditable tracking, reversible support lookup) — it moves no
+// funds, changes no purchases, and only the NEW wallet's signature is
+// accepted (the new wallet must consent to receiving the account).
+app.post("/api/account/migrate", async (c) => {
+  const { from, to, sig, message } = await c.req.json<{
+    from: string; to: string; sig: string; message: string;
+  }>();
+  const toL = (to ?? "").toLowerCase();
+  const fromL = (from ?? "").toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(toL) || !/^0x[0-9a-f]{40}$/.test(fromL))
+    return c.json({ error: "valid addresses required" }, 422);
+  if (!message?.startsWith("frehold-migrate:v1:" + fromL + ":" + toL + ":"))
+    return c.json({ error: "malformed migration message" }, 422);
+  // Timestamp window: hour granularity, ±1h tolerance.
+  const parts = message.split(":");
+  const ts = Number(parts[parts.length - 1]);
+  if (!Number.isFinite(ts)) return c.json({ error: "bad timestamp" }, 422);
+  const hourNow = Math.floor(Date.now() / 3_600_000);
+  if (Math.abs(hourNow - ts) > 1)
+    return c.json({ error: "stale migration message" }, 410);
+  // The SIGNATURE must recover to the NEW wallet.
+  let recovered: string;
+  try { recovered = (await recoverMessageAddress({ message, signature: sig as `0x${string}` })).toLowerCase(); }
+  catch { return c.json({ error: "bad signature" }, 401); }
+  if (recovered !== toL)
+    return c.json({ error: "signature must be from the new wallet" }, 401);
+  // Journal the migration (append-only).
+  const p = resolvePath(DATA_ROOT, "migrations.json");
+  let db: any;
+  try { db = JSON.parse(await rf(p, "utf8")); } catch { db = { v: 1, events: [] }; }
+  db.events ??= [];
+  db.events.push({ from: fromL, to: toL, ts: Date.now(), sig });
+  await wf(p, JSON.stringify(db, null, 2));
+  return c.json({ ok: true });
+});
+
 // Revenue export (CSV): every PAID sale for this creator's payout address.
 // Read-only, signature/session-gated like every creator endpoint — we do not
 // mess with money here, we just report it honestly: gross, platform fee, net.

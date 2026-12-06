@@ -208,7 +208,12 @@ export async function renderAccount() {
           ? "Library unlocked for this session. Reading stays smooth until you close your browser."
           : "Extra security is on. Your first open this session will ask for one quick confirmation."}</p></div>
       <div class="statcard"><div class="statcard-head">Using an existing wallet?</div>
-        <p>Any standard wallet works here: browser extensions, mobile apps, hardware wallets. You're never locked into one.</p></div>
+        <p>Any standard wallet works here: browser extensions, mobile apps, hardware wallets. You're never locked into one.</p></div
+      <div class="statcard"><div class="statcard-head">Switch wallet</div>
+        <p>Want to move to your own wallet — a browser extension, Tangem, or anything else? Your purchases travel with you: they're tied to your Frehold keys, not this wallet. Connecting a new wallet here keeps your library and migrates your account.</p>
+        <button class="ghost" id="btn-switch-wallet">Switch to another wallet…</button>
+        <p class="hint" id="switch-result" style="display:none"></p>
+      </div>>
       <div class="statcard"><div class="statcard-head">Keys &amp; backup (this device)</div>
         <p>A backup file restores your whole library on any device. Just remember: anyone who has it can open everything you own, so keep it somewhere safe.</p>
         <div style="margin-top:.8rem;display:flex;gap:.7rem;flex-wrap:wrap">
@@ -230,6 +235,9 @@ export async function renderAccount() {
       <div class="statcard"><div class="statcard-head">Creators you follow</div>
         <div id="acct-follows" class="followchips"><span class="hint">Loading…</span></div></div>
     </div>`;
+  const sw = el.querySelector("#btn-switch-wallet");
+  if (sw) sw.onclick = () => window.switchWalletFlow();
+
   const fl = Object.entries(getFollows());
   document.getElementById("acct-follows").innerHTML = fl.length
     ? fl.map(([addr, f]) =>
@@ -568,6 +576,44 @@ window.saveProfileUI = async () => {
     await refreshHeaderIdentity(state_walletAddr());
     msg("Saved. Your public page and the store now show your name.");
   } catch (e) { alert(e.message); }
+};
+
+window.switchWalletFlow = async () => {
+  try {
+    // 1. Save current library snapshot before anything changes.
+    const lib = JSON.parse(localStorage.getItem("frehold.library") ?? "[]");
+    const prevAddr = state.walletAddr;
+    // 2. Open wallet modal so user picks/connects the new wallet.
+    const { openWalletModal, connectWallet, connectInjected, refreshHeaderIdentity } = await import("./wallet.js");
+    openWalletModal();
+    // The modal handles connection; watch for state.walletAddr to change.
+    const poll = setInterval(() => {
+      if (state.walletAddr && state.walletAddr.toLowerCase() !== (prevAddr ?? "").toLowerCase()) {
+        clearInterval(poll);
+        (async () => {
+          // 3. Restore library entries under the new identity (they're keyed by
+          // content keypair, so they survive; merge any existing).
+          const cur = JSON.parse(localStorage.getItem("frehold.library") ?? "[]");
+          for (const r of lib) if (!cur.some(e => JSON.stringify(e) === JSON.stringify(r))) cur.push(r);
+          localStorage.setItem("frehold.library", JSON.stringify(cur));
+          // 4. Tell the server (migration journal — tracked, reversible, auditable).
+          try {
+            const m = "frehold-migrate:v1:" + prevAddr.toLowerCase() + ":" + state.walletAddr.toLowerCase() + ":" + Math.floor(Date.now() / 3_600_000);
+            const { requestWithTimeout } = await import("./wallet.js");
+            const sig = await requestWithTimeout(state.provider, "personal_sign", [m, state.walletAddr], 60000, "confirming");
+            await api("/api/account/migrate", {
+              method: "POST", body: JSON.stringify({ from: prevAddr, to: state.walletAddr, sig, message: m }) });
+          } catch (e) { /* journal write best-effort; library is client-authoritative */ }
+          // 5. Refresh UI.
+          refreshHeaderIdentity();
+          const hint = document.getElementById("switch-result");
+          if (hint) { hint.style.display = ""; hint.textContent = "Migrated to " + state.walletAddr.slice(0, 10) + "… Your purchases and library came with you."; }
+          msg("Wallet switched. Your library travels with you.");
+        })();
+      }
+    }, 500);
+    setTimeout(() => clearInterval(poll), 10 * 60 * 1000);
+  } catch (e) { msg("Switch failed: " + (e.message ?? e)); }
 };
 
 window.exportRevenue = async () => {
