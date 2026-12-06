@@ -602,12 +602,14 @@ window.editUI = async (id) => {
       ],
     });
     if (!res) return; // cancelled
-    const payload = { titleId: id };
+    const dayWin = Math.floor(Date.now() / 86_400_000);
+    const payload = { __messagePrefix: "frehold-update:v1:", __win: dayWin, titleId: id };
     if (res.title !== (t.title ?? "")) payload.title = res.title;
     if (res.blurb !== (t.blurb ?? "")) payload.blurb = res.blurb;
     const pNum = parseFloat(res.price);
     if (!isNaN(pNum) && pNum !== t.priceUsd) payload.priceUsd = pNum;
-    if (!Object.keys(payload).filter(k => k !== "titleId").length) {
+    if (res.coverDataUrl) payload.coverDataUrl = res.coverDataUrl;
+    if (!Object.keys(payload).filter(k => k !== "titleId" && !k.startsWith("__")).length) {
       msg("Nothing changed."); return;
     }
     const { signedCall } = await import("./followsync.js");

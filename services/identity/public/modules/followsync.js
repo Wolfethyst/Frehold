@@ -169,7 +169,7 @@ export async function acquireSession(addr) {
   } catch { return null; } // user declined -> fall back to per-action signing
 }
 
-async function signedCall(path, body) {
+export async function signedCall(path, body) {
   const addr = myAddress();
   const provider = state.provider;
   if (!addr || !provider) { alert("Sign in first."); throw new Error("signed out"); }
