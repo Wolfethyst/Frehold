@@ -42,6 +42,22 @@ export async function buySignature(addr, titleIds, paymentRef) {
   return { sig, msg };
 }
 
+// Poll with jitter + gentle backoff: avoids a synchronized poll herd when
+// several buyers confirm at once (launch morning). First polls are quick,
+// then spacing grows toward 10s with ±20% jitter, capped at 60 attempts.
+async function pollIntent(intentId) {
+  let delay = 3000;
+  for (let i = 0; i < 60; i++) {
+    const pi = await (await fetch(api("/api/payments/intent/" + intentId))).json();
+    if (pi.status === "paid") return "paid";
+    if (pi.status === "expired") return "expired";
+    const jitter = 0.8 + Math.random() * 0.4; // 0.8x..1.2x
+    await new Promise((r) => setTimeout(r, Math.min(delay, 10000) * jitter));
+    delay = Math.min(delay * 1.3, 10000);
+  }
+  return "timeout";
+}
+
 // CART CHECKOUT: one intent for every cart title → ONE USDC transfer →
 // ONE signature covering the whole cart → per-title /api/purchase calls
 // each carrying that same signature. Money never pools; the buyer's wallet
@@ -78,14 +94,9 @@ export async function checkoutCart() {
     msg("Confirming your payment on-chain (usually within a minute or two)…", true);
 
     // 4. Poll the watcher until the server sees the transfer.
-    let paid = false;
-    for (let i = 0; i < 60; i++) {
-      const pi = await (await fetch(api("/api/payments/intent/" + intent.id))).json();
-      if (pi.status === "paid") { paid = true; break; }
-      if (pi.status === "expired") { msg("That payment window expired. Please try again."); return; }
-      await new Promise((r) => setTimeout(r, 3000));
-    }
-    if (!paid) { msg("We haven't seen your payment yet. If you sent it, it will confirm on its own shortly. Contact support if it doesn't."); return; }
+    const outcome = await pollIntent(intent.id);
+    if (outcome === "expired") { msg("That payment window expired. Please try again."); return; }
+    if (outcome !== "paid") { msg("We haven't seen your payment yet. If you sent it, it will confirm on its own shortly. Contact support if it doesn't."); return; }
 
     // 5. Unwrap every cart title with the same cart-wide signature.
     const purchased = [];
@@ -150,15 +161,9 @@ export async function buyWithPayment(titleId) {
     msg("Confirming your payment on-chain (usually within a minute or two)…", true);
 
     // 3. Poll the watcher until the server sees the transfer.
-    let paid = false;
-    for (let i = 0; i < 60; i++) {
-      const pr = await fetch(api("/api/payments/intent/" + intent.id));
-      const pi = await pr.json();
-      if (pi.status === "paid") { paid = true; break; }
-      if (pi.status === "expired") { msg("That payment window expired. Please try again."); return; }
-      await new Promise((r) => setTimeout(r, 3000));
-    }
-    if (!paid) { msg("We haven't seen your payment yet. If you sent it, it will confirm on its own shortly. Contact support if it doesn't."); return; }
+    const outcome = await pollIntent(intent.id);
+    if (outcome === "expired") { msg("That payment window expired. Please try again."); return; }
+    if (outcome !== "paid") { msg("We haven't seen your payment yet. If you sent it, it will confirm on its own shortly. Contact support if it doesn't."); return; }
 
     // 4. Paid: existing purchase flow wraps the key to the buyer.
     const r = await fetch(api("/api/purchase/" + titleId), {
@@ -217,14 +222,9 @@ export async function buyCollection(collectionId) {
     });
     msg("Confirming your payment on-chain (usually within a minute or two)…", true);
 
-    let paid = false;
-    for (let i = 0; i < 60; i++) {
-      const pi = await (await fetch(api("/api/payments/intent/" + intent.id))).json();
-      if (pi.status === "paid") { paid = true; break; }
-      if (pi.status === "expired") { msg("That payment window expired. Please try again."); return; }
-      await new Promise((r) => setTimeout(r, 3000));
-    }
-    if (!paid) { msg("We haven't seen your payment yet."); return; }
+    const outcome = await pollIntent(intent.id);
+    if (outcome === "expired") { msg("That payment window expired. Please try again."); return; }
+    if (outcome !== "paid") { msg("We haven't seen your payment yet."); return; }
 
     // Unwrap each title in the bundle (signature attached to each).
     const pi = pi0;
