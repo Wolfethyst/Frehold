@@ -11,7 +11,7 @@
  *  - If no fee address is configured, 100% goes to the creator (0%
  *    interim, loud and documented — never silently skim).
  */
-import { createPublicClient, http, parseUnits, formatUnits } from "viem";
+import { createPublicClient, http, fallback, parseUnits, formatUnits } from "viem";
 import { polygon, polygonAmoy } from "viem/chains";
 
 // USDC on Polygon mainnet (6 decimals) and Amoy test USDC-equivalent holder
@@ -37,18 +37,27 @@ export function chainFor(chainId: number) {
   return chainId === 137 ? polygon : polygonAmoy;
 }
 
-export function rpcUrl(chainId: number): string {
-  return (
-    process.env.FREHOLD_RPC_URL ??
-    (chainId === 137
-      ? "https://polygon-rpc.com"
-      : "https://rpc-amoy.polygon.technology") ?? "https://polygon-rpc.com"
-  );
+// Public Polygon RPCs are flaky (polygon-rpc.com began 401ing anonymous reads,
+// and single-provider endpoints rate-limit at exactly checkout time). Failover
+// across a pool: viem's fallback() tries each in order and retries on error.
+// Pool verified live 2026-12-07 from the deploy machine: publicnode (0.1s)
+// and onfinality (0.3s) answered; llamarpc DNS-dead, 1rpc/blockpi/drpc 403.
+const POLYGON_RPC_POOL = [
+  "https://polygon-bor-rpc.publicnode.com",
+  "https://polygon.api.onfinality.io/public",
+];
+
+export function rpcUrls(chainId: number): string[] {
+  const env = process.env.FREHOLD_RPC_URL;
+  if (env) return [env, ...POLYGON_RPC_POOL];
+  return chainId === 137
+    ? POLYGON_RPC_POOL
+    : ["https://rpc-amoy.polygon.technology"];
 }
 
 export function publicClient(chainId: number) {
   return createPublicClient({
-    transport: http(rpcUrl(chainId)),
+    transport: fallback(rpcUrls(chainId).map((u) => http(u, { timeout: 6_000, retryCount: 0 }))),
     chain: undefined as never, // chain arg unused with raw http; kept transport-only
   });
 }

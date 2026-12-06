@@ -250,9 +250,13 @@ describe("Lane 1 payments", () => {
     expect(Number(j.totalUnits)).toBe(10_000_000); // $10 in 6-dec units
     expect(j.itemCount).toBe(1);
 
+    // Watcher scans lazily on poll. With a healthy RPC and no payment, the
+    // correct outcome is: 200, a valid status, and NO watcher error (the old
+    // assertion passed only because the broken RPC made every poll error).
     const poll = await req("GET", "/api/payments/intent/" + j.id);
     expect(poll.status).toBe(200);
-    expect([poll.json.status, poll.json.watcherError !== undefined]).toContain(true);
+    expect(["pending", "paid", "expired"]).toContain(poll.json.status);
+    expect(poll.json.watcherError).toBeUndefined();
   });
 
   it("falls back to creatorAddress payout; 422 only when neither exists", async () => {
