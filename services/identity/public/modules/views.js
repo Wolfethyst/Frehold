@@ -4,7 +4,7 @@ import { readerParagraphs } from "./player.js";
 
 // Many call sites use the full name; keep both available.
 const escapeHtml = eh;
-import { avatarGradient, THEMES, setTheme, getTheme } from "./helpers.js";
+import { themedForm, avatarGradient, THEMES, setTheme, getTheme } from "./helpers.js";
 import { keypairLocked } from "./lock.js";
 import { exportKeys, importKeys } from "./keys.js";
 import { msg, api, themedPrompt, escapeHtml as eh, getFollows, isFollowing, initial, coverStyle, toggleFollow } from "./helpers.js";
@@ -541,8 +541,7 @@ async function studioTitles() {
         <div class="meta"><b>${escapeHtml(t.title)}</b>
           <span>$${t.priceUsd.toFixed(2)} · live on the store</span></div>
         <div class="rowbtns">
-          <button class="ghost" onclick="window.renameUI('${t.id}')">Rename</button>
-          <button class="ghost" onclick="window.repriceUI('${t.id}',${t.priceUsd})">Reprice</button>
+          <button class="primary" onclick="window.editUI('${t.id}')">Edit</button>
           <button class="ghost" onclick="window.creatorPage('${(t.creatorAddress ?? state.walletAddr).toLowerCase()}')">Public page</button>
         </div>
       </div>`).join("");
@@ -576,6 +575,44 @@ window.saveProfileUI = async () => {
     await refreshHeaderIdentity(state_walletAddr());
     msg("Saved. Your public page and the store now show your name.");
   } catch (e) { alert(e.message); }
+};
+
+window.editUI = async (id) => {
+  try {
+    let t = null;
+    try {
+      const r = await api("/api/creator/titles/" + state.walletAddr);
+      const j = await r.json();
+      t = (j.titles ?? []).find(x => x.id === id);
+    } catch {}
+    if (!t) { msg("Could not load that work."); return; }
+    const res = await themedForm({
+      heading: "Edit work",
+      doctrine: "Buyers' copies are untouched — edits change the store listing only.",
+      submitLabel: "Save changes",
+      coverPreviewUrl: t.coverUrl ? api("/api/title/" + id + "/cover") : null,
+      fields: [
+        { name: "title", label: "Title", type: "text", value: t.title ?? "" },
+        { name: "blurb", label: "Blurb", type: "textarea", value: t.blurb ?? "",
+          hint: "Shown on the store card. Max 500 characters." },
+        { name: "price", label: "Price (USD)", type: "number", value: String(t.priceUsd ?? ""),
+          hint: "Prices only ever change because you changed them." },
+      ],
+    });
+    if (!res) return; // cancelled
+    const payload = { titleId: id };
+    if (res.title !== (t.title ?? "")) payload.title = res.title;
+    if (res.blurb !== (t.blurb ?? "")) payload.blurb = res.blurb;
+    const pNum = parseFloat(res.price);
+    if (!isNaN(pNum) && pNum !== t.priceUsd) payload.priceUsd = pNum;
+    if (!Object.keys(payload).filter(k => k !== "titleId").length) {
+      msg("Nothing changed."); return;
+    }
+    const { signedCall } = await import("./followsync.js");
+    const j = await signedCall("/api/creator/update", payload);
+    if (j.ok) { msg("Saved: " + (j.changed ?? []).join(", ") + "."); studioTitles(); }
+    else msg("Update failed: " + (j.error ?? "unknown"));
+  } catch (e) { msg("Edit failed: " + (e.message ?? e)); }
 };
 
 window.switchWalletFlow = async () => {

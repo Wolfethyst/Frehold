@@ -81,6 +81,89 @@ export function avatarGradient(seedStr) {
 // Injects a modal once, reuses it. Theme-aware (CSS vars), Enter submits,
 // Esc/backdrop cancels. Returns null on cancel (like prompt), else the value.
 let _tpResolve = null;
+// Multi-field themed dialog: optional cover preview/editor on the left,
+// labelled fields on the right. Returns { fieldName: value, coverDataUrl? }
+// or null if cancelled. Used by the unified work editor (editUI).
+export function themedForm(cfg) {
+  document.getElementById("tf-modal")?.remove();
+  const bg = document.createElement("div");
+  bg.id = "tf-modal";
+  bg.style.cssText = "position:fixed;inset:0;background:rgba(10,8,18,.45);display:flex;align-items:center;justify-content:center;z-index:9999;padding:1rem";
+  const esc = (v) => String(v ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");
+  const fieldHtml = (f) => `
+    <div style="margin-bottom:.9rem">
+      <label style="display:block;font-size:.78rem;color:var(--soft);margin-bottom:.25rem">${esc(f.label)}</label>
+      ${f.type === "textarea"
+        ? `<textarea name="${f.name}" rows="4" style="width:100%;font:inherit;padding:.6rem .7rem;border:1px solid var(--border);border-radius:8px;background:var(--paper);color:var(--ink);outline:none;resize:vertical">${esc(f.value)}</textarea>`
+        : `<input name="${f.name}" type="${f.type ?? "text"}" value="${esc(f.value)}"
+             style="width:100%;font:inherit;padding:.6rem .7rem;border:1px solid var(--border);border-radius:8px;background:var(--paper);color:var(--ink);outline:none">`}
+      ${f.hint ? `<div style="font-size:.72rem;color:var(--soft);margin-top:.2rem">${esc(f.hint)}</div>` : ""}
+    </div>`;
+  bg.innerHTML = `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1.3rem 1.4rem;width:min(46rem,94vw);box-shadow:0 12px 40px rgba(0,0,0,.25)">
+      <div style="font-weight:600;font-size:1.05rem;margin-bottom:.2rem">${esc(cfg.heading)}</div>
+      ${cfg.doctrine ? `<p style="color:var(--soft);font-size:.82rem;margin:0 0 1rem">${esc(cfg.doctrine)}</p>` : ""}
+      <div style="display:flex;gap:1.2rem;flex-wrap:wrap">
+        <div style="flex:0 0 10rem;text-align:center">
+          <img id="tf-cover" src="${cfg.coverPreviewUrl ?? ""}" alt=""
+            style="width:10rem;height:15rem;object-fit:cover;border-radius:10px;border:1px solid var(--border);background:var(--paper);cursor:pointer;${cfg.coverPreviewUrl ? "" : "display:none"}"
+            title="Click to change the cover">
+          <div id="tf-cover-box" style="width:10rem;height:15rem;border:2px dashed var(--border);border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--soft);font-size:.8rem;cursor:pointer;${cfg.coverPreviewUrl ? "display:none" : ""}">
+            Click to pick a cover<br>(optional)
+          </div>
+          <div style="font-size:.72rem;color:var(--soft);margin-top:.3rem">png/jpeg/webp/gif/avif, max 2MB</div>
+          <input id="tf-cover-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" style="display:none">
+        </div>
+        <div style="flex:1 1 16rem;min-width:16rem">
+          ${(cfg.fields ?? []).map(fieldHtml).join("")}
+        </div>
+      </div>
+      <div style="display:flex;gap:.6rem;justify-content:flex-end;margin-top:.4rem">
+        <button id="tf-cancel" class="ghost" style="font:inherit">Cancel</button>
+        <button id="tf-ok" style="font:inherit;background:var(--accent);color:var(--paper);border:1px solid var(--accent);border-radius:8px;padding:.45rem 1.1rem;cursor:pointer;font-weight:600">${esc(cfg.submitLabel ?? "Save")}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(bg);
+  const img = bg.querySelector("#tf-cover");
+  const box = bg.querySelector("#tf-cover-box");
+  const fileInput = bg.querySelector("#tf-cover-input");
+  let coverDataUrl = null;
+  const pick = () => fileInput.click();
+  img.onclick = pick; box.onclick = pick;
+  fileInput.onchange = () => {
+    const f = fileInput.files?.[0];
+    if (!f) return;
+    if (f.size > 2 * 1024 * 1024) { alert("Cover too large (max 2MB)."); return; }
+    const fr = new FileReader();
+    fr.onload = () => {
+      coverDataUrl = fr.result;
+      img.src = coverDataUrl;
+      img.style.display = ""; box.style.display = "none";
+    };
+    fr.readAsDataURL(f);
+  };
+  const first = bg.querySelector("input:not(#tf-cover-input),textarea");
+  if (first) { first.focus(); }
+  return new Promise((resolve) => {
+    const done = (v) => { bg.remove(); resolve(v); };
+    bg.querySelector("#tf-ok").onclick = () => {
+      const out = {};
+      for (const f of cfg.fields ?? []) {
+        const el = bg.querySelector(`[name="${f.name}"]`);
+        out[f.name] = el ? el.value : undefined;
+      }
+      if (coverDataUrl) out.coverDataUrl = coverDataUrl;
+      done(out);
+    };
+    bg.querySelector("#tf-cancel").onclick = () => done(null);
+    bg.onclick = (e) => { if (e.target === bg) done(null); };
+    bg.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") done(null);
+      if (e.key === "Enter" && e.target.tagName !== "TEXTAREA") bg.querySelector("#tf-ok").click();
+    });
+  });
+}
+
 export function themedPrompt(titleText, initialValue = "", opts = {}) {
   document.getElementById("tp-modal")?.remove();
   const bg = document.createElement("div");

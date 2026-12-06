@@ -91,4 +91,7 @@ window.show = (name) => {
   _show(name);
 };
 
-show("store");
+// Deep-link guard: if the URL points at a creator page, routeCreator()
+// above has already rendered it — showing the store here would paint over
+// it (and its clear-hash wrapper would wipe the link the visitor came for).
+if (!/^#\/creator\//.test(decodeURIComponent(location.hash || ""))) show("store");

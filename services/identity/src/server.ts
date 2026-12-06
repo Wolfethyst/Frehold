@@ -807,6 +807,53 @@ app.post("/api/creator/profile", async (c) => {
 });
 
 // Sig-gated: reprice a title (doctrine: creators reprice freely, forever).
+// Unified work editor: one signed call can change title, blurb, price, and
+// cover image (each field optional). Buyers' copies are immutable — edits
+// affect the STORE LISTING only, exactly like rename/reprice always did.
+app.post("/api/creator/update", async (c) => {
+  const { wallet, sig, message, titleId, title, blurb, priceUsd, coverDataUrl } =
+    await c.req.json<Record<string, any>>();
+  if (!(await signedActionGate(c, wallet, sig, message, "frehold-update:v1:", 86_400_000, ...(await sessionFieldsArray(c)))))
+    return c.json({ error: "bad signature or stale message" }, 401);
+  const cat = await catalog();
+  const t = cat.titles.find((x: any) => x.id === titleId);
+  if (!t || (t.creatorAddress ?? "").toLowerCase() !== wallet.toLowerCase())
+    return c.json({ error: "title not yours" }, 403);
+  const changed: string[] = [];
+  if (title !== undefined) {
+    if (!/^[a-zA-Z0-9 ._()'!?&+:;/\-]{1,80}$/.test(title ?? ""))
+      return c.json({ error: "title: letters/digits/space and ._'-,()!?&+:;/ max 80 chars" }, 400);
+    t.title = title; t.renamedAt = new Date().toISOString(); changed.push("title");
+  }
+  if (blurb !== undefined) {
+    if (typeof blurb !== "string" || blurb.length > 500)
+      return c.json({ error: "blurb too long (max 500 chars)" }, 400);
+    t.blurb = blurb.trim(); changed.push("blurb");
+  }
+  if (priceUsd !== undefined) {
+    const p = Number(priceUsd);
+    if (!Number.isFinite(p) || p < 0 || p > 10000 || Math.round(p * 100) !== p * 100)
+      return c.json({ error: "price must be a dollar amount between $0 and $10,000 (2 decimals)" }, 400);
+    t.priceUsd = p; changed.push("price");
+  }
+  if (coverDataUrl !== undefined) {
+    const m = String(coverDataUrl).match(/^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,(.+)$/);
+    if (!m) return c.json({ error: "cover must be an image data URL (png/jpeg/webp/gif/avif)" }, 400);
+    const buf = Buffer.from(m[2], "base64");
+    if (buf.byteLength > 2 * 1024 * 1024)
+      return c.json({ error: "cover too large (max 2MB)" }, 413);
+    const ext = m[1] === "jpeg" ? "jpg" : m[1];
+    const covDir = resolvePath(DATA_ROOT, "covers");
+    await mkdir(covDir, { recursive: true });
+    await wf(resolvePath(covDir, `${t.id}.${ext}`), buf);
+    t.coverUrl = `/api/title/${t.id}/cover`;
+    changed.push("cover");
+  }
+  if (!changed.length) return c.json({ error: "nothing to update" }, 400);
+  await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
+  return c.json({ ok: true, titleId, changed });
+});
+
 app.post("/api/creator/rename", async (c) => {
   const { wallet, sig, message, titleId, title } = await c.req.json<{
     wallet: string; sig: string; message: string; titleId: string; title: string }>();
