@@ -61,6 +61,31 @@ export function openTopUpModal(opts = {}) {
   const body = bg.querySelector("#tu-body");
   const status = bg.querySelector("#tu-status");
 
+  // Ask the server proxy for a single-use hosted Onramp session URL.
+  // Requires the frehold-buy:v1::onramp:<dayWindow> signature (money-action
+  // auth); invisible wallets sign silently, external wallets get a prompt.
+  async function requestOnrampSession(addr, needUsd) {
+    try {
+      const dayWindow = Math.floor(Date.now() / 86400000);
+      const m = ["frehold-buy", "v1", "", "onramp", String(dayWindow)].join(":");
+      let sig = null;
+      if (state.provider) {
+        sig = await state.provider.request({ method: "personal_sign", params: [m, addr] })
+          .catch(() => null);
+        if (!sig) return { error: "You declined the signature. Top-up cancelled." };
+      } else {
+        return { error: "Connect a wallet to top up." };
+      }
+      const r = await fetch(api("/api/onramp/session"), {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ walletAddress: addr, fiatAmount: Math.ceil(Number(needUsd || 25)), sig, msg: m }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return { error: j.error ?? "Onramp unavailable right now." };
+      return { url: j.onrampUrl };
+    } catch (e) { return { error: e?.message ?? "Onramp session failed." }; }
+  }
+
   const render = (b) => {
     if (b?.onramp?.url) {
       body.innerHTML = `
@@ -69,8 +94,11 @@ export function openTopUpModal(opts = {}) {
           Buy USDC with your card — ${(b.onramp.provider ?? "onramp")} handles the conversion</a>
         <p style="color:var(--soft);font-size:.8rem;margin-top:.6rem">A one-time identity check (similar to verifying a PayPal account — most buyers finish in about five minutes), then a quick top-up with your saved card whenever your balance runs low.</p>`;
     } else {
-      body.innerHTML = `
-        <p style="font-size:.85rem;margin:0 0 .6rem">Send USDC (Polygon) to your wallet:</p>
+      const cardBtn = `
+        <button id="tu-card" style="font:inherit;width:100%;margin-bottom:.9rem;background:var(--accent);color:var(--paper);border:1px solid var(--accent);border-radius:10px;padding:.7rem 1rem;cursor:pointer;font-weight:600">Buy USDC with card</button>
+        <div id="tu-card-note" style="font-size:.75rem;color:var(--soft);margin:-.4rem 0 .8rem"></div>`;
+      body.innerHTML = cardBtn + `
+        <p style="font-size:.85rem;margin:0 0 .6rem">Or send USDC (Polygon) to your wallet:</p>
         <div style="font-family:ui-monospace,monospace;font-size:.78rem;background:var(--paper);border:1px solid var(--border);border-radius:8px;padding:.6rem;word-break:break-all;cursor:pointer" title="Click to copy" onclick="navigator.clipboard.writeText('${addr}');this.nextElementSibling.textContent='Copied ✓'">
           ${addr}</div>
         <div style="font-size:.75rem;color:var(--soft);margin-top:.3rem">Click the address to copy it. Works from any exchange or wallet that supports USDC on Polygon.</div>`;
@@ -78,6 +106,15 @@ export function openTopUpModal(opts = {}) {
   };
 
   render(lastKnown);
+  const cardBtn = body.querySelector("#tu-card");
+  if (cardBtn) cardBtn.onclick = async () => {
+    const note = body.querySelector("#tu-card-note");
+    note.textContent = "Asking Coinbase Onramp for a secure checkout link…";
+    const res = await requestOnrampSession(addr, opts.needUsd);
+    if (res.error) { note.textContent = res.error; return; }
+    note.textContent = "Opening Coinbase — complete your card payment there; USDC lands in your wallet automatically.";
+    window.open(res.url, "_blank", "noopener");
+  };
   fetchUsdcBalance(addr).then(render).catch(() => {});
 
   return new Promise((resolve) => {

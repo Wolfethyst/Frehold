@@ -1306,6 +1306,82 @@ app.post("/api/creator/upload", async (c) => {
 // FUNDS: USDC balance for a wallet + onramp config (when a provider is
 // configured). Powers the header pill and the checkout top-up flow.
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// COINBASE ONRAMP SESSION PROXY: creates a single-use hosted Onramp session
+// for the buyer's wallet, pre-filled with their checkout shortfall. The CDP
+// API key is SERVER-HELD only; the browser never sees credentials.
+// Auth: the caller must present the same frehold-buy:v1 signature the
+// purchase gate uses (money actions are never session-covered) — this
+// proves a real buyer with a real wallet is requesting the session, not a
+// scraper minting session URLs. Sandbox until FREHOLD_CDP_PRODUCTION=1.
+// ---------------------------------------------------------------------------
+app.post("/api/onramp/session", async (c) => {
+  const { walletAddress, fiatAmount, network, sig, msg } = await c.req.json<{
+    walletAddress: string; fiatAmount: number; network?: string; sig?: string; msg?: string;
+  }>();
+  const buyer = String(walletAddress ?? "").toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(buyer))
+    return c.json({ error: "valid wallet address required" }, 422);
+  if (!Number.isFinite(fiatAmount) || fiatAmount < 1 || fiatAmount > 2500)
+    return c.json({ error: "fiatAmount must be 1-2500" }, 422);
+
+  // Money-action auth: reuse the buy gate's signature check, bound to a
+  // synthetic paymentRef ("onramp") covering this wallet + current day window.
+  // Signature check (money-action doctrine), with EMPTY title set allowed —
+  // the message covers this wallet + "onramp" ref + day window only.
+  try {
+    if (!sig || !msg) throw new Error("missing");
+    const recovered = await recoverMessageAddress({ message: msg, signature: sig });
+    if (recovered.toLowerCase() !== buyer)
+      return c.json({ error: "signature does not match wallet" }, 401);
+    const parts = msg.split(":");
+    const dayWin = Math.floor(Date.now() / 86_400_000);
+    if (parts.length !== 5 || parts[0] !== "frehold-buy" || parts[1] !== "v1"
+      || (parts[2] ?? "") !== "" || parts[3] !== "onramp"
+      || (Number(parts[4]) !== dayWin && Number(parts[4]) !== dayWin - 1))
+      return c.json({ error: "sign frehold-buy:v1::onramp:<dayWindow> with your wallet", needSign: true }, 401);
+  } catch {
+    return c.json({ error: "purchase-style signature required — sign frehold-buy:v1::onramp:<dayWindow>", needSign: true }, 401);
+  }
+
+  const apiKeyName = process.env.FREHOLD_CDP_KEY_NAME ?? "organizations/self";
+  const privateKey = process.env.FREHOLD_CDP_PRIVATE_KEY;
+  if (!privateKey) return c.json({ error: "onramp not configured (no CDP key)" }, 503);
+
+  try {
+    // CDP JWT (ES256): { sub: apiKeyName, iss: "cdp" }, 60s expiry, per docs.
+    const jwt = await (await import("jose")).SignJWT({ })
+      .setProtectedHeader({ alg: "ES256", typ: "JWT", kid: apiKeyName })
+      .setIssuer("cdp")
+      .setSubject(apiKeyName)
+      .setIssuedAt()
+      .setExpirationTime(Math.floor(Date.now() / 1000) + 60)
+      .sign(await (await import("jose")).importPKCS8(privateKey, "ES256"));
+
+    const networkName = network ?? (Number(process.env.FREHOLD_CHAIN_ID ?? 137) === 137 ? "polygon" : "base");
+    const body: Record<string, unknown> = {
+      addresses: [{ address: buyer, blockchains: [networkName] }],
+      assets: ["USDC"],
+      presetFiatAmount: Number(fiatAmount.toFixed(2)),
+      fiatCurrency: "USD",
+    };
+    if (process.env.FREHOLD_CDP_PRODUCTION !== "1")
+      body.user = "sandbox-" + buyer.slice(2, 12); // sandbox: no real funds move
+
+    const r = await fetch("https://api.developer.coinbase.com/onramp/v1/buy/session_token/", {
+      method: "POST", headers: { "content-type": "application/json", Authorization: "Bearer " + jwt },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(20_000),
+    });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) return c.json({ error: "onramp session rejected: " + (j.error ?? r.status) }, 502);
+    return c.json({ onrampUrl: j.session_url ?? j.url ?? null, sandbox: !j.session_url ? undefined :
+      process.env.FREHOLD_CDP_PRODUCTION === "1" ? false : true });
+  } catch (e: any) {
+    return c.json({ error: "onramp session failed: " + (e?.message ?? "unknown") }, 502);
+  }
+});
+
 app.get("/api/wallet/usdc-balance", async (c) => {
   const addr = String(c.req.query("address") ?? "").toLowerCase();
   if (!/^0x[0-9a-f]{40}$/.test(addr))
