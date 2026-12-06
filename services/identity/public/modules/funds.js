@@ -29,7 +29,7 @@ export function refreshFundsPill(addr) {
   pill.style.display = "";
   pill.textContent = "…";
   fetchUsdcBalance(addr)
-    .then((b) => { pill.textContent = "$" + b.balanceUsd + " USDC"; pill.title = "Your USDC balance — click to top up"; })
+    .then((b) => { pill.textContent = "$" + b.balanceUsd + " USDC"; pill.title = "USDC in this wallet (yield/staked funds don't count until withdrawn) — click to top up"; })
     .catch(() => { pill.textContent = "$—"; pill.title = "Balance unavailable"; });
 }
 
@@ -48,6 +48,10 @@ export function openTopUpModal(opts = {}) {
         ${opts.needUsd
           ? "You need <b>$" + Number(opts.needUsd).toFixed(2) + "</b> more to complete this purchase."
           : "USDC is a digital dollar — always worth exactly $1."}
+        <div style="font-size:.78rem;color:var(--ink-soft,#666);margin-top:.35rem">
+          Balance shows USDC in your wallet — funds in yield or staking positions
+          don't count until withdrawn.
+        </div>
       </p>
       <div id="tu-body"></div>
       <div id="tu-status" style="margin-top:.8rem;color:var(--soft);font-size:.8rem"></div>
