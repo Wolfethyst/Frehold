@@ -1402,6 +1402,34 @@ app.post("/api/onramp/session", async (c) => {
   }
 });
 
+// ONRAMP WEBHOOK: Coinbase posts session-status events here (configured in
+// the CDP dashboard). Signed: X-CCBD-Signature = hex(HMAC-SHA512(secret, rawBody)).
+// We verify the signature and append the event to a JSONL log for
+// observability/future flows (failure alerting, receipts). The client's 15s
+// balance poller remains the checkout-resume mechanism.
+app.post("/api/onramp/webhook", async (c) => {
+  const secret = process.env.FREHOLD_CDP_WEBHOOK_SECRET;
+  const raw = await c.req.raw.clone().text();
+  const sigHex = c.req.header("X-CCBD-Signature") ?? "";
+
+  if (secret) {
+    const { createHmac, timingSafeEqual } = await import("node:crypto");
+    const expected = createHmac("sha512", secret).update(raw).digest("hex");
+    const a = Buffer.from(sigHex, "utf8"); const b = Buffer.from(expected, "utf8");
+    if (a.length !== b.length || !timingSafeEqual(a, b))
+      return c.json({ error: "invalid signature" }, 401);
+  } else if (process.env.FREHOLD_CDP_PRODUCTION === "1") {
+    return c.json({ error: "webhook secret not configured" }, 503);
+  }
+
+  let ev: any; try { ev = JSON.parse(raw); } catch { return c.json({ error: "bad json" }, 400); }
+  try {
+    const { appendFileSync } = await import("node:fs");
+    appendFileSync(DATA_ROOT + "/onramp-webhooks.jsonl", JSON.stringify({ at: new Date().toISOString(), event: ev }) + "\n");
+  } catch { /* non-fatal */ }
+  return c.json({ ok: true });
+});
+
 app.get("/api/wallet/usdc-balance", async (c) => {
   const addr = String(c.req.query("address") ?? "").toLowerCase();
   if (!/^0x[0-9a-f]{40}$/.test(addr))

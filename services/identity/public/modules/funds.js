@@ -76,9 +76,14 @@ export function openTopUpModal(opts = {}) {
       } else {
         return { error: "Connect a wallet to top up." };
       }
+      // Fee buffer: Coinbase's card fee comes out of the fiat amount, so a
+      // preset of exactly the shortfall lands short and stalls the poller.
+      // Pad ~6% (covers typical ~2-5% card fees with margin) + $1 floor.
+      const raw = Math.ceil(Number(needUsd || 25));
+      const padded = Math.max(raw + 1, Math.ceil(raw * 1.06 * 100) / 100);
       const r = await fetch(api("/api/onramp/session"), {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ walletAddress: addr, fiatAmount: Math.ceil(Number(needUsd || 25)), sig, msg: m }),
+        body: JSON.stringify({ walletAddress: addr, fiatAmount: padded, sig, msg: m }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return { error: j.error ?? "Onramp unavailable right now." };
