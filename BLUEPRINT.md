@@ -184,3 +184,34 @@ wraps, PBKDF2 escrow) is classical. Exposure ranking:
 Action rule: revisit when consumer wallets ship post-quantum signing, or if a
 credible break of ECC is demonstrated. Do NOT vendor experimental PQ libraries
 into money/content paths before then.
+
+## PRE-BETA STABILITY CHECKLIST (2026-12-06, carried into next session)
+Canonical address decision: promote frehold.ar.io (perma-purchasable via ArNS)
+as THE public URL; fly.dev is ops/fallback only.
+
+Ordered by priority:
+1. FINISH CART + PURCHASE SIGNATURES (in-flight, spec at end of last session):
+   payments.js checkoutCart (one intent -> USDC transfer -> ONE
+   frehold-buy:v1:<titleIds>:<intentId>:<dayWindow> sig -> per-title wraps),
+   attach sigs to single-buy paths in buy.js/payments.js, E2E (unsigned 401 /
+   signed 200 / cart-of-2 one sig), deploy via deploy-fly.sh + Arweave.
+2. STATE DURABILITY: move catalog/ledger/creators/beta/feedback JSON files off
+   raw-volume writes -> SQLite (transactional). Biggest corruption/outage risk
+   at ANY volume. Half-day work. Prereq for any future Akash move.
+3. LIBRARY-RECEIPTS RESTORE: "Restore library" button (scan Arweave wrapped-key
+   backups by buyerAddress + rebuild local receipts). Completes device-loss
+   recovery story; without it recovery looks broken to humans.
+4. LIVE-FIRE TESTS (Caiden, before beta doors open):
+   a. Two-browser wallet-derivation test (clear site data -> derive -> compare
+      frehold.keypair secret across browsers).
+   b. First real purchase E2E with funded second wallet (buy on one device,
+      read on the other).
+   c. Mom test: beta signup -> approve in ops -> email account -> purchase+read.
+5. PAYMENT POLLING HARDENING: add jitter + backoff to intent polling (cheap
+   now, prevents thundering-herd at any real volume).
+6. KNOWN COSMETIC BACKLOG (post-beta ok): reader wikiLink/callout rendering,
+   PWA/manifest, avatar uploads in Customize, ops transaction-history views.
+
+DECENTRALIZATION LADDER (post-beta): state -> Arweave signed manifests,
+own domain via ArNS, then Akash once server is stateless (hosting becomes
+fungible; run Fly+Akash simultaneously behind same manifest for redundancy).
