@@ -346,5 +346,42 @@ function showGate() {
   document.getElementById("gate").hidden = false;
 }
 </script>
+
+<section id="feedback-sec" style="margin-top:2rem">
+  <h3 style="color:#eee">Feedback reports</h3>
+  <p style="color:#999;font-size:.85rem">Bugs & feature requests from beta users. Newest first.</p>
+  <div id="feedback-list" style="margin-top:1rem"></div>
+</section>
+<script>
+  async function loadFeedback() {
+    const r = await opsFetch("/api/ops/feedback");
+    if (!r.ok) { document.getElementById("feedback-list").textContent = "Failed to load: " + r.status; return; }
+    const j = await r.json();
+    const list = document.getElementById("feedback-list");
+    if (!(j.reports ?? []).length) { list.innerHTML = '<p style="color:#999">No reports yet.</p>'; return; }
+    list.innerHTML = j.reports.map(rep => `
+      <div style="background:#181820;border:1px solid #2a2a36;border-radius:10px;padding:.8rem 1rem;margin-bottom:.6rem">
+        <div style="display:flex;gap:.6rem;align-items:center;flex-wrap:wrap">
+          <span style="font-size:.72rem;padding:.15rem .5rem;border-radius:999px;background:${rep.kind === 'bug' ? '#5c1f2b' : '#1f3a5c'};color:#eee">${rep.kind}</span>
+          <span style="font-size:.72rem;color:#888">${new Date(rep.ts).toLocaleString()}</span>
+          <span style="font-size:.72rem;color:#888">${rep.from ? rep.from.slice(0, 10) + "…" : "anonymous"}</span>
+          <span style="font-size:.72rem;color:${rep.status === 'new' ? '#e0b34a' : rep.status === 'resolved' ? '#6dba6d' : '#888'}">● ${rep.status}</span>
+          <span style="margin-left:auto;display:flex;gap:.4rem">
+            <button onclick="setFeedbackStatus('${rep.id}','resolved')" style="font-size:.72rem;padding:.2rem .6rem;border-radius:6px;border:1px solid #2a2a36;background:#20202a;color:#ddd;cursor:pointer">Resolve</button>
+            <button onclick="setFeedbackStatus('${rep.id}','dismissed')" style="font-size:.72rem;padding:.2rem .6rem;border-radius:6px;border:1px solid #2a2a36;background:#20202a;color:#ddd;cursor:pointer">Dismiss</button>
+          </span>
+        </div>
+        <div style="color:#ccc;font-size:.88rem;margin-top:.5rem;white-space:pre-wrap">${String(rep.text).replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</div>
+        <div style="font-size:.68rem;color:#666;margin-top:.3rem">${rep.id}</div>
+      </div>`).join("");
+  }
+  async function setFeedbackStatus(id, status) {
+    const r = await opsFetch("/api/ops/feedback/status", { method: "POST", body: JSON.stringify({ id, status }) });
+    if (r.ok) loadFeedback();
+  }
+  // Hook: refresh feedback whenever the panel loads
+  const _origLoadPanel = window.loadPanel;
+  window.loadPanel = async (...a) => { await _origLoadPanel(...a); loadFeedback().catch(() => {}); };
+</script>
 </body>
 </html>

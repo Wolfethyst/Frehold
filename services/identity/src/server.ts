@@ -1252,6 +1252,37 @@ app.post("/api/creator/upload", async (c) => {
     arweaveTx, storageMode });
 });
 
+// Feedback (bugs & feature requests) from beta users. Optional wallet
+// attribution: if signed in, the client includes their address (identity
+// only — no payment/purchase data). Reports land in feedback.json and show
+// in the ops panel. Light spam throttle: 10 per hour per source.
+app.post("/api/feedback", async (c) => {
+  const { kind, text, from } = await c.req.json<{ kind?: string; text?: string; from?: string }>();
+  const kinds = ["bug", "feature"];
+  if (!kinds.includes(kind ?? "")) return c.json({ error: "kind must be 'bug' or 'feature'" }, 422);
+  if (!text || text.length < 5 || text.length > 2000)
+    return c.json({ error: "text must be 5-2000 characters" }, 422);
+  const fromL = (from ?? "").toLowerCase();
+  if (fromL && !/^0x[0-9a-f]{40}$/.test(fromL))
+    return c.json({ error: "bad address" }, 422);
+  // Throttle by source (address or IP fallback).
+  const ip = c.req.header("fly-client-ip") ?? "unknown";
+  const key = fromL || ip;
+  const p = resolvePath(DATA_ROOT, "feedback.json");
+  let db: any;
+  try { db = JSON.parse(await rf(p, "utf8")); } catch { db = { v: 1, reports: [] }; }
+  db.reports ??= [];
+  const hourAgo = Date.now() - 3_600_000;
+  const recent = db.reports.filter((r: any) => r.key === key && r.ts > hourAgo).length;
+  if (recent >= 10) return c.json({ error: "too many reports this hour — try again later" }, 429);
+  const id = "fb-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  db.reports.push({ id, kind, text: String(text).slice(0, 2000), from: fromL || null,
+    key, ts: Date.now(), status: "new" });
+  await wf(p, JSON.stringify(db, null, 2));
+  return c.json({ ok: true, id });
+});
+
+// Ops: feedback list + status updates (resolved/dismissed).
 // Account wallet migration journal. The client migrates account identity from
 // one wallet to another (invisible wallet -> user's own Tangem, or any switch).
 // Purchases are bound to the CONTENT keypair (x25519), not the wallet, so
@@ -1758,6 +1789,29 @@ app.post("/api/ops/allowlist", async (c) => {
   list.push(a);
   await wf(p, JSON.stringify(list, null, 2));
   return c.json({ ok: true, added: "address", address: a });
+});
+
+app.get("/api/ops/feedback", async (c) => {
+  if (!await opsAuthorized(c)) return c.json({ error: "not authorized" }, 401);
+  const p = resolvePath(DATA_ROOT, "feedback.json");
+  let db: any;
+  try { db = JSON.parse(await rf(p, "utf8")); } catch { db = { v: 1, reports: [] }; }
+  return c.json({ reports: (db.reports ?? []).slice(-200).reverse() });
+});
+
+app.post("/api/ops/feedback/status", async (c) => {
+  if (!await opsAuthorized(c)) return c.json({ error: "not authorized" }, 401);
+  const { id, status } = await c.req.json<{ id: string; status: string }>();
+  if (!["new", "resolved", "dismissed"].includes(status ?? ""))
+    return c.json({ error: "bad status" }, 422);
+  const p = resolvePath(DATA_ROOT, "feedback.json");
+  let db: any;
+  try { db = JSON.parse(await rf(p, "utf8")); } catch { db = { v: 1, reports: [] }; }
+  const r = (db.reports ?? []).find((x: any) => x.id === id);
+  if (!r) return c.json({ error: "no such report" }, 404);
+  r.status = status;
+  await wf(p, JSON.stringify(db, null, 2));
+  return c.json({ ok: true });
 });
 
 app.post("/api/ops/delist", async (c) => {

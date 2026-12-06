@@ -67,9 +67,17 @@ async function renderCatalog() {
       <p class="sub">When you buy something here, you keep it. The file is yours to download and
       read forever, and no one can take that back.</p>
     </div>`;
+  // Skeleton while the catalog loads (kills the blank-store flash).
+  el.innerHTML += `<div id="cat-skeleton" class="grid" aria-busy="true">
+    ${[0,1,2,3,4,5].map(() => `<div class="card card-look skel"></div>`).join("")}
+  </div>`;
   let cat;
   try { cat = await (await fetch(api("/api/catalog"))).json(); }
-  catch { el.innerHTML += `<div class="empty">Couldn't reach the store. Try refreshing.</div>`; return; }
+  catch {
+    el.innerHTML = `<div class="hero">…</div><div class="empty">Couldn't reach the store. Try refreshing.</div>`;
+    return;
+  }
+  document.getElementById("cat-skeleton")?.remove();
   if (!cat.titles.length) {
     el.innerHTML += `<div class="empty">Nothing published yet. The first creator could be you.</div>`;
     return;

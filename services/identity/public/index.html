@@ -8,6 +8,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%2316131c%27/%3E%3Ctext x=%2716.5%27 y=%2723%27 text-anchor=%27middle%27 font-family=%27Georgia, serif%27 font-size=%2719%27 font-weight=%27bold%27 fill=%27%23faf9f6%27%3EF%3C/text%3E%3C/svg%3E">
 <title>Frehold, you bought it, you should own it</title>
+<script>
+  // Pre-paint theme (inline so it beats the stylesheet; prevents white flash):
+  try {
+    const th = localStorage.getItem("frehold.theme");
+    if (th) document.documentElement.setAttribute("data-theme", th);
+  } catch {}
+  // Pre-paint background in the theme's paper color before any layout exists.
+  (() => {
+    const c = { "sepia":"#f4ecd8", "midnight":"#0e0c14", "dark":"#101018" }[document.documentElement.getAttribute("data-theme")] || "#faf9f6";
+    document.documentElement.style.background = c;
+  })();
+</script>
 <style>
 :root {
   --ink:#16131c; --paper:#faf9f6; --surface:#ffffff;
@@ -324,6 +336,13 @@ button.primary:hover, .buybtn:hover { background:var(--accent-press); border-col
   font-size:1.05rem; color:#241f30; }
 
 /* ---------- account ---------- */
+.skel { min-height:210px; position:relative; overflow:hidden;
+  background:var(--surface); border:1px solid var(--border); }
+.skel::after { content:""; position:absolute; inset:0;
+  background:linear-gradient(90deg,transparent,rgba(125,125,150,.10),transparent);
+  animation:skelshimmer 1.4s infinite; }
+@keyframes skelshimmer { from{transform:translateX(-100%)} to{transform:translateX(100%)} }
+
 .card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
   padding:1.5rem; max-width:44rem; margin-bottom:.9rem; }
 .card h2 { font-size:.95rem; margin-bottom:.5rem; font-weight:600; }
@@ -511,5 +530,18 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
 <div id="toast"></div>
 
 <script type="module" src="/modules/main.js?v={{BUILD_STAMP}}"></script>
+
+<button id="feedback-btn" title="Report a bug or suggest a feature"
+  onclick="window.openFeedback()"
+  style="position:fixed;top:.8rem;right:.8rem;z-index:130;font:inherit;font-size:.8rem;
+  background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:999px;
+  padding:.35rem .85rem;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.10)">Feedback</button>
+<script>
+  window.openFeedback = async () => {
+    const { feedbackDialog } = await import("./modules/helpers.js");
+    const { state } = await import("./modules/state.js");
+    feedbackDialog(state);
+  };
+</script>
 </body>
 </html>

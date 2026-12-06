@@ -81,6 +81,34 @@ export function avatarGradient(seedStr) {
 // Injects a modal once, reuses it. Theme-aware (CSS vars), Enter submits,
 // Esc/backdrop cancels. Returns null on cancel (like prompt), else the value.
 let _tpResolve = null;
+// Feedback dialog: bug report / feature request. Sent to /api/feedback
+// with optional wallet attribution (only if signed in).
+export async function feedbackDialog(state) {
+  const res = await themedForm({
+    heading: "Report a bug or suggest a feature",
+    doctrine: "Beta feedback goes straight to the team. If you're signed in, we'll know it's you (so we can follow up) — nothing else is collected.",
+    submitLabel: "Send",
+    fields: [
+      { name: "kind", label: "Type", type: "text", value: "bug",
+        hint: "'bug' for something broken, 'feature' for a wish" },
+      { name: "text", label: "Details", type: "textarea", value: "",
+        hint: "What happened, or what you'd love to see. 5-2000 characters." },
+    ],
+  });
+  if (!res) return;
+  if (!["bug", "feature"].includes(res.kind)) { msg("Type must be 'bug' or 'feature'."); return; }
+  try {
+    const r = await fetch(api("/api/feedback"), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: res.kind, text: res.text,
+        from: state?.walletAddr ?? null }),
+    });
+    const j = await r.json();
+    if (j.ok) msg("Thank you! Report " + j.id + " received.");
+    else msg("Could not send: " + (j.error ?? r.status));
+  } catch (e) { msg("Could not send: " + (e.message ?? e)); }
+}
+
 // Multi-field themed dialog: optional cover preview/editor on the left,
 // labelled fields on the right. Returns { fieldName: value, coverDataUrl? }
 // or null if cancelled. Used by the unified work editor (editUI).
