@@ -82,7 +82,7 @@ while :; do
 done
 
 echo "» deploying image to Fly ($APP)…"
-fly deploy -a "$APP" --image "$IMAGE" --strategy immediate --wait
+fly deploy -a "$APP" --image "$IMAGE" --strategy immediate
 
 if [[ -n "$VERIFY_SYMBOL" ]]; then
   echo "» verifying served bytes contain: $VERIFY_SYMBOL"
