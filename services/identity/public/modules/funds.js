@@ -95,6 +95,9 @@ export function openTopUpModal(opts = {}) {
     } catch (e) { return { error: e?.message ?? "Onramp session failed." }; }
   }
 
+  // Event delegation: render() swaps innerHTML, which would orphan any
+  // direct onclick binding — delegate from the parent so the button works
+  // no matter how many times the body re-renders.
   const render = (b) => {
     if (b?.onramp?.url) {
       body.innerHTML = `
@@ -115,15 +118,19 @@ export function openTopUpModal(opts = {}) {
   };
 
   render(lastKnown);
-  const cardBtn = body.querySelector("#tu-card");
-  if (cardBtn) cardBtn.onclick = async () => {
+  // Delegated click: bind once on #tu-body (persists across innerHTML swaps
+  // by render()), so the card button works even after the async balance
+  // fetch re-renders the modal a moment later.
+  body.addEventListener("click", async (ev) => {
+    const btn = ev.target.closest("#tu-card");
+    if (!btn) return;
     const note = body.querySelector("#tu-card-note");
-    note.textContent = "Asking Coinbase Onramp for a secure checkout link…";
+    if (note) note.textContent = "Asking Coinbase Onramp for a secure checkout link…";
     const res = await requestOnrampSession(addr, opts.needUsd);
-    if (res.error) { note.textContent = res.error; return; }
-    note.textContent = "Opening Coinbase — complete your card payment there; USDC lands in your wallet automatically.";
+    if (res.error) { if (note) note.textContent = res.error; return; }
+    if (note) note.textContent = "Opening Coinbase — complete your card payment there; USDC lands in your wallet automatically.";
     window.open(res.url, "_blank", "noopener");
-  };
+  });
   fetchUsdcBalance(addr).then(render).catch(() => {});
 
   return new Promise((resolve) => {
