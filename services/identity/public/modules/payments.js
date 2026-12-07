@@ -43,8 +43,8 @@ function statusSignCopy() {
 }
 function statusApproveCopy(amountHtml) {
   return walletNeedsUserAction()
-    ? "<b>Action needed in your wallet:</b><br>APPROVE the payment of <b>$" + amountHtml + " USDC</b>"
-    : "Completing your payment of <b>$" + amountHtml + " USDC</b>…";
+    ? "<b>Action needed in your wallet:</b><br>APPROVE the payment of <b>$" + amountHtml + "</b>"
+    : "Completing your payment of <b>$" + amountHtml + "</b>…";
 }
 
 // Early-warning banner for external wallets (Tangem/injected): the wallet
@@ -113,7 +113,7 @@ export async function checkoutCart() {
 
     // 3. One USDC transfer for the whole cart.
     checkoutStatus(extWalletBanner() + statusApproveCopy(intent.amount) +
-      " (a digital dollar, always worth exactly $1) going straight to the" +
+      " going straight to the" +
       " creator(s) for " + (intent.itemCount ?? ids.length) + " works." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your licenses can be resold later through the marketplace.</span>");
     const funded = await ensureFunds(addr, intent.amount);
@@ -193,7 +193,7 @@ export async function buyWithPayment(titleId) {
       "<br><span style=\"font-weight:400;color:var(--soft)\">This signature proves you authorized this purchase. It does not move funds.</span>");
     const { sig, msg: buyMsg } = await buySignature(addr, [titleId], intent.id);
     checkoutStatus(extWalletBanner() + statusApproveCopy(intent.amount) +
-      " (a digital dollar, always worth exactly $1) going straight to the creator." +
+      " going straight to the creator." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your license can be resold later through the marketplace.</span>");
     const funded = await ensureFunds(addr, intent.amount);
     if (!funded) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
@@ -271,7 +271,7 @@ export async function buyCollection(collectionId) {
     const { sig, msg: buyMsg } = await buySignature(addr, pi0.titleIds ?? [], intent.id);
 
     checkoutStatus(extWalletBanner() + statusApproveCopy(intent.amount) +
-      " (a digital dollar, always worth exactly $1) going straight to" +
+      " going straight to" +
       " the creator for " + intent.itemCount + " titles." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final.</span>");
     const funded = await ensureFunds(addr, intent.amount);

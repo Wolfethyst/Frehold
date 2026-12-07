@@ -29,7 +29,22 @@ export function refreshFundsPill(addr) {
   pill.style.display = "";
   pill.textContent = "…";
   fetchUsdcBalance(addr)
-    .then((b) => { pill.textContent = "$" + b.balanceUsd + " USDC"; pill.title = "USDC in this wallet (yield/staked funds don't count until withdrawn) — click to top up"; })
+    .then((b) => {
+      // Dollars-first: the number IS the message ("$12.50" reads as money
+      // instantly; "12.50 USDC" makes people stop and wonder what USDC is).
+      // The ⓘ beside it carries the honesty on demand instead of upfront.
+      pill.innerHTML = `Balance $${b.balanceUsd} <span id="funds-info" role="button" tabindex="0"
+        style="opacity:.6;font-size:.7em;border:1px solid var(--border);border-radius:50%;padding:0 .28em;cursor:help;vertical-align:.08em"
+        title="Held as USDC, a digital dollar (1 USDC = $1)">i</span>`;
+      const info = pill.querySelector("#funds-info");
+      const explain = (e) => {
+        e.stopPropagation();
+        alert("Your balance is held as USDC — a digital dollar, always worth exactly $1.\n\nIt is not a bank account, so it is not FDIC insured.");
+      };
+      info.onclick = explain;
+      info.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") explain(e); };
+      pill.title = "Click to top up";
+    })
     .catch(() => { pill.textContent = "$—"; pill.title = "Balance unavailable"; });
 }
 
@@ -43,13 +58,13 @@ export function openTopUpModal(opts = {}) {
   bg.style.cssText = "position:fixed;inset:0;background:rgba(10,8,18,.55);display:flex;align-items:center;justify-content:center;z-index:9997;padding:1rem";
   bg.innerHTML = `
     <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1.8rem 1.9rem;width:min(30rem,94vw);box-shadow:0 12px 40px rgba(0,0,0,.3);text-align:center">
-      <div style="font-weight:600;font-size:1.15rem;margin-bottom:.4rem">Top up USDC</div>
+      <div style="font-weight:600;font-size:1.15rem;margin-bottom:.4rem">Top up your balance</div>
       <p style="color:var(--soft);font-size:.88rem;line-height:1.5;margin:0 0 1rem" id="tu-sub">
         ${opts.needUsd
           ? "You need <b>$" + Number(opts.needUsd).toFixed(2) + "</b> more to complete this purchase."
-          : "USDC is a digital dollar — always worth exactly $1."}
+          : "Balance is held as a digital dollar — always worth exactly $1."}
         <div style="font-size:.78rem;color:var(--ink-soft,#666);margin-top:.35rem">
-          Balance shows USDC in your wallet — funds in yield or staking positions
+          Balance shows spendable funds in your wallet — funds in yield or staking positions
           don't count until withdrawn.
         </div>
       </p>
@@ -103,17 +118,17 @@ export function openTopUpModal(opts = {}) {
       body.innerHTML = `
         <a href="${b.onramp.url}" target="_blank" rel="noopener"
            style="display:block;padding:.8rem;border:1px solid var(--accent);border-radius:10px;color:var(--accent);font-weight:600;text-decoration:none">
-          Buy USDC with your card — ${(b.onramp.provider ?? "onramp")} handles the conversion</a>
+          Add money with your card — ${(b.onramp.provider ?? "your provider")} converts it automatically</a>
         <p style="color:var(--soft);font-size:.8rem;margin-top:.6rem">A one-time identity check (similar to verifying a PayPal account — most buyers finish in about five minutes), then a quick top-up with your saved card whenever your balance runs low.</p>`;
     } else {
       const cardBtn = `
-        <button id="tu-card" style="font:inherit;width:100%;margin-bottom:.9rem;background:var(--accent);color:var(--paper);border:1px solid var(--accent);border-radius:10px;padding:.7rem 1rem;cursor:pointer;font-weight:600">Buy USDC with card</button>
+        <button id="tu-card" style="font:inherit;width:100%;margin-bottom:.9rem;background:var(--accent);color:var(--paper);border:1px solid var(--accent);border-radius:10px;padding:.7rem 1rem;cursor:pointer;font-weight:600">Add money with card</button>
         <div id="tu-card-note" style="font-size:.75rem;color:var(--soft);margin:-.4rem 0 .8rem"></div>`;
       body.innerHTML = cardBtn + `
-        <p style="font-size:.85rem;margin:0 0 .6rem">Or send USDC (Polygon) to your wallet:</p>
+        <p style="font-size:.85rem;margin:0 0 .6rem">Or send funds (USDC on Polygon) to your wallet:</p>
         <div style="font-family:ui-monospace,monospace;font-size:.78rem;background:var(--paper);border:1px solid var(--border);border-radius:8px;padding:.6rem;word-break:break-all;cursor:pointer" title="Click to copy" onclick="navigator.clipboard.writeText('${addr}');this.nextElementSibling.textContent='Copied ✓'">
           ${addr}</div>
-        <div style="font-size:.75rem;color:var(--soft);margin-top:.3rem">Click the address to copy it. Works from any exchange or wallet that supports USDC on Polygon.</div>`;
+        <div style="font-size:.75rem;color:var(--soft);margin-top:.3rem">Click the address to copy it. Works from any exchange or wallet — the transfer arrives as USDC on Polygon.</div>`;
     }
   };
 
@@ -135,7 +150,7 @@ export function openTopUpModal(opts = {}) {
       console.warn("[onramp]", res.error);
       return;
     }
-    if (errEl) errEl.textContent = "Opening Coinbase — complete your card payment there; USDC lands in your wallet automatically.";
+    if (errEl) errEl.textContent = "Opening Coinbase — complete your card payment there; funds land in your balance automatically.";
     window.open(res.url, "_blank", "noopener");
   });
   fetchUsdcBalance(addr).then(render).catch(() => {});
