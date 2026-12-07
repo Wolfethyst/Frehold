@@ -47,6 +47,15 @@ function statusApproveCopy(amountHtml) {
     : "Completing your payment of <b>$" + amountHtml + " USDC</b>…";
 }
 
+// Early-warning banner for external wallets (Tangem/injected): the wallet
+// receives a signature request the instant this panel renders — before the
+// transfer — so surface it in-page rather than leaving it as a silent phone
+// prompt the user was never told to look for.
+function extWalletBanner() {
+  if (!walletNeedsUserAction()) return "";
+  return "<div style=\"background:#fff8e1;border:1px solid #e0c46c;border-radius:8px;padding:.6rem .9rem;margin-bottom:.8rem;font-size:.85rem\"><b>Check your Tangem app</b> (phone notifications may be off) — a request is waiting there right now.</div>";
+}
+
 // BUY SIGNATURE: one wallet signature authorizes a purchase (or a whole
 // cart). Message: frehold-buy:v1:<titleIds comma-joined, sorted>:<paymentRef>:<dayWindow>
 // — mirrors the server's buyGate exactly. dayWindow allows yesterday's window
@@ -98,12 +107,12 @@ export async function checkoutCart() {
     const intent = await ir.json();
 
     // 2. One signature covers the whole cart, bound to THIS payment's intent id.
-    checkoutStatus(statusSignCopy() +
+    checkoutStatus(extWalletBanner() + statusSignCopy() +
       "<br><span style=\"font-weight:400;color:var(--soft)\">One signature covers your whole cart.</span>");
     const { sig, msg: buyMsg } = await buySignature(addr, ids, intent.id);
 
     // 3. One USDC transfer for the whole cart.
-    checkoutStatus(statusApproveCopy(intent.amount) +
+    checkoutStatus(extWalletBanner() + statusApproveCopy(intent.amount) +
       " (a digital dollar, always worth exactly $1) going straight to the" +
       " creator(s) for " + (intent.itemCount ?? ids.length) + " works." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your licenses can be resold later through the marketplace.</span>");
@@ -180,10 +189,10 @@ export async function buyWithPayment(titleId) {
     //    address; the 5% fee is settled from the ledger manually until the
     //    payment-contract era encodes the split. Simple, honest, visible.
     // 2. One signature bound to this intent, then the USDC transfer.
-    checkoutStatus(statusSignCopy() +
+    checkoutStatus(extWalletBanner() + statusSignCopy() +
       "<br><span style=\"font-weight:400;color:var(--soft)\">This signature proves you authorized this purchase. It does not move funds.</span>");
     const { sig, msg: buyMsg } = await buySignature(addr, [titleId], intent.id);
-    checkoutStatus(statusApproveCopy(intent.amount) +
+    checkoutStatus(extWalletBanner() + statusApproveCopy(intent.amount) +
       " (a digital dollar, always worth exactly $1) going straight to the creator." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your license can be resold later through the marketplace.</span>");
     const funded = await ensureFunds(addr, intent.amount);
@@ -255,9 +264,13 @@ export async function buyCollection(collectionId) {
     if (!ir.ok) { msg("Checkout failed: " + (await ir.text())); return; }
     const intent = await ir.json();
     const pi0 = await (await fetch(api("/api/payments/intent/" + intent.id))).json();
+    // The signature request goes out NOW for external wallets — say so
+    // before firing it, not after (silent Tangem prompt = dead checkout).
+    checkoutStatus(extWalletBanner() + statusSignCopy() +
+      "<br><span style=\"font-weight:400;color:var(--soft)\">One signature covers the whole bundle.</span>");
     const { sig, msg: buyMsg } = await buySignature(addr, pi0.titleIds ?? [], intent.id);
 
-    checkoutStatus(statusApproveCopy(intent.amount) +
+    checkoutStatus(extWalletBanner() + statusApproveCopy(intent.amount) +
       " (a digital dollar, always worth exactly $1) going straight to" +
       " the creator for " + intent.itemCount + " titles." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final.</span>");
