@@ -331,6 +331,7 @@ import { b64 } from "./util.js";
 function bufToB64(u: Uint8Array): string { return Buffer.from(u).toString("base64"); }
 
 // ---- Lane 1 payments: USDC intents + verification (services never hold funds)
+import { verifyTransferAuth, eip712Domain, relayTransferWithAuth } from "./gasless.js";
 import { usdcAddress, splitFor, findTransfer, usdcUnits, formatUsdc,
          publicClient, DEFAULT_USDC_MAINNET } from "./payments.js";
 
@@ -494,6 +495,89 @@ app.get("/api/payments/intent/:id", async (c) => {
     return c.json(it);
   } catch (e) {
     return c.json({ ...it, watcherError: (e as Error)?.message });
+  }
+});
+
+// ---------------- Gasless relay (Lane 2): EIP-3009 for invisible wallets -----
+// NO CUSTODY: the relayer verifies the buyer's own signature and submits it
+// on-chain, paying gas. Funds move buyer -> creator in the buyer's transfer.
+app.post("/api/payments/gasless/prepare", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const p = await paymentsLedger();
+  const it = p.intents.find((i: any) => i.id === body.intentId);
+  if (!it) return c.json({ error: "no such intent" }, 404);
+  if (it.status !== "pending")
+    return c.json({ error: "intent is " + it.status, intentStatus: it.status }, 409);
+  if (String(body.amountUnits ?? "") !== String(it.totalUnits))
+    return c.json({ error: "amount mismatch: prepare must carry the intent total" }, 422);
+  if (!process.env.FREHOLD_RELAYER_KEY)
+    return c.json({ error: "relayer offline for maintenance — pay from a funded wallet or try again shortly" }, 503);
+  const domain = await eip712Domain(it.chainId, process.env.FREHOLD_USDC_ADDRESS);
+  const nonce = "0x" + [...crypto.getRandomValues(new Uint8Array(32))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  return c.json({ domain, nonce, relayerReady: true });
+});
+
+app.post("/api/payments/gasless/relay", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const p = await paymentsLedger();
+  const it = p.intents.find((i: any) => i.id === body.intentId);
+  if (!it) return c.json({ error: "no such intent" }, 404);
+  if (it.status !== "pending")
+    return c.json({ error: "intent is " + it.status, intentStatus: it.status }, 409);
+  if (body.from?.toLowerCase() !== it.buyerAddress.toLowerCase())
+    return c.json({ error: "sender is not this intent's buyer" }, 422);
+  if (String(body.value ?? "") !== String(it.totalUnits))
+    return c.json({ error: "value does not match intent total" }, 422);
+  // Rebuild the typed-data the client claims to have signed and verify the
+  // signature recovers the buyer — a wrong domain, amount, recipient, or
+  // nonce fails CLOSED. Also pin domain from server (never trust client's).
+  const domain = await eip712Domain(it.chainId, process.env.FREHOLD_USDC_ADDRESS);
+  if ((body.domain?.verifyingContract ?? "").toLowerCase() !== domain.verifyingContract.toLowerCase())
+    return c.json({ error: "domain contract mismatch" }, 422);
+  const typedData = {
+    domain,
+    primaryType: "TransferWithAuthorization",
+    types: {
+      EIP712Domain: [
+        { name: "name", type: "string" },
+        { name: "version", type: "string" },
+        { name: "chainId", type: "uint256" },
+        { name: "verifyingContract", type: "address" },
+      ],
+      TransferWithAuthorization: [
+        { name: "from", type: "address" },
+        { name: "to", type: "address" },
+        { name: "value", type: "uint256" },
+        { name: "validAfter", type: "uint256" },
+        { name: "validBefore", type: "uint256" },
+        { name: "nonce", type: "bytes32" },
+      ],
+    },
+    message: {
+      from: body.from, to: body.to, value: body.value,
+      validAfter: body.validAfter, validBefore: body.validBefore, nonce: body.nonce,
+    },
+  };
+  // The recipient MUST be the intent's creator payout address — a signature
+  // for any other destination is rejected (anti-phish / anti-replay hygiene).
+  if (String(body.to ?? "").toLowerCase() !== String(it.creatorPayoutAddress).toLowerCase())
+    return c.json({ error: "recipient is not this intent's payout address" }, 422);
+  const { ok } = await verifyTransferAuth(typedData, body.sig);
+  if (!ok) return c.json({ error: "signature does not recover to buyer" }, 401);
+  try {
+    const { txHash } = await relayTransferWithAuth({
+      chainId: it.chainId,
+      usdc: usdcAddress(it.chainId, process.env.FREHOLD_USDC_ADDRESS),
+      from: body.from, to: body.to, value: BigInt(body.value),
+      validAfter: BigInt(body.validAfter ?? 0), validBefore: BigInt(body.validBefore),
+      nonce: body.nonce, sig: body.sig,
+    });
+    it.relayedBy = "gasless"; // ledger records the mode; watcher fills paid
+    await savePayments(p);
+    return c.json({ txHash });
+  } catch (e: any) {
+    return c.json({ error: "relay submit failed: " + (e?.message ?? e) }, 502);
   }
 });
 

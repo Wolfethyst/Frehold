@@ -302,6 +302,130 @@ describe("Lane 1 payments", () => {
     expect(five.creator).toBe(14_250_000n);
     expect(five.fee).toBe(750_000n);
   });
+
+  // Shared fixture helper for the gasless tests: seeds a fresh title so each
+  // gasless test is self-contained regardless of suite ordering.
+  async function seedGaslessTitle(id: string) {
+    const { writeFileSync: wf, mkdirSync } = await import("node:fs");
+    const dir = join(TEST_DATA, "titles", id);
+    mkdirSync(dir, { recursive: true });
+    wf(join(dir, "vault.json"), JSON.stringify({
+      v: 1, title: "Gasless Test", blurb: "b", priceUsd: 10,
+      mediaType: "book", creatorAddress: account.address,
+      payoutAddress: account.address,
+      license: {}, contentKeyBase64: "AA==" }));
+    wf(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [{
+      id, title: "Gasless Test", blurb: "b", priceUsd: 10,
+      mediaType: "book", creatorAddress: account.address,
+      payoutAddress: account.address,
+      envelopePath: `titles/${id}/envelope.json`,
+      vaultPath: `titles/${id}/vault.json` }] }));
+  }
+
+  it("gasless: prepare 503s without a relayer key, and rejects amount mismatches", async () => {
+    await seedGaslessTitle("gasless-a");
+    const r = await req("POST", "/api/payments/intent", {
+      titleId: "gasless-a", buyerAddress: buyer.address });
+    expect(r.status).toBe(200);
+    const j: any = r.json;
+
+    // Without FREHOLD_RELAYER_KEY the prepare endpoint must refuse (503),
+    // not pretend readiness and strand a buyer at the relay step.
+    const bad = await req("POST", "/api/payments/gasless/prepare", {
+      intentId: j.id, amountUnits: j.totalUnits });
+    expect(bad.status).toBe(503);
+    expect((bad.json as any).error).toMatch(/relayer/i);
+
+    // Configure a throwaway relayer key for the readiness path only (the
+    // relay submit itself is chain-bound and deliberately NOT exercised here).
+    process.env.FREHOLD_RELAYER_KEY = "0x" + "33".repeat(32);
+    try {
+      // Wrong amount must fail closed before any signature work.
+      const mm = await req("POST", "/api/payments/gasless/prepare", {
+        intentId: j.id, amountUnits: String(Number(j.totalUnits) + 1) });
+      expect(mm.status).toBe(422);
+      expect((mm.json as any).error).toMatch(/amount/);
+
+      // Honest prepare: domain pinned to the canonical USDC domain and a
+      // fresh 32-byte nonce.
+      const ok = await req("POST", "/api/payments/gasless/prepare", {
+        intentId: j.id, amountUnits: j.totalUnits });
+      expect(ok.status).toBe(200);
+      const p: any = ok.json;
+      expect(p.domain.name).toBe("USD Coin");
+      expect(p.domain.version).toBe("2");
+      // compare against the mainnet default when the env pin is unset
+      expect(p.domain.verifyingContract.toLowerCase())
+        .toBe((process.env.FREHOLD_USDC_ADDRESS ??
+          "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359").toLowerCase());
+      expect(p.nonce).toMatch(/^0x[0-9a-f]{64}$/);
+      expect(p.relayerReady).toBe(true);
+    } finally {
+      delete process.env.FREHOLD_RELAYER_KEY;
+    }
+  });
+
+  it("gasless: relay rejects forged/foreign signatures and wrong recipients (fails closed)", async () => {
+    process.env.FREHOLD_RELAYER_KEY = "0x" + "33".repeat(32);
+    try {
+      await seedGaslessTitle("gasless-b");
+      const r = await req("POST", "/api/payments/intent", {
+        titleId: "gasless-b", buyerAddress: buyer.address });
+      const j: any = (await r.json), intentId = j.id, total = j.totalUnits;
+
+      const prep = (await req("POST", "/api/payments/gasless/prepare", {
+        intentId, amountUnits: total })).json as any;
+
+      // Forge attempt: sign with a DIFFERENT key than the intent's buyer.
+      const { hashTypedData } = await import("viem");
+      const rogue = privateKeyToAccount(("0x" + "77".repeat(32)) as `0x${string}`);
+      const typedData = {
+        domain: prep.domain,
+        primaryType: "TransferWithAuthorization",
+        types: {
+          EIP712Domain: [
+            { name: "name", type: "string" }, { name: "version", type: "string" },
+            { name: "chainId", type: "uint256" }, { name: "verifyingContract", type: "address" },
+          ],
+          TransferWithAuthorization: [
+            { name: "from", type: "address" }, { name: "to", type: "address" },
+            { name: "value", type: "uint256" }, { name: "validAfter", type: "uint256" },
+            { name: "validBefore", type: "uint256" }, { name: "nonce", type: "bytes32" },
+          ],
+        },
+        message: {
+          from: buyer.address, to: account.address, value: BigInt(total),
+          validAfter: 0, validBefore: BigInt(Math.floor(Date.now() / 1000) + 3600),
+          nonce: prep.nonce,
+        },
+      };
+      const rogueSig = await rogue.signTypedData(typedData);
+      const fr = await req("POST", "/api/payments/gasless/relay", {
+        intentId, sig: rogueSig,
+        from: buyer.address, to: account.address, value: total,
+        validAfter: 0, validBefore: typedData.message.validBefore.toString(),
+        nonce: prep.nonce, domain: prep.domain,
+      });
+      expect(fr.status).toBe(401);
+      expect((fr.json as any).error).toMatch(/signature/);
+
+      // Foreign recipient: even a VALID buyer signature for a different `to`
+      // must be rejected by the pinned-recipient check.
+      const goodSig = await buyer.signTypedData(typedData);
+      const rt = await req("POST", "/api/payments/gasless/relay", {
+        intentId, sig: goodSig,
+        from: buyer.address, to: "0x" + "aa".repeat(20), value: total,
+        validAfter: 0, validBefore: typedData.message.validBefore.toString(),
+        nonce: prep.nonce, domain: prep.domain,
+      });
+      expect(rt.status).toBe(422);
+      expect((rt.json as any).error).toMatch(/recipient/);
+    } finally {
+      delete process.env.FREHOLD_RELAYER_KEY;
+    }
+  });
+
+
 });
 
 

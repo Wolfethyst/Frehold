@@ -7,6 +7,7 @@ import { state } from "./state.js";
 import { connectWallet, requestWithTimeout } from "./wallet.js";
 import { ensureKeyPair } from "./keys.js";
 import { show, saveReceipt, downloadReceipt } from "./views.js";
+import { gaslessPay, walletIsInvisible } from "./gasless.js";
 
 
 // Stamp catalog metadata (mediaType, tracks) onto a receipt so the library
@@ -108,11 +109,19 @@ export async function checkoutCart() {
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your licenses can be resold later through the marketplace.</span>");
     const funded = await ensureFunds(addr, intent.amount);
     if (!funded) { checkoutStatusClose(); msg("Checkout paused — your cart is saved."); return; }
-    const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
-    const txHash = await state.provider.request({
-      method: "eth_sendTransaction",
-      params: [{ from: addr, to: intent.usdc, value: "0x0", data: calldata }],
-    });
+    let txHash;
+    if (walletIsInvisible()) {
+      // Invisible wallet: gasless EIP-3009 — buyer signs, relayer submits.
+      // No custody: funds move buyer -> creator under the buyer's signature.
+      const g = await gaslessPay(intent, intent.totalUnits);
+      txHash = g.txHash;
+    } else {
+      const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
+      txHash = await state.provider.request({
+        method: "eth_sendTransaction",
+        params: [{ from: addr, to: intent.usdc, value: "0x0", data: calldata }],
+      });
+    }
     checkoutStatus("Confirming your payment on-chain (usually within a minute or two)…");
 
     // 4. Poll the watcher until the server sees the transfer.
@@ -179,11 +188,19 @@ export async function buyWithPayment(titleId) {
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your license can be resold later through the marketplace.</span>");
     const funded = await ensureFunds(addr, intent.amount);
     if (!funded) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
-    const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
-    const txHash = await state.provider.request({
-      method: "eth_sendTransaction",
-      params: [{ from: addr, to: intent.usdc, value: "0x0", data: calldata }],
-    });
+    let txHash;
+    if (walletIsInvisible()) {
+      // Invisible wallet: gasless EIP-3009 — buyer signs, relayer submits.
+      // No custody: funds move buyer -> creator under the buyer's signature.
+      const g = await gaslessPay(intent, intent.totalUnits);
+      txHash = g.txHash;
+    } else {
+      const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
+      txHash = await state.provider.request({
+        method: "eth_sendTransaction",
+        params: [{ from: addr, to: intent.usdc, value: "0x0", data: calldata }],
+      });
+    }
 
     checkoutStatus("Confirming your payment on-chain (usually within a minute or two)…");
 
@@ -246,11 +263,19 @@ export async function buyCollection(collectionId) {
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final.</span>");
     const funded = await ensureFunds(addr, intent.amount);
     if (!funded) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
-    const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
-    const txHash = await state.provider.request({
-      method: "eth_sendTransaction",
-      params: [{ from: addr, to: intent.usdc, value: "0x0", data: calldata }],
-    });
+    let txHash;
+    if (walletIsInvisible()) {
+      // Invisible wallet: gasless EIP-3009 — buyer signs, relayer submits.
+      // No custody: funds move buyer -> creator under the buyer's signature.
+      const g = await gaslessPay(intent, intent.totalUnits);
+      txHash = g.txHash;
+    } else {
+      const calldata = erc20TransferCalldata(intent.to, intent.totalUnits);
+      txHash = await state.provider.request({
+        method: "eth_sendTransaction",
+        params: [{ from: addr, to: intent.usdc, value: "0x0", data: calldata }],
+      });
+    }
     checkoutStatus("Confirming your payment on-chain (usually within a minute or two)…");
 
     const outcome = await pollIntent(intent.id);
