@@ -276,7 +276,7 @@ export async function renderAccount() {
   if (!el) return;
   const invisibleEmail = state.invisible ? state.invisible.email : null;
   el.innerHTML = `
-    <p class="sub" style="margin-bottom:1.2rem">Your account lives on your devices. Your purchases live where no company can reach them.</p>
+    <p class="sub" style="margin-bottom:1.2rem">Your account follows you: sign in anywhere with the same email and PIN — or the same wallet — and your keys and library regenerate. Your purchases live where no company can reach them.</p>
     <div class="acct-grid">
       <div class="statcard"><div class="statcard-head">Signed in as</div>
         <div class="kv" id="acct-wallet">not signed in</div>
