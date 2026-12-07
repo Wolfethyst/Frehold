@@ -1129,10 +1129,40 @@ async function betaDb(): Promise<{ verified: string[]; pending: Record<string, a
 const betaSave = (db: any) =>
   wf(resolvePath(DATA_ROOT, "beta.json"), JSON.stringify(db, null, 2));
 
+// Beta email-flow abuse guards: code requests are rate-limited per email
+// (60s cooldown + hourly/daily ceilings), verification hard-locks after 5
+// wrong tries (record deleted -> forces a fresh code; no indefinite
+// brute-force), and signups are capped per IP per day (storage spam).
+const BETA_REQ_COOLDOWN_MS = 60_000;
+const BETA_REQ_PER_HOUR = 5, BETA_REQ_PER_DAY = 20;
+const betaReqMap = new Map<string, number[]>();
+function betaReqOk(key: string): boolean {
+  const now = Date.now();
+  const arr = (betaReqMap.get(key) ?? []).filter((t) => now - t < 86_400_000);
+  const hr = arr.filter((t) => now - t < 3_600_000).length;
+  if (arr.length && now - arr[arr.length - 1] < BETA_REQ_COOLDOWN_MS) return false;
+  if (hr >= BETA_REQ_PER_HOUR || arr.length >= BETA_REQ_PER_DAY) return false;
+  arr.push(now); betaReqMap.set(key, arr);
+  return true;
+}
+const BETA_SIGNUP_PER_DAY = 10;
+const betaSignupMap = new Map<string, { day: number; count: number }>();
+function betaSignupOk(ip: string): boolean {
+  const day = Math.floor(Date.now() / 86_400_000);
+  const e = betaSignupMap.get(ip);
+  if (!e || e.day !== day) { betaSignupMap.set(ip, { day, count: 1 }); return true; }
+  if (e.count >= BETA_SIGNUP_PER_DAY) return false;
+  e.count += 1;
+  return true;
+}
+
 app.post("/api/beta/request", async (c) => {
   const { email } = await c.req.json<{ email?: string }>();
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
     return c.json({ error: "valid email required" }, 422);
+  const ip = c.req.header("fly-client-ip") ?? c.req.header("x-forwarded-for") ?? "unknown";
+  if (!betaReqOk("ip:" + ip) || !betaReqOk("em:" + email.toLowerCase().trim()))
+    return c.json({ error: "too many code requests — try again later" }, 429);
   const db = await betaDb();
   if (db.verified.includes(email.toLowerCase().trim()))
     return c.json({ ok: true, alreadyVerified: true });
@@ -1155,8 +1185,10 @@ app.post("/api/beta/verify", async (c) => {
     return c.json({ error: "code expired, request a new one" }, 410); }
   rec.tries++;
   if (rec.code !== String(code ?? "").trim()) {
+    const burned = rec.tries >= 5;
+    if (burned) delete db.pending[e]; // hard lock: force a fresh code, no brute-forcing
     await betaSave(db);
-    return c.json({ error: "wrong code" }, rec.tries >= 5 ? 429 : 401);
+    return c.json({ error: burned ? "too many wrong codes — request a new one" : "wrong code" }, burned ? 429 : 401);
   }
   delete db.pending[e];
   if (!db.verified.includes(e)) db.verified.push(e);
@@ -1174,6 +1206,9 @@ app.post("/api/beta/signup", async (c) => {
     return c.json({ error: "valid email required" }, 422);
   if (!penName || !/^[a-zA-Z0-9 ._\-'()]{1,60}$/.test(penName.trim()))
     return c.json({ error: "pen name required (letters, spaces, and ._'-() up to 60 chars)" }, 422);
+  const ip = c.req.header("fly-client-ip") ?? c.req.header("x-forwarded-for") ?? "unknown";
+  if (!betaSignupOk(ip))
+    return c.json({ error: "too many signups from this connection today" }, 429);
   const db = await betaDb();
   db.signups[e] = { penName: penName.trim(), ts: Date.now(), status: "pending" };
   await betaSave(db);
