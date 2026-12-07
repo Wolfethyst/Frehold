@@ -19,15 +19,18 @@ process.env.FREHOLD_PUBLISHER_KEY ??= "0x" + "33".repeat(32); // test-only publi
 
 const { app } = (await import("../src/server.js"));
 
-async function req(method: string, path: string, body?: unknown) {
+async function req(method: string, path: string, body?: unknown,
+  extraHeaders?: Record<string, string>) {
   const res = await app.fetch(
     new Request("http://test" + path, {
       method,
-      headers: { "content-type": "application/json" },
-      body: body ? JSON.stringify(body) : undefined,
+      headers: { "content-type": "application/json", ...(extraHeaders ?? {}) },
+      body: body !== undefined
+        ? (typeof body === "string" ? body : JSON.stringify(body))
+        : undefined,
     })
   );
-  return { status: res.status, json: await res.json() };
+  return { status: res.status, json: await res.json().catch(() => ({})) };
 }
 
 describe("frehold identity service", () => {
@@ -422,6 +425,52 @@ describe("Lane 1 payments", () => {
       expect((rt.json as any).error).toMatch(/recipient/);
     } finally {
       delete process.env.FREHOLD_RELAYER_KEY;
+    }
+  });
+
+
+
+  it("webhook: accepts a correctly signed CDP event, rejects forged/stale ones", async () => {
+    // Pin a secret for the duration of the test (matches server env read).
+    process.env.FREHOLD_CDP_WEBHOOK_SECRET = "whsec_test_" + "a".repeat(32);
+    const secret = process.env.FREHOLD_CDP_WEBHOOK_SECRET;
+    try {
+      const { createHmac } = await import("node:crypto");
+      const body = JSON.stringify({ eventType: "onramp.transaction.success",
+        transactionId: "probe-txn-1", status: "SUCCESS" });
+      const mkHdr = (t: number, hdrs: Record<string, string>) => {
+        const names = Object.keys(hdrs);
+        const vals = names.map((n) => hdrs[n]);
+        const payload = [String(t), names.join(";"), vals.join(";"), body].join(".");
+        const v1 = createHmac("sha256", secret).update(payload).digest("hex");
+        return "t=" + t + ",h=" + names.join(";") + ",v1=" + v1;
+      };
+
+      // Fresh, correctly signed -> 200
+      const t1 = Math.floor(Date.now() / 1000);
+      const ok = await req("POST", "/api/onramp/webhook", JSON.parse(body), {
+        "x-webhook-signature": mkHdr(t1, { "content-type": "application/json" }) });
+      expect(ok.status).toBe(200);
+
+      // Forged (wrong secret) -> 401
+      const badSig = mkHdr(t1, { "content-type": "application/json" })
+        .replace(/v1=.{8}/, "v1=deadbeef");
+      const forg = await req("POST", "/api/onramp/webhook", JSON.parse(body), {
+        "x-webhook-signature": badSig });
+      expect(forg.status).toBe(401);
+
+      // Stale (10 minutes old) -> 401
+      const tOld = Math.floor(Date.now() / 1000) - 600;
+      const stale = await req("POST", "/api/onramp/webhook", JSON.parse(body), {
+        "x-webhook-signature": mkHdr(tOld, { "content-type": "application/json" }) });
+      expect(stale.status).toBe(401);
+
+      // Malformed header (missing v1) -> 401
+      const mal = await req("POST", "/api/onramp/webhook", JSON.parse(body), {
+        "x-webhook-signature": "t=" + t1 + ",h=content-type" });
+      expect(mal.status).toBe(401);
+    } finally {
+      delete process.env.FREHOLD_CDP_WEBHOOK_SECRET;
     }
   });
 

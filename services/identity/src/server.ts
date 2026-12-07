@@ -1486,20 +1486,40 @@ app.post("/api/onramp/session", async (c) => {
   }
 });
 
-// ONRAMP WEBHOOK: Coinbase posts session-status events here (configured in
-// the CDP dashboard). Signed: X-CCBD-Signature = hex(HMAC-SHA512(secret, rawBody)).
-// We verify the signature and append the event to a JSONL log for
-// observability/future flows (failure alerting, receipts). The client's 15s
-// balance poller remains the checkout-resume mechanism.
+// ONRAMP WEBHOOK: Coinbase posts transaction-status events here (CDP
+// webhook subscription). Current CDP scheme (X-Hook0-Signature is the
+// deprecated alias): header X-Webhook-Signature = comma-separated
+// t=<unix secs>, h=<header names>, v1=<hex hmac>. v1 = HMAC-SHA256 over
+// `{t}.{headerNames}.{headerValues}.{rawBody}` keyed with the subscription
+// secret. Events older than 5 minutes are rejected (replay window). We
+// verify, then append the event to a JSONL log for observability/future
+// flows (failure alerting, receipts). The client's 15s balance poller
+// remains the checkout-resume mechanism.
 app.post("/api/onramp/webhook", async (c) => {
   const secret = process.env.FREHOLD_CDP_WEBHOOK_SECRET;
   const raw = await c.req.raw.clone().text();
-  const sigHex = c.req.header("X-CCBD-Signature") ?? "";
 
   if (secret) {
+    const sigHdr = c.req.header("X-Webhook-Signature")
+      ?? c.req.header("X-Hook0-Signature") ?? "";
+    const parts: Record<string, string> = {};
+    for (const p of sigHdr.split(",")) {
+      const eq = p.indexOf("=");
+      if (eq > 0) parts[p.slice(0, eq).trim()] = p.slice(eq + 1).trim();
+    }
+    const t = parts.t, v1 = parts.v1, h = parts.h;
+    const now = Math.floor(Date.now() / 1000);
+    if (!t || !v1 || !h) return c.json({ error: "malformed signature header" }, 401);
+    if (Math.abs(now - Number(t)) > 300)
+      return c.json({ error: "stale webhook (outside 5-minute window)" }, 401);
+    // Rebuild the signed payload exactly as Coinbase does: names and values
+    // joined with semicolons in the order listed in h.
+    const names = h.split(";").map((n) => n.trim()).filter(Boolean);
+    const vals = names.map((n) => c.req.header(n) ?? "");
+    const payload = [t, names.join(";"), vals.join(";"), raw].join(".");
     const { createHmac, timingSafeEqual } = await import("node:crypto");
-    const expected = createHmac("sha512", secret).update(raw).digest("hex");
-    const a = Buffer.from(sigHex, "utf8"); const b = Buffer.from(expected, "utf8");
+    const expected = createHmac("sha256", secret).update(payload).digest("hex");
+    const a = Buffer.from(v1, "utf8"); const b = Buffer.from(expected, "utf8");
     if (a.length !== b.length || !timingSafeEqual(a, b))
       return c.json({ error: "invalid signature" }, 401);
   } else if (process.env.FREHOLD_CDP_PRODUCTION === "1") {
