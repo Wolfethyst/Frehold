@@ -73,7 +73,7 @@ window.restoreLibraryFromArweave = async () => {
 
 window.confirmBuy = async (id, title, price) => {
   const ok = await themedConfirm("Buy \"" + title + "\"?", {
-    body: "$" + price.toFixed(2) + " USDC (a digital dollar, always worth exactly $1) goes straight to the creator. One payment · yours to keep forever. All sales final.",
+    body: "$" + price.toFixed(2) + " goes straight to the creator (held as USDC, a digital dollar — 1 USDC = $1). One payment · yours to keep forever. All sales final.",
     okText: "Buy now", cancelText: "Cancel" });
   if (ok) window.buy(id);
 };

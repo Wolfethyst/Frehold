@@ -263,8 +263,8 @@ export function themedConfirm(titleText, opts = {}) {
       <div style="font-weight:600;font-size:1.15rem;margin-bottom:.6rem">${titleText}</div>
       <p style="color:var(--soft);font-size:.9rem;line-height:1.55;margin:0 0 1.4rem">${opts.body ?? ""}</p>
       <div style="display:flex;gap:.8rem;justify-content:center">
-        <button id="tc-cancel" class="ghost" style="font:inherit;padding:.55rem 1.3rem">$(opts.cancelText ?? "Cancel")</button>
-        <button id="tc-ok" style="font:inherit;background:var(--accent);color:var(--paper);border:1px solid var(--accent);border-radius:8px;padding:.55rem 1.5rem;cursor:pointer;font-weight:600">$(opts.okText ?? "Confirm")</button>
+        <button id="tc-cancel" class="ghost" style="font:inherit;padding:.55rem 1.3rem">${opts.cancelText ?? "Cancel"}</button>
+        <button id="tc-ok" style="font:inherit;background:var(--accent);color:var(--paper);border:1px solid var(--accent);border-radius:8px;padding:.55rem 1.5rem;cursor:pointer;font-weight:600">${opts.okText ?? "Confirm"}</button>
       </div>
     </div>`;
   document.body.appendChild(bg);
