@@ -62,6 +62,16 @@ app.get("/modules/main.js", async (c) =>
   c.body(await withProjectId(new URL("../public/modules/main.js", import.meta.url)),
     200, { "content-type": "text/javascript" }));
 
+// Live build stamp: the update-notifier poller fetches this every 60s with a
+// cache-buster. ArNS TTL (60s) means a fresh deploy resolves here within about
+// a minute; a differing stamp (confirmed twice, no-cache) tells open tabs an
+// update is waiting. Plain text, no store logic — safe to serve uncached.
+app.get("/version.txt", async (c) =>
+  c.body(BUILD_STAMP + "\n", 200, {
+    "content-type": "text/plain; charset=utf-8",
+    "cache-control": "no-store",
+  }));
+
 // Static assets (verifier bundle, x25519, future images) from public/.
 // Everything the storefront needs to run fully client-side.
 // serveStatic resolves `root` against process.cwd(); make it bulletproof by

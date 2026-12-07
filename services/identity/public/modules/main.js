@@ -95,3 +95,46 @@ window.show = (name) => {
 // above has already rendered it — showing the store here would paint over
 // it (and its clear-hash wrapper would wipe the link the visitor came for).
 if (!/^#\/creator\//.test(decodeURIComponent(location.hash || ""))) show("store");
+
+
+// ------------------------------------------------------------------ ---------
+// Update notifier: after a deploy, ArNS TTL (60s) serves new bytes within
+// about a minute. Open tabs poll /version.txt (cache-busted) every 60s and
+// compare against the build they booted with (window.FREHOLD_BUILD). Two
+// consecutive differing reads (gateway flap safety) -> gentle toast asking
+// for a refresh. Never auto-reloads: an open reader mid-book must not have
+// the page yanked from under them.
+(function updateNotifier() {
+  const myBuild = window.FREHOLD_BUILD;
+  if (!myBuild) return; // unserved/local context
+  let differing = 0;
+  const tick = async () => {
+    try {
+      const r = await fetch("/version.txt?t=" + Date.now(), { cache: "no-store" });
+      if (!r.ok) return;
+      const live = (await r.text()).trim();
+      if (!live || live === myBuild) { differing = 0; return; }
+      if (++differing < 2) return; // require two consecutive differing polls
+      differing = 0;
+      if (document.getElementById("upd-note")) return; // already showing
+      const el = document.createElement("div");
+      el.id = "upd-note";
+      el.style.cssText = "position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);"
+        + "z-index:140;background:var(--surface,#fff);color:var(--ink,#16131c);"
+        + "border:1px solid var(--border,#e7e3ee);border-radius:12px;padding:.7rem 1.1rem;"
+        + "font:inherit;font-size:.85rem;box-shadow:0 6px 24px rgba(20,15,40,.14);"
+        + "display:flex;gap:.8rem;align-items:center;max-width:92vw";
+      el.innerHTML = '<span>An updated version of Frehold is ready.</span>'
+        + '<button style="font:inherit;font-weight:600;background:var(--accent,#5b46e0);'
+        + 'color:#fff;border:none;border-radius:8px;padding:.4rem .9rem;cursor:pointer">Refresh</button>'
+        + '<button title="Dismiss" style="font:inherit;background:none;border:none;cursor:pointer;'
+        + 'color:var(--soft,#7a7488);padding:.2rem">✕</button>';
+      const [go, dismiss] = el.querySelectorAll("button");
+      go.onclick = () => location.reload();
+      dismiss.onclick = () => el.remove();
+      document.body.appendChild(el);
+    } catch { /* offline / transient: try again next tick */ }
+  };
+  setInterval(tick, 60_000);
+  setTimeout(tick, 15_000); // quick first check so fresh-ish tabs learn fast
+})();
