@@ -108,9 +108,20 @@ export function openTopUpModal(opts = {}) {
       const m = ["frehold-buy", "v1", "", "onramp", String(dayWindow)].join(":");
       let sig = null;
       if (state.provider) {
-        sig = await state.provider.request({ method: "personal_sign", params: [m, addr] })
-          .catch(() => null);
-        if (!sig) return { error: "You declined the signature. Top-up cancelled." };
+        // External wallets (Tangem/injected): the request is IN THEIR APP
+        // right now — say so in the modal before the hang, and give it a
+        // hard 60s ceiling so an ignored prompt expires visibly instead of
+        // parking the modal on "Asking Coinbase…" forever.
+        const needsAction = !(state.invisible && state.provider);
+        if (needsAction) {
+          const banner = document.querySelector("#tu-card-note");
+          if (banner) banner.textContent = "Check your wallet app (Tangem) — a signature request is waiting there now.";
+        }
+        sig = await Promise.race([
+          state.provider.request({ method: "personal_sign", params: [m, addr] }).catch(() => null),
+          new Promise((r) => setTimeout(() => r(null), 60000)),
+        ]);
+        if (!sig) return { error: "Signature request expired or declined — tap Add money with card to try again." };
       } else {
         return { error: "Connect a wallet to top up." };
       }

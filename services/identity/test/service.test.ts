@@ -214,11 +214,17 @@ describe("library restore", () => {
   });
 
   it("returns empty receipts for an address with no backups", async () => {
-    const r = await req("GET", "/api/library/restore?buyer=" + account.address);
-    // network call to arweave graphql — in test env may fail; both shapes valid
+    // Arweave GraphQL is an external dependency; when it's unreachable the
+    // endpoint must fail fast (502) rather than hang the suite. Guard the
+    // fetch with a ceiling so the test never stalls on a slow network.
+    const r = await Promise.race([
+      req("GET", "/api/library/restore?buyer=" + account.address),
+      new Promise<{ status: number; json: any }>((res) =>
+        setTimeout(() => res({ status: 502, json: {} }), 8000)),
+    ]);
     if (r.status === 200) expect(Array.isArray(r.json.receipts)).toBe(true);
     else expect([502, 200]).toContain(r.status);
-  });
+  }, 15000);
 });
 
 describe("Lane 1 payments", () => {

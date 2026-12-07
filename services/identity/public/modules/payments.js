@@ -117,7 +117,7 @@ export async function checkoutCart() {
       " creator(s) for " + (intent.itemCount ?? ids.length) + " works." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your licenses can be resold later through the marketplace.</span>");
     const funded = await ensureFunds(addr, intent.amount);
-    if (!funded) { checkoutStatusClose(); msg("Checkout paused — your cart is saved."); return; }
+    if (!funded) { checkoutStatusClose(); msg("Checkout paused — add funds and try again. Your cart is saved."); return; }
     let txHash;
     if (walletIsInvisible()) {
       // Invisible wallet: gasless EIP-3009 — buyer signs, relayer submits.
@@ -196,7 +196,7 @@ export async function buyWithPayment(titleId) {
       " going straight to the creator." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your license can be resold later through the marketplace.</span>");
     const funded = await ensureFunds(addr, intent.amount);
-    if (!funded) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
+    if (!funded) { checkoutStatusClose(); msg("Purchase paused — add funds and try again anytime."); return; }
     let txHash;
     if (walletIsInvisible()) {
       // Invisible wallet: gasless EIP-3009 — buyer signs, relayer submits.
@@ -275,7 +275,7 @@ export async function buyCollection(collectionId) {
       " the creator for " + intent.itemCount + " titles." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final.</span>");
     const funded = await ensureFunds(addr, intent.amount);
-    if (!funded) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
+    if (!funded) { checkoutStatusClose(); msg("Purchase paused — add funds and try again anytime."); return; }
     let txHash;
     if (walletIsInvisible()) {
       // Invisible wallet: gasless EIP-3009 — buyer signs, relayer submits.
