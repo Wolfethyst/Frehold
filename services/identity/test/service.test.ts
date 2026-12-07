@@ -481,6 +481,30 @@ describe("Lane 1 payments", () => {
   });
 
 
+
+  it("onramp session endpoint authenticates: unsigned 401, valid signature 200", async () => {
+    // Unsigned request must be refused (CDP review item: endpoint auth).
+    const unsigned = await req("POST", "/api/onramp/session",
+      { walletAddress: buyer.address, fiatAmount: 25 });
+    expect(unsigned.status).toBe(401);
+
+    // Forged signature must be refused.
+    const forged = await req("POST", "/api/onramp/session",
+      { walletAddress: buyer.address, fiatAmount: 25, sig: "0xdead", msg: "frehold-buy:v1::onramp:1" });
+    expect(forged.status).toBe(401);
+
+    // Valid signature passes the auth gate (may then 503/200 on CDP config,
+    // but NOT 401 — the auth layer is what this test pins).
+    const dayWin = Math.floor(Date.now() / 86400000);
+    const m = ["frehold-buy", "v1", "", "onramp", String(dayWin)].join(":");
+    const sig = await buyer.signMessage({ message: m });
+    const ok = await req("POST", "/api/onramp/session",
+      { walletAddress: buyer.address, fiatAmount: 25, sig, msg: m });
+    expect(ok.status).not.toBe(401);
+    expect([200, 429, 503]).toContain(ok.status);
+  });
+
+
 });
 
 

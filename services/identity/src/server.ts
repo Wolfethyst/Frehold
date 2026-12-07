@@ -1400,6 +1400,19 @@ app.post("/api/creator/upload", async (c) => {
 // proves a real buyer with a real wallet is requesting the session, not a
 // scraper minting session URLs. Sandbox until FREHOLD_CDP_PRODUCTION=1.
 // ---------------------------------------------------------------------------
+// Onramp session rate limiting: a valid signature earns N sessions per day
+// per wallet (plenty for a buyer; useless as a quota-abuse firehose).
+const ONRAMP_RATE_MAX = 20;
+const onrampRateMap = new Map<string, { day: number; count: number }>();
+function onrampRateOk(wallet: string): boolean {
+  const day = Math.floor(Date.now() / 86_400_000);
+  const e = onrampRateMap.get(wallet);
+  if (!e || e.day !== day) { onrampRateMap.set(wallet, { day, count: 1 }); return true; }
+  if (e.count >= ONRAMP_RATE_MAX) return false;
+  e.count += 1;
+  return true;
+}
+
 app.post("/api/onramp/session", async (c) => {
   const { walletAddress, fiatAmount, network, sig, msg } = await c.req.json<{
     walletAddress: string; fiatAmount: number; network?: string; sig?: string; msg?: string;
@@ -1428,6 +1441,9 @@ app.post("/api/onramp/session", async (c) => {
   } catch {
     return c.json({ error: "purchase-style signature required — sign frehold-buy:v1::onramp:<dayWindow>", needSign: true }, 401);
   }
+
+  if (!onrampRateOk(buyer))
+    return c.json({ error: "too many top-up requests today — try again tomorrow" }, 429);
 
   const apiKeyName = process.env.FREHOLD_CDP_KEY_NAME ?? "";
   const secretB64 = process.env.FREHOLD_CDP_API_SECRET;
