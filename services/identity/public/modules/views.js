@@ -222,7 +222,7 @@ function titleCard(t) {
               : t.priceUsd > 0 && inCart(t.id)
               ? `<button class="ghost" onclick="window.rmCartAnywhere('${t.id}')">In cart ✓ — remove</button>`
               : ""}
-            <button class="primary" onclick="window.confirmBuy('${t.id}', ${JSON.stringify(t.title)}, ${t.priceUsd})">Buy</button>
+            <button class="primary" onclick="window.confirmBuy('${t.id}', '${t.title.replace(/'/g, "&#39;").replace(/"/g, "&quot;")}', ${t.priceUsd})">Buy</button>
           </div>
         </div>
       </div>
