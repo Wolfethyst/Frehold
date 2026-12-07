@@ -37,12 +37,31 @@ export function refreshFundsPill(addr) {
         style="opacity:.6;font-size:.7em;border:1px solid var(--border);border-radius:50%;padding:0 .28em;cursor:help;vertical-align:.08em"
         title="Held as USDC, a digital dollar (1 USDC = $1)">i</span>`;
       const info = pill.querySelector("#funds-info");
-      const explain = (e) => {
-        e.stopPropagation();
-        alert("Your balance is held as USDC — a digital dollar, always worth exactly $1.\n\nIt is not a bank account, so it is not FDIC insured.");
+      // Themed hover-card (matches themedConfirm vocabulary): appears on
+      // hover for pointer users, tap for touch. No browser alert() — that
+      // breaks the "just a normal app" illusion we're working to keep.
+      let card = null, hideTimer = null;
+      const hide = () => { card?.remove(); card = null; };
+      const show = () => {
+        hideTimer && clearTimeout(hideTimer);
+        hide();
+        card = document.createElement("div");
+        card.id = "funds-info-card";
+        card.setAttribute("role", "tooltip");
+        card.style.cssText = "position:fixed;z-index:999;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:.85rem 1rem;max-width:17rem;font-size:.82rem;line-height:1.5;box-shadow:0 12px 40px rgba(0,0,0,.3)";
+        card.innerHTML = `Your balance is held as <b>USDC</b> — a digital dollar, always worth exactly <b>$1</b>.<br><span style="color:var(--soft)">It is not a bank account, so it is not FDIC insured.</span>`;
+        document.body.appendChild(card);
+        // Viewport-anchored (fixed) to the ⓘ's own rect
+        const r = info.getBoundingClientRect();
+        card.style.left = Math.max(8, r.right + 8) + "px";
+        card.style.top = Math.min(r.bottom + 8, window.innerHeight - 110) + "px";
       };
-      info.onclick = explain;
-      info.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") explain(e); };
+      info.onmouseenter = show;
+      info.onmouseleave = () => { hideTimer = setTimeout(hide, 160); };
+      info.onclick = (e) => { e.stopPropagation(); card ? hide() : show(); };
+      info.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); card ? hide() : show(); } };
+      // Hide when scrolling/resizing (stale anchor)
+      window.addEventListener("scroll", hide, { passive: true });
       pill.title = "Click to top up";
     })
     .catch(() => { pill.textContent = "$—"; pill.title = "Balance unavailable"; });
