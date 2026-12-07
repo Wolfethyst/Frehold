@@ -45,6 +45,11 @@
     <p>Most people will never notice any of this. You pick a work, you pay with a card or your wallet, you enjoy it. The blockchain parts are plumbing — chosen because they let us make promises no normal platform can keep.</p>
   </details>
 
+  <details><summary>What if I lose my phone or my device dies?</summary>
+    <p><b>Your email and PIN are your recovery.</b> Sign in on any device with the same email and PIN, and your invisible wallet — and with it your whole library — regenerates automatically. Nothing was only on the old device: every purchase leaves a permanent backup of its decryption key that your restored wallet can read, and one tap on <i>Restore library</i> pulls your full purchase list back. No cloud account to lose, no recovery codes to store.</p>
+    <p>Hardware wallets (like a card or ring) work differently: the device itself is the key. Losing the card means using the recovery kit you set up when you activated it — treat that kit like cash.</p>
+  </details>
+
   <details><summary>What do I actually own when I buy?</summary>
     <p>A copy that <b>cannot be revoked</b>, plus a license recorded publicly under your address. Your copy is encrypted to a key that lives on your device — not on our servers. The content itself is stored permanently on Arweave, a storage network designed so data can never be deleted.</p>
     <p>If Frehold shut down tomorrow, your library would keep working. That is not a promise from us — it is how the storage is built.</p>
@@ -56,11 +61,19 @@
 
   <details><summary>What happens if a title gets delisted?</summary>
     <p>Delisting turns commerce off: the title stops appearing in the store and cannot be purchased. That is all it does. <b>Everyone who already bought it keeps their copy, permanently, unchanged.</b> Delisted is not removed, and never can be. That is the point of Frehold.</p>
+    <p>This cuts both ways for creators, and you should know it before publishing: a rights problem or a DMCA claim can stop <i>sales</i> (delisting), but nothing can reach into buyers' libraries — the same as used print copies circulating after a book is pulped. Permanence is the promise; it binds sellers too.</p>
+  </details>
+
+  <details><summary>I'm a creator — what about typos, second editions, updates?</summary>
+    <p><b>Editions are new titles, like print.</b> Fixed copies can't overwrite what buyers already own — their copy is theirs, permanently, byte-for-byte. So: publish a corrected edition as a new title, and it sits alongside the old one in the store. Buyers of the first edition keep exactly what they bought.</p>
+    <p>This is a cost of the ownership promise, and we'd rather tell you up front than have you discover it mid-typo-panic. A "notify buyers of a new edition" affordance is on the roadmap, so launching a second edition comes with a heads-up to everyone who owns the first.</p>
   </details>
 
   <details><summary>Do I need a crypto wallet?</summary>
     <p>No. You can sign up with just an email — we create an invisible wallet for you that you never see or manage. If you already have a wallet (MetaMask, Rabby, hardware wallets), you can use it and stay fully self-custodied. Both paths work; the work is the same work.</p>
   </details>
+
+  
 
   <details><summary>What is the fee? Can it change?</summary>
     <p>Frehold takes <b>5% per sale</b> — the rest goes to the creator at the moment of purchase. And the cap is written into the ownership registry contract: <b>raising it is not a decision we could make even if we wanted to.</b> Fees only ever move down, and if we ever lower ours, that happens in public, on-chain, where anyone can verify it.</p>
@@ -68,11 +81,23 @@
   </details>
 
   <details><summary>Is my reading private?</summary>
-    <p>Your <b>purchases</b> are public — that is the ownership registry, and it is the feature: anyone can prove what they own, no platform can forge or revoke it. Your <b>library contents and reading</b> stay on your devices. We cannot see what you have bought, we cannot see what you read. The crypto maxim "don't trust, verify" applies to us too — you don't have to.</p>
+    <p>Your <b>purchases</b> are recorded publicly under your wallet address — that's the ownership registry, and it's the feature: anyone can prove what they own, no platform can forge or revoke it. What stays private: your <b>library contents and reading</b>, which are encrypted to your device and never visible to us. To be precise: Frehold's payment systems can see which address bought which title in order to deliver it — but an address is not a person, and nothing publishes the link between the two.</p>
+    <p>If you want purchases nobody can trace to you, the honest advice is the same as for anything sensitive: use a separate wallet for those buys — the bookstore equivalent of paying cash. And sign in with the email door; your address is derived from your email and PIN inside your own browser, so nobody — including us — can compute it from your email.</p>
   </details>
 
   <details><summary>Why stablecoins instead of just cards?</summary>
-    <p>Because paying creators directly, instantly, anywhere in the world is what USDC does well. Card rails would mean holding your money, batching payouts, and eating 3%+ in fees. Stablecoin rails mean your purchase reaches the creator in seconds and Frehold never touches the money. If you prefer paying with a card, we are working on that too — the tech quietly converts at the door.</p>
+    <p>Because paying creators directly, instantly, anywhere in the world is what USDC does well. Card rails would mean holding your money, batching payouts, and eating 3%+ in fees. Stablecoin rails mean your purchase reaches the creator in seconds and Frehold never touches the money. If you prefer paying with a card, that's in progress: card payments run through Coinbase's regulated checkout and are waiting on approval — honest status, no promised dates.</p>
+  </details>
+
+  <details><summary>I'm a creator — what exactly happens to my book when I publish?</summary>
+    <p>The plain-English version, before you click publish:</p>
+    <ul>
+      <li><b>Permanent, immediately.</b> The content is written to permanent storage that cannot be deleted — by us, by anyone, later. Your file becomes a public, immutable record.</li>
+      <li><b>Delisting stops sales; it does not revoke copies.</b> You can always take a title out of the store. What you cannot do is reach into a buyer's library — no one can, that's the product.</li>
+      <li><b>What you can change after publishing:</b> the listing itself — blurb, cover, price. Price changes are just that: they affect future buyers, never past ones.</li>
+      <li><b>What you can't change after publishing:</b> the content bytes. Corrections mean a new edition — see the editions item above.</li>
+    </ul>
+    <p>Our suggestion: publish deliberately, like print. Proof twice, then ship.</p>
   </details>
 
   <details><summary>I am a creator. What about taxes?</summary>
