@@ -59,8 +59,15 @@
     <p class="sub">Frehold is a store where the things you buy are yours — really yours, permanently. We're letting people in gradually. Leave your details and we'll be in touch.</p>
 
     <form id="f" onsubmit="return go(event)">
-      <label for="pen">Pen name <span class="req">*</span></label>
-      <input id="pen" type="text" maxlength="60" placeholder="The name your audience will see" required autocomplete="nickname">
+      <label for="pen">Name or pen name <span class="req">*</span></label>
+      <input id="pen" type="text" maxlength="60" placeholder="The name your audience will see (readers: whatever you like)" required autocomplete="nickname">
+      <label for="role">I’m a… <span style="font-weight:400">(optional — helps us balance reader and creator invites)</span></label>
+      <select id="role" style="width:100%;font:inherit;padding:.65rem .8rem;border:1px solid var(--border);border-radius:10px;background:var(--paper);color:var(--ink)">
+        <option value="">Prefer not to say</option>
+        <option value="reader">Reader</option>
+        <option value="creator">Creator</option>
+        <option value="both">Both</option>
+      </select>
       <label for="em">Email <span class="req">*</span></label>
       <input id="em" type="email" maxlength="120" placeholder="you@example.com" required autocomplete="email">
       <button id="go" type="submit">Request early access</button>
@@ -84,12 +91,12 @@ async function go(ev) {
   try {
     const r = await fetch(window.FREHOLD_API + "/api/beta/signup", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email, penName }),
+      body: JSON.stringify({ email, penName, role: document.getElementById("role")?.value ?? "" }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { hint.className="hint err"; hint.textContent = j.error ?? ("Signup failed (" + r.status + ")"); btn.disabled = false; return false; }
     hint.className="hint ok";
-    hint.textContent = "Thanks, " + penName + " — you're on the list. We'll approve signups in waves; watch your inbox.";
+    hint.textContent = "Thanks, " + penName + " — you're on the list. We'll email you at this address when your spot opens — usually within a few days.";
     btn.textContent = "Requested ✓";
   } catch (e) {
     hint.className="hint err"; hint.textContent = "Network problem: " + (e.message ?? e); btn.disabled = false;
