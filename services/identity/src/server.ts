@@ -1838,10 +1838,19 @@ async function treasuryWallets(): Promise<any[]> {
   if (pub) {
     try {
       const addr = privateKeyToAccount(pub as `0x${string}`).address;
-      wallets.push({ id: "publisher", label: "Publisher key (fees + x402)",
+      // Live POL (relayer gas) — the gasless rail drains this; ops needs to
+      // see it BEFORE a relay fails for lack of gas, not after.
+      let polBal: number | null = null;
+      try {
+        // Failover pool (same one the usdc-balance endpoint uses) — RPC_URL
+        // defaults to Amoy in some configs, so mainnet reads must not rely on it.
+        const { publicClient } = await import("./payments.js");
+        polBal = Number(BigInt(await publicClient(137).getBalance({ address: addr })) / 10n**12n) / 1e6;
+      } catch { /* RPC down -> null */ }
+      wallets.push({ id: "publisher", label: "Publisher key (x402 + relayer)",
         address: addr, chain: "polygon/base",
-        purpose: "Interim fee destination (until the second Tangem) and x402 wallet paying Arweave uploads in USDC-on-Base.",
-        balance: null, unit: "POL", usdcBase: await baseUsdcBalance(addr), canSend: false });
+        purpose: "Hot plumbing wallet: pays Arweave uploads in USDC-on-Base (x402) and relayer gas (POL) for invisible-wallet purchases. Never holds customer funds.",
+        balance: polBal, unit: "POL", usdcBase: await baseUsdcBalance(addr), canSend: false });
     } catch {}
   }
   const fee = process.env.FREHOLD_FEE_ADDRESS;

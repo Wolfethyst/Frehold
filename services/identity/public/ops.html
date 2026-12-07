@@ -287,15 +287,23 @@ async function loadPanel() {
   const wrows = document.getElementById("wallet-rows");
   wrows.innerHTML = (j.treasury ?? []).map((w) => {
     let bal = w.balance;
+    // Publisher row now carries its own live POL (relayer gas); the old
+    // feeBalancePol fallback is obsolete for it but harmless for others.
     if (w.id === "publisher" && j.feeBalancePol !== undefined && (bal === null || bal === undefined))
       bal = Number(j.feeBalancePol) / 1e18;
+    // Low-gas warning for the relayer wallet: the gasless rail stalls
+    // silently when this hits zero, so surface it loudly instead.
+    let warn = "";
+    if (w.id === "publisher" && typeof bal === "number" && bal < 0.5)
+      warn = `<br><small style="color:#b45309;font-weight:600">⚠ relayer gas low (${bal.toFixed(3)} POL) — top up soon</small>`;
     return `
     <tr>
       <td>${w.label}</td>
       <td style="max-width:22rem"><span style="opacity:.75">${w.purpose}</span></td>
       <td><code style="font-size:.72rem">${String(w.address).slice(0, 8)}…${String(w.address).slice(-6)}</code></td>
       <td><b>${bal !== null && bal !== undefined ? bal.toFixed(4) + " " + w.unit : "—"}</b>
-          ${w.usdcBase !== undefined && w.usdcBase !== null ? `<br><small style="opacity:.7">${w.usdcBase.toFixed(2)} USDC (Base)</small>` : ""}</td>
+          ${w.usdcBase !== undefined && w.usdcBase !== null ? `<br><small style="opacity:.7">${w.usdcBase.toFixed(2)} USDC (Base)</small>` : ""}
+          ${w.id === "publisher" ? `<br><small style="opacity:.7">relayer gas: POL on Polygon</small>` : ""}${warn}</td>
     </tr>`;
   }).join("") || `<tr><td colspan="4" style="opacity:.6">No wallets configured (set FREHOLD_* address env vars).</td></tr>`;
   const rows = document.getElementById("signup-rows");
