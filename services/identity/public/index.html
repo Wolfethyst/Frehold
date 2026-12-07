@@ -505,12 +505,13 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
 <div class="modal-bg" id="wallet-modal" onclick="if(event.target===this)closeWalletModal()">
   <div class="modal">
     <h2>Sign in</h2>
-    <p class="hint">Already use a crypto wallet? Frehold works with any of them. You pick, we never
-      require a particular brand.</p>
-    <div id="wallet-list"></div>
+    <p class="hint">Just an email and a PIN — that's it. We'll create everything else for you.</p>
     <button class="wopt" onclick="showEmailDoor()">
-      <div>Email &amp; PIN <small>the simplest way in, recommended for most people</small></div>
+      <div>Email &amp; PIN <small>recommended — simplest way in</small></div>
     </button>
+    <div id="other-ways" style="margin-top:1rem"></div>
+    <p class="hint" style="margin:1rem 0 .4rem;font-size:.75rem">Other ways to sign in:</p>
+    <div id="wallet-list"></div>
     <div class="wcbox" id="emailbox">
       <input type="text" id="penname-input" placeholder="Pen name (the name your audience sees)" autocomplete="nickname"
         style="width:100%;border:1px solid var(--border);border-radius:10px;padding:.6rem .8rem;font:inherit;margin-bottom:.4rem">
