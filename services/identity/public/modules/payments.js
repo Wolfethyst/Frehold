@@ -8,6 +8,7 @@ import { connectWallet, requestWithTimeout } from "./wallet.js";
 import { ensureKeyPair } from "./keys.js";
 import { show, saveReceipt, downloadReceipt } from "./views.js";
 import { gaslessPay, walletIsInvisible } from "./gasless.js";
+import { ensureFunds } from "./funds.js";
 
 
 // Stamp catalog metadata (mediaType, tracks) onto a receipt so the library
@@ -56,6 +57,38 @@ function extWalletBanner() {
   return "<div style=\"background:#fff8e1;border:1px solid #e0c46c;border-radius:8px;padding:.6rem .9rem;margin-bottom:.8rem;font-size:.85rem\"><b>Check your Tangem app</b> (phone notifications may be off) — a request is waiting there right now.</div>";
 }
 
+// Price lookups used by the pre-signature funds gate: the chain balance is
+// authoritative, and so is the catalog price at decision time. Small race
+// (price change mid-checkout) is accepted: the server re-validates amounts
+// on the intent and rejects mismatches anyway.
+async function collectionPrice(collectionId) {
+  try {
+    const cat = await (await fetch(api("/api/catalog"))).json();
+    const col = (cat.collections ?? []).find((c) => c.id === collectionId);
+    return col ? Number(col.priceUsd) : null;
+  } catch { return null; }
+}
+
+async function titlePrice(titleId) {
+  try {
+    const cat = await (await fetch(api("/api/catalog"))).json();
+    const t = cat.titles.find((x) => x.id === titleId);
+    return t ? Number(t.priceUsd) : null;
+  } catch { return null; }
+}
+async function cartTotal(ids) {
+  try {
+    const cat = await (await fetch(api("/api/catalog"))).json();
+    let sum = 0;
+    for (const id of ids) {
+      const t = cat.titles.find((x) => x.id === id);
+      if (!t) return null; // unknown title -> can't gate accurately; skip
+      sum += Number(t.priceUsd);
+    }
+    return sum;
+  } catch { return null; } // catalog unreachable -> skip the gate, server validates anyway
+}
+
 // BUY SIGNATURE: one wallet signature authorizes a purchase (or a whole
 // cart). Message: frehold-buy:v1:<titleIds comma-joined, sorted>:<paymentRef>:<dayWindow>
 // — mirrors the server's buyGate exactly. dayWindow allows yesterday's window
@@ -98,6 +131,14 @@ export async function checkoutCart() {
     const addr = await connectWallet();
     checkoutStatus("Connect your wallet to begin checkout.");
 
+    // 0. LIVE funds gate BEFORE anything else: no signature should ever be
+    // requested for a purchase the wallet provably can't complete. The
+    // balance is read fresh from the chain here, not trusted from a pill.
+    {
+      const funded = await ensureFunds(addr, await cartTotal(ids));
+      if (!funded) { checkoutStatusClose(); msg("Checkout paused — add funds and try again. Your cart is saved."); return; }
+    }
+
     // 1. One intent covering all cart titles.
     const ir = await fetch(api("/api/payments/intent"), {
       method: "POST", headers: { "content-type": "application/json" },
@@ -116,8 +157,6 @@ export async function checkoutCart() {
       " going straight to the" +
       " creator(s) for " + (intent.itemCount ?? ids.length) + " works." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your licenses can be resold later through the marketplace.</span>");
-    const funded = await ensureFunds(addr, intent.amount);
-    if (!funded) { checkoutStatusClose(); msg("Checkout paused — add funds and try again. Your cart is saved."); return; }
     let txHash;
     if (walletIsInvisible()) {
       // Invisible wallet: gasless EIP-3009 — buyer signs, relayer submits.
@@ -173,6 +212,15 @@ export async function buyWithPayment(titleId) {
     const addr = await connectWallet();
     checkoutStatus("Connect your wallet to begin your purchase.");
 
+    // 0. LIVE funds gate BEFORE anything else (see cart path rationale):
+    // check the chain balance first; only when the purchase is actually
+    // possible does any signature request go out.
+    {
+      const price = await titlePrice(titleId);
+      const funded = await ensureFunds(addr, price);
+      if (!funded) { checkoutStatusClose(); msg("Purchase paused — add funds and try again anytime."); return; }
+    }
+
     // 1. Intent: server computes the split and returns pay-to addresses.
     const ir = await fetch(api("/api/payments/intent"), {
       method: "POST", headers: { "content-type": "application/json" },
@@ -195,8 +243,6 @@ export async function buyWithPayment(titleId) {
     checkoutStatus(extWalletBanner() + statusApproveCopy(intent.amount) +
       " going straight to the creator." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final; your license can be resold later through the marketplace.</span>");
-    const funded = await ensureFunds(addr, intent.amount);
-    if (!funded) { checkoutStatusClose(); msg("Purchase paused — add funds and try again anytime."); return; }
     let txHash;
     if (walletIsInvisible()) {
       // Invisible wallet: gasless EIP-3009 — buyer signs, relayer submits.
@@ -257,6 +303,13 @@ export async function buyCollection(collectionId) {
     await ensureKeyPair();
     const addr = await connectWallet();
     checkoutStatus("Connect your wallet to begin your bundle purchase.");
+    // 0. LIVE funds gate BEFORE anything else (same rationale as the other
+    // paths): read the chain balance before any signature request.
+    {
+      const price = await collectionPrice(collectionId);
+      const funded = await ensureFunds(addr, price);
+      if (!funded) { checkoutStatusClose(); msg("Purchase paused — add funds and try again anytime."); return; }
+    }
     const ir = await fetch(api("/api/payments/intent"), {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ collectionId, buyerAddress: addr }),
@@ -274,8 +327,6 @@ export async function buyCollection(collectionId) {
       " going straight to" +
       " the creator for " + intent.itemCount + " titles." +
       "<br><span style=\"font-weight:400;color:var(--soft)\">All sales final.</span>");
-    const funded = await ensureFunds(addr, intent.amount);
-    if (!funded) { checkoutStatusClose(); msg("Purchase paused — add funds and try again anytime."); return; }
     let txHash;
     if (walletIsInvisible()) {
       // Invisible wallet: gasless EIP-3009 — buyer signs, relayer submits.

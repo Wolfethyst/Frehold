@@ -22,12 +22,32 @@ export async function fetchUsdcBalance(addr) {
   return lastKnown;
 }
 
+let pillPollAddr = null, pillPollTimer = null;
+// Realtime: the pill re-reads the chain every 30s while the tab is open,
+// so what you see always matches the chain (a fresh deposit shows up
+// without a reload). Cheap: one public-RPC balance read per half-minute.
 export function refreshFundsPill(addr) {
   const pill = document.getElementById(PILL_ID);
   if (!pill) return;
-  if (!addr) { pill.style.display = "none"; return; }
+  if (!addr) { pill.style.display = "none"; if (pillPollTimer) { clearInterval(pillPollTimer); pillPollTimer = null; } return; }
   pill.style.display = "";
   pill.textContent = "…";
+  // Re-arm the live poller for this address (wallet switches restart it)
+  if (pillPollAddr !== addr) {
+    pillPollAddr = addr;
+    if (pillPollTimer) clearInterval(pillPollTimer);
+    pillPollTimer = setInterval(() => {
+      // silent refresh: keep the hover-card wiring intact by only updating
+      // when the number actually changed
+      fetchUsdcBalance(pillPollAddr).then((b) => {
+        const cur = document.getElementById(PILL_ID);
+        if (!cur) return;
+        const m = cur.innerHTML.match(/\$([\d.]+)/);
+        if (m && m[1] === b.balanceUsd) return;
+        refreshFundsPill(pillPollAddr);
+      }).catch(() => {});
+    }, 30000);
+  }
   fetchUsdcBalance(addr)
     .then((b) => {
       // Dollars-first: the number IS the message ("$12.50" reads as money
