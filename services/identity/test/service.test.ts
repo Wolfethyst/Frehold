@@ -482,26 +482,62 @@ describe("Lane 1 payments", () => {
 
 
 
-  it("onramp session endpoint authenticates: unsigned 401, valid signature 200", async () => {
-    // Unsigned request must be refused (CDP review item: endpoint auth).
+  it("onramp challenge protocol: single-use, wallet-bound, amount-bound (CDP review)", async () => {
+    // Unsigned/no-challenge request must be refused.
     const unsigned = await req("POST", "/api/onramp/session",
       { walletAddress: buyer.address, fiatAmount: 25 });
-    expect(unsigned.status).toBe(401);
+    expect(unsigned.status).toBe(404); // no challengeId -> not found, fail closed
 
-    // Forged signature must be refused.
+    // Issue a challenge for THIS wallet + amount.
+    const ch = await req("POST", "/api/onramp/challenge",
+      { walletAddress: buyer.address, fiatAmount: 25 });
+    expect(ch.status).toBe(200);
+    const chj: any = ch.json;
+    expect(chj.challengeId).toMatch(/^oc_/);
+    expect(chj.msg).toContain(buyer.address.toLowerCase());
+    expect(chj.msg).toContain(":25");
+
+    // CDP scenario 1: REPLAY — a signature used a second time is rejected.
+    const sig1 = await buyer.signMessage({ message: chj.msg });
+    const first = await req("POST", "/api/onramp/session",
+      { walletAddress: buyer.address, fiatAmount: 25, sig: sig1, challengeId: chj.challengeId });
+    expect(first.status).not.toBe(401); // auth OK (then CDP config 503 path)
+    const replay = await req("POST", "/api/onramp/session",
+      { walletAddress: buyer.address, fiatAmount: 25, sig: sig1, challengeId: chj.challengeId });
+    expect(replay.status).toBe(410); // nonce burned
+    expect((replay.json as any).error).toMatch(/already used/);
+
+    // CDP scenario 2: WALLET SWAP — same sig, different walletAddress.
+    const ch2 = await req("POST", "/api/onramp/challenge",
+      { walletAddress: buyer.address, fiatAmount: 25 });
+    const ch2j: any = ch2.json;
+    const sig2 = await buyer.signMessage({ message: ch2j.msg });
+    const other = privateKeyToAccount(("0x" + "88".repeat(32)) as `0x${string}`);
+    const swapped = await req("POST", "/api/onramp/session",
+      { walletAddress: other.address, fiatAmount: 25, sig: sig2, challengeId: ch2j.challengeId });
+    expect(swapped.status).toBe(422);
+    expect((swapped.json as any).error).toMatch(/different wallet/);
+
+    // CDP scenario 3: AMOUNT TAMPER — same sig, different fiatAmount.
+    const tampered = await req("POST", "/api/onramp/session",
+      { walletAddress: buyer.address, fiatAmount: 2500, sig: sig2, challengeId: ch2j.challengeId });
+    expect(tampered.status).toBe(422);
+    expect((tampered.json as any).error).toMatch(/different amount/);
+
+    // Unknown challenge ids fail closed.
+    const unknown = await req("POST", "/api/onramp/session",
+      { walletAddress: buyer.address, fiatAmount: 25, sig: sig2, challengeId: "oc_nonexistent" });
+    expect(unknown.status).toBe(404);
+
+    // Forged signature over a real challenge is refused (401).
+    const ch3 = await req("POST", "/api/onramp/challenge",
+      { walletAddress: buyer.address, fiatAmount: 25 });
+    const ch3j: any = ch3.json;
+    const rogue = privateKeyToAccount(("0x" + "99".repeat(32)) as `0x${string}`);
+    const forgedSig = await rogue.signMessage({ message: ch3j.msg });
     const forged = await req("POST", "/api/onramp/session",
-      { walletAddress: buyer.address, fiatAmount: 25, sig: "0xdead", msg: "frehold-buy:v1::onramp:1" });
+      { walletAddress: buyer.address, fiatAmount: 25, sig: forgedSig, challengeId: ch3j.challengeId });
     expect(forged.status).toBe(401);
-
-    // Valid signature passes the auth gate (may then 503/200 on CDP config,
-    // but NOT 401 — the auth layer is what this test pins).
-    const dayWin = Math.floor(Date.now() / 86400000);
-    const m = ["frehold-buy", "v1", "", "onramp", String(dayWin)].join(":");
-    const sig = await buyer.signMessage({ message: m });
-    const ok = await req("POST", "/api/onramp/session",
-      { walletAddress: buyer.address, fiatAmount: 25, sig, msg: m });
-    expect(ok.status).not.toBe(401);
-    expect([200, 429, 503]).toContain(ok.status);
   });
 
 

@@ -124,35 +124,39 @@ export function openTopUpModal(opts = {}) {
   // auth); invisible wallets sign silently, external wallets get a prompt.
   async function requestOnrampSession(addr, needUsd) {
     try {
-      const dayWindow = Math.floor(Date.now() / 86400000);
-      const m = ["frehold-buy", "v1", "", "onramp", String(dayWindow)].join(":");
-      let sig = null;
-      if (state.provider) {
-        // External wallets (Tangem/injected): the request is IN THEIR APP
-        // right now — say so in the modal before the hang, and give it a
-        // hard 60s ceiling so an ignored prompt expires visibly instead of
-        // parking the modal on "Asking Coinbase…" forever.
-        const needsAction = !(state.invisible && state.provider);
-        if (needsAction) {
-          const banner = document.querySelector("#tu-card-note");
-          if (banner) banner.textContent = "Check your wallet app (Tangem) — a signature request is waiting there now.";
-        }
-        sig = await Promise.race([
-          state.provider.request({ method: "personal_sign", params: [m, addr] }).catch(() => null),
-          new Promise((r) => setTimeout(() => r(null), 60000)),
-        ]);
-        if (!sig) return { error: "Signature request expired or declined — tap Add money with card to try again." };
-      } else {
-        return { error: "Connect a wallet to top up." };
-      }
+      if (!state.provider) return { error: "Connect a wallet to top up." };
       // Fee buffer: Coinbase's card fee comes out of the fiat amount, so a
       // preset of exactly the shortfall lands short and stalls the poller.
       // Pad ~6% (covers typical ~2-5% card fees with margin) + $1 floor.
       const raw = Math.ceil(Number(needUsd || 25));
       const padded = Math.max(raw + 1, Math.ceil(raw * 1.06 * 100) / 100);
+      // CDP-review challenge protocol: ask the server for a single-use
+      // challenge bound to THIS wallet + amount (5-min expiry), then sign
+      // exactly that message. Replay/wallet-swap/amount-tamper all die here.
+      const cr = await fetch(api("/api/onramp/challenge"), {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ walletAddress: addr, fiatAmount: padded }),
+      });
+      const cj = await cr.json().catch(() => ({}));
+      if (!cr.ok) return { error: cj.error ?? "Couldn't start a secure top-up request." };
+      const m = cj.msg;
+      let sig = null;
+      // External wallets (Tangem/injected): the request is IN THEIR APP
+      // right now — say so in the modal before the hang, and give it a
+      // hard 60s ceiling so an ignored prompt expires visibly.
+      const needsAction = !(state.invisible && state.provider);
+      if (needsAction) {
+        const banner = document.querySelector("#tu-card-note");
+        if (banner) banner.textContent = "Check your wallet app (Tangem) — a signature request is waiting there now.";
+      }
+      sig = await Promise.race([
+        state.provider.request({ method: "personal_sign", params: [m, addr] }).catch(() => null),
+        new Promise((r) => setTimeout(() => r(null), 60000)),
+      ]);
+      if (!sig) return { error: "Signature request expired or declined — tap Add money with card to try again." };
       const r = await fetch(api("/api/onramp/session"), {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ walletAddress: addr, fiatAmount: padded, sig, msg: m }),
+        body: JSON.stringify({ walletAddress: addr, fiatAmount: padded, sig, challengeId: cj.challengeId }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return { error: j.error ?? "Onramp unavailable right now." };

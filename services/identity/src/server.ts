@@ -1453,6 +1453,46 @@ app.post("/api/creator/upload", async (c) => {
 // Onramp session rate limiting: a valid signature earns N sessions per day
 // per wallet (plenty for a buyer; useless as a quota-abuse firehose).
 const ONRAMP_RATE_MAX = 20;
+
+// ---------------------------------------------------------------------------
+// Onramp challenge protocol (CDP review finding): the day-window signature
+// frehold-buy:v1::onramp:<day> was replayable — one signature minted
+// unlimited sessions all day. Replaced with a server-issued SINGLE-USE
+// challenge bound to wallet + fiat amount, 5-minute expiry. The buyer signs
+// the whole challenge string; the session endpoint verifies the signature
+// against THIS challenge, consumes the nonce, and binds the session to the
+// challenged amount. Replay / wallet-swap / amount-tamper all fail closed.
+// ---------------------------------------------------------------------------
+const ONRAMP_CHALLENGE_TTL_MS = 5 * 60_000;
+const onrampChallenges = new Map<string, {
+  wallet: string; fiatAmount: number; issued: number; consumed: boolean;
+}>();
+// opportunistic purge so the map never grows unbounded
+function purgeStaleOnrampChallenges() {
+  const cutoff = Date.now() - ONRAMP_CHALLENGE_TTL_MS;
+  for (const [k, v] of onrampChallenges) if (v.issued < cutoff) onrampChallenges.delete(k);
+}
+function onrampIssueChallenge(wallet: string, fiatAmount: number): string {
+  purgeStaleOnrampChallenges();
+  const id = "oc_" + crypto.randomUUID().replaceAll("-", "");
+  onrampChallenges.set(id, { wallet, fiatAmount, issued: Date.now(), consumed: false });
+  return id;
+}
+function onrampConsumeChallenge(id: string, wallet: string, fiatAmount: number):
+    { ok: true; sigMsg: string } | { ok: false; error: string; status: 401 | 404 | 410 | 422 } {
+  const ch = onrampChallenges.get(id);
+  if (!ch) return { ok: false, error: "challenge not found — request a fresh one", status: 404 };
+  if (Date.now() - ch.issued > ONRAMP_CHALLENGE_TTL_MS) {
+    onrampChallenges.delete(id);
+    return { ok: false, error: "challenge expired — request a fresh one", status: 410 };
+  }
+  if (ch.consumed) return { ok: false, error: "challenge already used — request a fresh one", status: 410 };
+  if (ch.wallet !== wallet) return { ok: false, error: "challenge was issued for a different wallet", status: 422 };
+  if (ch.fiatAmount !== fiatAmount) return { ok: false, error: "challenge was issued for a different amount", status: 422 };
+  ch.consumed = true;
+  const sigMsg = ["frehold-onramp", "v1", id, wallet, String(fiatAmount)].join(":");
+  return { ok: true, sigMsg };
+}
 const onrampRateMap = new Map<string, { day: number; count: number }>();
 function onrampRateOk(wallet: string): boolean {
   const day = Math.floor(Date.now() / 86_400_000);
@@ -1463,9 +1503,27 @@ function onrampRateOk(wallet: string): boolean {
   return true;
 }
 
+// Challenge issue: harmless by itself (an unusued challenge mints nothing);
+// the security lives in the signed consume step. Rate-limit issuance per IP
+// via the existing signup-style throttle to prevent challenge-flooding.
+app.post("/api/onramp/challenge", async (c) => {
+  const { walletAddress, fiatAmount } = await c.req.json<{ walletAddress?: string; fiatAmount?: number }>();
+  const buyer = String(walletAddress ?? "").toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(buyer))
+    return c.json({ error: "valid wallet address required" }, 422);
+  if (!Number.isFinite(fiatAmount) || fiatAmount < 1 || fiatAmount > 2500)
+    return c.json({ error: "fiatAmount must be 1-2500" }, 422);
+  const ip = c.req.header("fly-client-ip") ?? c.req.header("x-forwarded-for") ?? "unknown";
+  if (!betaSignupOk(ip))
+    return c.json({ error: "too many requests from this connection today" }, 429);
+  const id = onrampIssueChallenge(buyer, fiatAmount);
+  const sigMsg = ["frehold-onramp", "v1", id, buyer, String(fiatAmount)].join(":");
+  return c.json({ challengeId: id, expiresMs: ONRAMP_CHALLENGE_TTL_MS, msg: sigMsg });
+});
+
 app.post("/api/onramp/session", async (c) => {
-  const { walletAddress, fiatAmount, network, sig, msg } = await c.req.json<{
-    walletAddress: string; fiatAmount: number; network?: string; sig?: string; msg?: string;
+  const { walletAddress, fiatAmount, network, sig, challengeId } = await c.req.json<{
+    walletAddress: string; fiatAmount: number; network?: string; sig?: string; challengeId?: string;
   }>();
   const buyer = String(walletAddress ?? "").toLowerCase();
   if (!/^0x[0-9a-f]{40}$/.test(buyer))
@@ -1473,23 +1531,20 @@ app.post("/api/onramp/session", async (c) => {
   if (!Number.isFinite(fiatAmount) || fiatAmount < 1 || fiatAmount > 2500)
     return c.json({ error: "fiatAmount must be 1-2500" }, 422);
 
-  // Money-action auth: reuse the buy gate's signature check, bound to a
-  // synthetic paymentRef ("onramp") covering this wallet + current day window.
-  // Signature check (money-action doctrine), with EMPTY title set allowed —
-  // the message covers this wallet + "onramp" ref + day window only.
+  // Challenge-response (CDP review): signature must cover the server-issued
+  // single-use challenge — bound to THIS wallet and THIS amount — and the
+  // nonce burns on first use. Identical resend is rejected; wallet or amount
+  // swapped under a kept sig is rejected; expired challenges are rejected.
+  const ch = onrampConsumeChallenge(String(challengeId ?? ""), buyer, fiatAmount);
+  if (!ch.ok)
+    return c.json({ error: ch.error, needSign: false }, ch.status);
   try {
-    if (!sig || !msg) throw new Error("missing");
-    const recovered = await recoverMessageAddress({ message: msg, signature: sig });
+    if (!sig) throw new Error("missing");
+    const recovered = await recoverMessageAddress({ message: ch.sigMsg, signature: sig });
     if (recovered.toLowerCase() !== buyer)
       return c.json({ error: "signature does not match wallet" }, 401);
-    const parts = msg.split(":");
-    const dayWin = Math.floor(Date.now() / 86_400_000);
-    if (parts.length !== 5 || parts[0] !== "frehold-buy" || parts[1] !== "v1"
-      || (parts[2] ?? "") !== "" || parts[3] !== "onramp"
-      || (Number(parts[4]) !== dayWin && Number(parts[4]) !== dayWin - 1))
-      return c.json({ error: "sign frehold-buy:v1::onramp:<dayWindow> with your wallet", needSign: true }, 401);
   } catch {
-    return c.json({ error: "purchase-style signature required — sign frehold-buy:v1::onramp:<dayWindow>", needSign: true }, 401);
+    return c.json({ error: "signature required over the issued challenge", needSign: true }, 401);
   }
 
   if (!onrampRateOk(buyer))
@@ -1524,6 +1579,9 @@ app.post("/api/onramp/session", async (c) => {
     const body: Record<string, unknown> = {
       addresses: [{ address: buyer, blockchains: [networkName] }],
       assets: ["USDC"],
+      // CDP review finding #4: pass the end user's IP so Coinbase's risk
+      // engine sees the real buyer, not our proxy egress.
+      clientIp: c.req.header("fly-client-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "",
     };
     const r = await fetch("https://api.developer.coinbase.com/onramp/v1/token", {
       method: "POST",
