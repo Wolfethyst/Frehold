@@ -2094,7 +2094,6 @@ app.get("/api/ops/overview", async (c) => {
     beta: { signups: Object.entries((await betaDb()).signups ?? {})
         .map(([email, v]: any) => ({ email, ...v })),
       verifiedCount: (await betaDb()).verified.length },
-    operatorWallets: OPERATOR_WALLETS,
     feeBalancePol: feeBalWei ? Number(BigInt(feeBalWei) / 10n**12n) / 1e6 : null,
     feeUsdcPolygon: feeUsdcPolyUnits ? Number(BigInt(feeUsdcPolyUnits)) / 1e6 : null,
     feeUsdcBase: feeUsdcBaseUnits ? Number(BigInt(feeUsdcBaseUnits)) / 1e6 : null,
