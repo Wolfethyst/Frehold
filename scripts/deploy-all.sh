@@ -36,8 +36,11 @@ done
 FAIL () { echo ""; echo "❌ DEPLOY INCOMPLETE: $1"; echo "   The other surface may be stale — check parity before continuing work."; exit 1; }
 
 echo "═══ [0/5] Tests first — no deploy on red ═══"
-( cd services/identity && npx vitest run 2>&1 | tail -3 | grep -q "Tests.*passed" ) \
-  || FAIL "tests are not green"
+# Exit-code truth, not text-scraping: vitest exits nonzero iff tests failed.
+# (Grepping the reporter text broke when mid-run stdout output interleaved
+# with the summary line — a false red that blocked a good deploy.)
+( cd services/identity && npx vitest run >/dev/null 2>&1 ) \
+  || FAIL "tests are not green — run npx vitest run in services/identity for details"
 
 echo "═══ [1/5] Commit + push (if dirty) ═══"
 if [[ $SKIP_PUSH -eq 0 ]]; then
