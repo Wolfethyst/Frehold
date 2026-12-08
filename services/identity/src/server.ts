@@ -1467,6 +1467,22 @@ const ONRAMP_CHALLENGE_TTL_MS = 5 * 60_000;
 const onrampChallenges = new Map<string, {
   wallet: string; fiatAmount: number; issued: number; consumed: boolean;
 }>();
+// Challenge issuance throttle: its own bucket, sized for the feature's real
+// usage (a few retries per buyer session), NOT the beta-signup cap — an early
+// version of this borrowed the 10/day signup throttle and locked a recording
+// session out for the day. 60/hour/IP is generous for humans and useless
+// for floods; the session layer is separately limited per wallet (20/day).
+const ONRAMP_CHALLENGE_HOUR_MAX = 60;
+const onrampChallengeRate = new Map<string, number[]>();
+function onrampChallengeRateOk(ip: string): boolean {
+  const hourAgo = Date.now() - 3_600_000;
+  const arr = (onrampChallengeRate.get(ip) ?? []).filter(t => t > hourAgo);
+  if (arr.length >= ONRAMP_CHALLENGE_HOUR_MAX) { onrampChallengeRate.set(ip, arr); return false; }
+  arr.push(Date.now());
+  onrampChallengeRate.set(ip, arr);
+  return true;
+}
+
 // opportunistic purge so the map never grows unbounded
 function purgeStaleOnrampChallenges() {
   const cutoff = Date.now() - ONRAMP_CHALLENGE_TTL_MS;
@@ -1514,8 +1530,8 @@ app.post("/api/onramp/challenge", async (c) => {
   if (!Number.isFinite(fiatAmount) || fiatAmount < 1 || fiatAmount > 2500)
     return c.json({ error: "fiatAmount must be 1-2500" }, 422);
   const ip = c.req.header("fly-client-ip") ?? c.req.header("x-forwarded-for") ?? "unknown";
-  if (!betaSignupOk(ip))
-    return c.json({ error: "too many requests from this connection today" }, 429);
+  if (!onrampChallengeRateOk(ip))
+    return c.json({ error: "too many top-up requests — try again in a little while" }, 429);
   const id = onrampIssueChallenge(buyer, fiatAmount);
   const sigMsg = ["frehold-onramp", "v1", id, buyer, String(fiatAmount)].join(":");
   return c.json({ challengeId: id, expiresMs: ONRAMP_CHALLENGE_TTL_MS, msg: sigMsg });
