@@ -107,10 +107,19 @@ if (!/^#\/creator\//.test(decodeURIComponent(location.hash || ""))) show("store"
 (function updateNotifier() {
   const myBuild = window.FREHOLD_BUILD;
   if (!myBuild) return; // unserved/local context
+  // Static surfaces (Arweave manifests) never implement /version.txt: it is
+  // a server-route on Fly only. A missing file must exit quietly BEFORE the
+  // error-level console noise: `r.status === 404` means "surface doesn't
+  // offer version polling" (checked once, then the poller shuts off), not a
+  // network failure. Without this, every 60s poll on the Arweave surface
+  // logged a 404 error line per open tab.
+  let absent = false;
   let differing = 0;
   const tick = async () => {
+    if (absent) return;
     try {
       const r = await fetch("/version.txt?t=" + Date.now(), { cache: "no-store" });
+      if (r.status === 404) { absent = true; return; } // static surface: stop polling
       if (!r.ok) return;
       const live = (await r.text()).trim();
       if (!live || live === myBuild) { differing = 0; return; }
