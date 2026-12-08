@@ -2048,14 +2048,43 @@ app.get("/api/ops/overview", async (c) => {
   const payments = await paymentsLedger();
   // Balance reads: free public RPC eth_getBalance for the fee destination.
   // On-chain balance of the fee-destination wallet (Polygon native POL).
+  // Fee-destination balances, all three rails that matter:
+  //  - POL (Polygon): gas for ops + any swept native funds
+  //  - USDC (Polygon): THE fee income pool — the 5% lands here from buyers,
+  //    and this is the pot the monthly 30/20/50 split carves into
+  //    taxes / expenses / profit.
+  //  - USDC (Base): the wallet may also hold deploy/x402 funds on Base;
+  //    shown for completeness so nothing "disappears" between chains.
   let feeBalWei: string | null = null;
+  let feeUsdcPolyUnits: string | null = null;
+  let feeUsdcBaseUnits: string | null = null;
   const fd = feeDestination();
   if (fd) {
     try {
-      const { createPublicClient, http } = await import("viem");
+      const { createPublicClient, http, parseAbi } = await import("viem");
       const { polygon } = await import("viem/chains");
+      const { publicClient } = await import("./payments.js");
       const pc = createPublicClient({ chain: polygon, transport: http(rpcUrl) });
       feeBalWei = (await pc.getBalance({ address: fd })).toString();
+      // USDC (Polygon) — reuse the failover RPC pool from payments.js
+      const polyUsdc = usdcAddress(137, process.env.FREHOLD_USDC_ADDRESS);
+      const bal = (await publicClient(137).readContract({
+        address: polyUsdc,
+        abi: parseAbi(["function balanceOf(address) view returns (uint256)"]),
+        functionName: "balanceOf", args: [fd as `0x${string}`],
+      })) as bigint;
+      feeUsdcPolyUnits = bal.toString();
+      // USDC (Base) — native USDC contract
+      try {
+        const { base } = await import("viem/chains");
+        const bc = createPublicClient({ chain: base, transport: http("https://mainnet.base.org") });
+        const bbal = (await bc.readContract({
+          address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          abi: parseAbi(["function balanceOf(address) view returns (uint256)"]),
+          functionName: "balanceOf", args: [fd as `0x${string}`],
+        })) as bigint;
+        feeUsdcBaseUnits = bbal.toString();
+      } catch { feeUsdcBaseUnits = null; }
     } catch { /* RPC down -> report null rather than fail the panel */ }
   }
   return c.json({
@@ -2067,6 +2096,8 @@ app.get("/api/ops/overview", async (c) => {
       verifiedCount: (await betaDb()).verified.length },
     operatorWallets: OPERATOR_WALLETS,
     feeBalancePol: feeBalWei ? Number(BigInt(feeBalWei) / 10n**12n) / 1e6 : null,
+    feeUsdcPolygon: feeUsdcPolyUnits ? Number(BigInt(feeUsdcPolyUnits)) / 1e6 : null,
+    feeUsdcBase: feeUsdcBaseUnits ? Number(BigInt(feeUsdcBaseUnits)) / 1e6 : null,
     catalog: {
       total: cat.titles.length,
       delisted: cat.titles.filter((t: any) => t.delisted).length,

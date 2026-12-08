@@ -65,8 +65,14 @@
 
 
   <div class="grid">
-    <div class="card"><div class="head">Fee wallet (Polygon POL)</div>
-      <div class="val" id="fee-bal">—</div><div class="note" id="fee-addr"></div></div>
+    <div class="card"><div class="head">Fee wallet</div>
+      <div class="val" id="fee-bal">—</div>
+      <div class="note" id="fee-addr"></div>
+      <div class="note" style="margin-top:.5rem">
+        <span id="fee-usdc-poly">USDC (Polygon): …</span><br>
+        <span id="fee-usdc-base">USDC (Base): …</span>
+      </div>
+      <div class="note" style="margin-top:.4rem;font-size:.7rem">USDC (Polygon) is the 5% income pool the monthly split carves into taxes / expenses / profit.</div></div>
     <div class="card"><div class="head">Titles listed</div>
       <div class="val" id="cat-listed">—</div><div class="note" id="cat-total"></div></div>
     <div class="card"><div class="head">Delisted</div>
@@ -304,6 +310,10 @@ async function loadPanel() {
   document.getElementById("fee-addr").textContent = fd;
   document.getElementById("fee-bal").textContent =
     j.feeBalancePol != null ? Number(j.feeBalancePol).toFixed(4) + " POL" : "RPC unavailable";
+  document.getElementById("fee-usdc-poly").textContent =
+    j.feeUsdcPolygon != null ? "USDC (Polygon): $" + Number(j.feeUsdcPolygon).toFixed(2) : "USDC (Polygon): unavailable";
+  document.getElementById("fee-usdc-base").textContent =
+    j.feeUsdcBase != null ? "USDC (Base): $" + Number(j.feeUsdcBase).toFixed(2) : "USDC (Base): unavailable";
   document.getElementById("cat-listed").textContent = j.catalog.total - j.catalog.delisted;
   document.getElementById("cat-total").textContent = j.catalog.total + " total";
   document.getElementById("cat-delisted").textContent = j.catalog.delisted;
