@@ -127,9 +127,11 @@ export async function checkoutCart() {
   try {
     const ids = getCart();
     if (!ids.length) { msg("Your cart is empty."); return; }
-    await ensureKeyPair();
     const addr = await connectWallet();
-    checkoutStatus("Connect your wallet to begin checkout.");
+    // Order fix (card-first buyers): funds check BEFORE any signature —
+    // not even the library-key derivation sign should fire for a wallet
+    // that can't pay yet. KeyPair is ensured only once purchase proceeds.
+    checkoutStatus("Checking your balance…");
 
     // 0. LIVE funds gate BEFORE anything else: no signature should ever be
     // requested for a purchase the wallet provably can't complete. The
@@ -138,6 +140,13 @@ export async function checkoutCart() {
       const funded = await ensureFunds(addr, await cartTotal(ids));
       if (!funded) { checkoutStatusClose(); msg("Checkout paused — add funds and try again. Your cart is saved."); return; }
     }
+    // Funds confirmed: NOW ensure library keys (may derive a wallet sig —
+    // invisible wallets sign silently; external ones see the derivation
+    // request only after the purchase is actually payable).
+    checkoutStatus(walletNeedsUserAction()
+      ? extWalletBanner() + "One more confirmation in your wallet sets up your library encryption. It cannot move funds."
+      : "Setting up your secure library…");
+    await ensureKeyPair();
 
     // 1. One intent covering all cart titles.
     const ir = await fetch(api("/api/payments/intent"), {
@@ -208,9 +217,10 @@ window.checkoutCart = checkoutCart;
 
 export async function buyWithPayment(titleId) {
   try {
-    await ensureKeyPair();
     const addr = await connectWallet();
-    checkoutStatus("Connect your wallet to begin your purchase.");
+    // Order fix (card-first buyers): funds check BEFORE any signature —
+    // derivation sign included. ensureKeyPair deferred until purchase proceeds.
+    checkoutStatus("Checking your balance…");
 
     // 0. LIVE funds gate BEFORE anything else (see cart path rationale):
     // check the chain balance first; only when the purchase is actually
@@ -220,6 +230,13 @@ export async function buyWithPayment(titleId) {
       const funded = await ensureFunds(addr, price);
       if (!funded) { checkoutStatusClose(); msg("Purchase paused — add funds and try again anytime."); return; }
     }
+    // Funds confirmed: NOW ensure library keys (may derive a wallet sig —
+    // invisible wallets sign silently; external ones see the derivation
+    // request only after the purchase is actually payable).
+    checkoutStatus(walletNeedsUserAction()
+      ? extWalletBanner() + "One more confirmation in your wallet sets up your library encryption. It cannot move funds."
+      : "Setting up your secure library…");
+    await ensureKeyPair();
 
     // 1. Intent: server computes the split and returns pay-to addresses.
     const ir = await fetch(api("/api/payments/intent"), {
@@ -300,9 +317,9 @@ function erc20TransferCalldata(to, unitsStr) {
 // splits in the ledger; receipts land per title).
 export async function buyCollection(collectionId) {
   try {
-    await ensureKeyPair();
     const addr = await connectWallet();
-    checkoutStatus("Connect your wallet to begin your bundle purchase.");
+    // Order fix (card-first buyers): funds check before any signature.
+    checkoutStatus("Checking your balance…");
     // 0. LIVE funds gate BEFORE anything else (same rationale as the other
     // paths): read the chain balance before any signature request.
     {
@@ -310,6 +327,13 @@ export async function buyCollection(collectionId) {
       const funded = await ensureFunds(addr, price);
       if (!funded) { checkoutStatusClose(); msg("Purchase paused — add funds and try again anytime."); return; }
     }
+    // Funds confirmed: NOW ensure library keys (may derive a wallet sig —
+    // invisible wallets sign silently; external ones see the derivation
+    // request only after the purchase is actually payable).
+    checkoutStatus(walletNeedsUserAction()
+      ? extWalletBanner() + "One more confirmation in your wallet sets up your library encryption. It cannot move funds."
+      : "Setting up your secure library…");
+    await ensureKeyPair();
     const ir = await fetch(api("/api/payments/intent"), {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ collectionId, buyerAddress: addr }),

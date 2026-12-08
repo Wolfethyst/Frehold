@@ -8,7 +8,7 @@
 // the modal embeds/links the provider widget instead of the manual send
 // instructions. Until then the honest fallback: your address, a QR, and the
 // exact shortfall — usable from any exchange or wallet.
-import { api, msg } from "./helpers.js";
+import { api, msg, checkoutStatusClose } from "./helpers.js";
 import { state } from "./state.js";
 
 const PILL_ID = "funds-pill";
@@ -90,6 +90,9 @@ export function refreshFundsPill(addr) {
 // Top-up modal. Returns a promise resolving true when toppedUpSufficient.
 // opts: { needUsd, onPoll } — needUsd shows the shortfall explicitly.
 export function openTopUpModal(opts = {}) {
+  // The modal IS the checkout status now: kill any lingering checkout
+  // panel ("Connect your wallet…") so it doesn't zombie beneath this.
+  try { checkoutStatusClose(); } catch {}
   document.getElementById("tu-modal")?.remove();
   const addr = state.walletAddr;
   const bg = document.createElement("div");
