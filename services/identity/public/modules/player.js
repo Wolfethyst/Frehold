@@ -157,116 +157,218 @@ function sniffMime(bytes, fallbackKind) {
   return fallbackKind === "video" ? "video/mp4" : "audio/mpeg";
 }
 
+// ------------------------- GLOBAL AUDIO DOCK -------------------------
+// One <audio> element, owned by the app shell, living OUTSIDE the SPA views:
+// playback survives navigation (browse the store while your album plays).
+// The decrypted bytes stay sealed in the blob URL — no view, no network,
+// just the element. Dock teardown = revoke URL + drop element.
+const VOL_KEY = "frehold.player.vol";
+const MPOS_KEY = (tid) => "frehold.player.pos." + tid;
+
+let dock = null; // { audio, url, titleId, receipt, trackIdx, els }
+
+function fmtTime(sec) {
+  if (!isFinite(sec)) return "0:00";
+  const m = Math.floor(sec / 60), ss = Math.floor(sec % 60);
+  return m + ":" + String(ss).padStart(2, "0");
+}
+
+function getDockDom() {
+  let root = document.getElementById("audio-dock");
+  if (root) return root;
+  root = document.createElement("div");
+  root.id = "audio-dock";
+  root.hidden = true;
+  root.innerHTML = `
+    <div class="dock-row">
+      <div class="dock-art" id="dock-art">♪</div>
+      <div class="dock-meta">
+        <div class="dock-title" id="dock-title">—</div>
+        <div class="dock-sub" id="dock-sub"></div>
+      </div>
+      <button class="ghost tbtn dock-ctl" data-dact="prev" title="Previous track">⏮</button>
+      <button class="primary tbtn dock-ctl" data-dact="play" title="Play / pause">▶</button>
+      <button class="ghost tbtn dock-ctl" data-dact="next" title="Next track">⏭</button>
+      <button class="ghost tbtn dock-ctl" data-dact="close" title="Stop and close the player">✕</button>
+    </div>
+    <div class="dock-seek">
+      <span class="ttime" id="dock-cur">0:00</span>
+      <input type="range" id="dock-seek" min="0" max="100" value="0" step="0.1">
+      <span class="ttime" id="dock-dur">0:00</span>
+    </div>`;
+  document.body.appendChild(root);
+  return root;
+}
+
+function dockClose() {
+  if (!dock) return;
+  try { localStorage.removeItem(MPOS_KEY(dock.titleId)); } catch {}
+  dock.audio.pause();
+  dock.audio.src = "";
+  URL.revokeObjectURL(dock.url);
+  const root = getDockDom();
+  root.hidden = true;
+  dock = null;
+}
+
 export async function openMediaPlayer(el, receipt, plaintext) {
   const kind = receipt.mediaType ?? "music";
   const mime = sniffMime(plaintext, kind);
   const url = URL.createObjectURL(new Blob([plaintext], { type: mime }));
   const tracks = receipt.tracks ?? [];
+  const title = receipt.title ?? "Untitled";
+  const titleId = receipt.titleId ?? title;
 
+  // ---- VIDEO: in-place player with resume ----
   if (kind === "video") {
     el.innerHTML = `
       <div class="readerwrap">
-        <div class="readertop"><h1 style="margin:0">${esc(receipt.title ?? "Untitled")}</h1>
+        <div class="readertop"><h1 style="margin:0">${esc(title)}</h1>
           <button class="ghost" onclick="window.renderLibraryAsync()">Library</button></div>
         <div class="player">
-          <video controls autoplay src="${url}" style="width:100%;border-radius:8px;background:#000"></video>
-          <p class="hint" style="margin-top:.6rem">Playing your permanent copy. This works offline,
+          <video controls playsinline preload="metadata" src="${url}"
+            style="width:100%;aspect-ratio:16/9;border-radius:8px;background:#000"></video>
+          <p class="hint" style="margin-top:.6rem" id="v-resume-note">Playing your permanent copy. This works offline,
           and nobody can switch it off.</p>
         </div>
       </div>`;
+    const vid = el.querySelector("video");
+    let restored = false;
+    const savedPos = Number(localStorage.getItem(MPOS_KEY(titleId)) ?? 0);
+    vid.addEventListener("loadedmetadata", () => {
+      if (savedPos > 5 && savedPos < vid.duration - 10) {
+        vid.currentTime = savedPos;
+        restored = true;
+        const note = el.querySelector("#v-resume-note");
+        if (note) note.textContent = "Resumed at " + fmtTime(savedPos) + " — your copy, permanent and offline-playable.";
+      }
+    });
+    const save = () => {
+      try {
+        if (vid.currentTime > 0 && !vid.ended)
+          localStorage.setItem(MPOS_KEY(titleId), String(Math.floor(vid.currentTime)));
+        else localStorage.removeItem(MPOS_KEY(titleId));
+      } catch {}
+    };
+    vid.addEventListener("pause", save);
+    vid.addEventListener("ended", save);
+    // Self-cleaning autosave: stops itself once the video element is torn
+    // down by a view re-render (no orphaned timers holding dead elements).
+    const autosave = setInterval(() => {
+      if (!vid.isConnected) { clearInterval(autosave); return; }
+      save();
+    }, 5000);
+    vid.play?.().catch(() => {}); // gesture permitting
     return;
   }
 
+  // ---- AUDIO: render the view, then hand playback to the dock ----
   el.innerHTML = `
     <div class="readerwrap">
-      <div class="readertop"><h1 style="margin:0">${esc(receipt.title ?? "Untitled")}</h1>
+      <div class="readertop"><h1 style="margin:0">${esc(title)}</h1>
         <button class="ghost" onclick="window.renderLibraryAsync()">Library</button></div>
       <div class="player">
         <div class="player-head">
-          <div class="player-art serif">${esc((receipt.title ?? "?").charAt(0))}</div>
+          <div class="player-art serif">${esc(title.charAt(0))}</div>
           <div class="player-meta">
-            <div class="player-title">${esc(receipt.title ?? "Untitled")}</div>
+            <div class="player-title">${esc(title)}</div>
             <div class="hint">${tracks.length ? tracks.length + " tracks" : "Your copy, permanent and offline-playable"}</div>
           </div>
         </div>
+        <p class="hint" style="margin:.6rem 0 .2rem">Playback keeps going while you browse — controls live in the mini-player.</p>
         ${tracks.length ? `<div class="tracklist player-tracks" id="playlist">${tracks.map((tr, i) =>
           `<div class="trow" data-i="${i}" data-name="${esc(tr.name)}"><span class="tnum">${i + 1}</span>
-           <span class="tname">${esc(tr.name)}</span><span class="tdur" id="td-${i}"></span></div>`).join("")}</div>` : ""}
-        <div class="transport">
-          <audio id="audio-el" preload="metadata" src="${url}"></audio>
-          <button class="ghost tbtn" data-act="prev" title="Previous">⏮</button>
-          <button class="primary tbtn tbig" data-act="play" title="Play / pause">▶</button>
-          <button class="ghost tbtn" data-act="next" title="Next">⏭</button>
-          <span class="ttime" id="t-cur">0:00</span>
-          <input type="range" id="t-seek" min="0" max="100" value="0" step="0.1">
-          <span class="ttime" id="t-dur">0:00</span>
-          <button class="ghost tbtn" data-act="mute" title="Mute">♪</button>
-          <input type="range" id="t-vol" min="0" max="100" value="80">
-        </div>
-        <p class="hint" style="margin-top:.6rem">Playing your permanent copy. This works offline,
-        and nobody can switch it off.</p>
+           <span class="tname">${esc(tr.name)}</span></div>`).join("")}</div>
+          <p class="hint" style="font-size:.72rem;margin-top:.4rem">Single-file album: track positions are estimated from length.</p>` : ""}
       </div>
     </div>`;
 
-  const audio = el.querySelector("#audio-el");
-  const playBtn = el.querySelector('[data-act="play"]');
-  const seek = el.querySelector("#t-seek");
-  const cur = el.querySelector("#t-cur");
-  const dur = el.querySelector("#t-dur");
-  const vol = el.querySelector("#t-vol");
-  const rows = [...el.querySelectorAll("#playlist .trow")];
-  let trackIdx = -1;
+  // Fresh dock session for this title (revokes any previous blob).
+  if (dock) dockClose();
+  const root = getDockDom();
+  const audio = new Audio(url);
+  audio.preload = "metadata";
+  const savedVol = Number(localStorage.getItem(VOL_KEY) ?? 80);
+  audio.volume = savedVol / 100;
+  dock = { audio, url, titleId, receipt, trackIdx: -1 };
 
-  const fmt = (s) => {
-    if (!isFinite(s)) return "0:00";
-    const m = Math.floor(s / 60), ss = Math.floor(s % 60);
-    return m + ":" + String(ss).padStart(2, "0");
-  };
+  // Dock DOM fill
+  root.querySelector("#dock-title").textContent = title;
+  root.querySelector("#dock-art").textContent = title.charAt(0);
+  const sub = root.querySelector("#dock-sub");
+  sub.textContent = tracks.length ? tracks[0].name : "—";
+  root.hidden = false;
 
-  audio.addEventListener("loadedmetadata", () => (dur.textContent = fmt(audio.duration)));
-  audio.addEventListener("timeupdate", () => {
-    cur.textContent = fmt(audio.currentTime);
-    seek.value = audio.duration ? (audio.currentTime / audio.duration) * 100 : 0;
-  });
-  seek.oninput = () => {
-    if (audio.duration) audio.currentTime = (Number(seek.value) / 100) * audio.duration;
-  };
-  vol.oninput = () => (audio.volume = Number(vol.value) / 100);
+  const playBtn = root.querySelector('[data-dact="play"]');
+  const seekEl = root.querySelector("#dock-seek");
+  const curEl = root.querySelector("#dock-cur");
+  const durEl = root.querySelector("#dock-dur");
 
   const setPlayIcon = () => (playBtn.textContent = audio.paused ? "▶" : "⏸");
   audio.addEventListener("play", setPlayIcon);
   audio.addEventListener("pause", setPlayIcon);
 
-  playBtn.onclick = () => (audio.paused ? audio.play() : audio.pause());
+  audio.addEventListener("loadedmetadata", () => (durEl.textContent = fmtTime(audio.duration)));
 
-  // Track jumping: estimates positions proportionally by track order.
-  // (True per-track cue points need per-file albums; duration-weighted seeking
-  // is the honest v2 approximation until then.)
-  function jumpTo(i) {
-    if (!rows.length || !audio.duration) return;
-    trackIdx = ((i % rows.length) + rows.length) % rows.length;
-    rows.forEach((r, k) => r.classList.toggle("playing", k === trackIdx));
-    const frac = trackIdx / rows.length;
-    audio.currentTime = frac * audio.duration;
-    audio.play();
-  }
-  el.querySelector('[data-act="prev"]').onclick = () => jumpTo(trackIdx === -1 ? 0 : trackIdx - 1);
-  el.querySelector('[data-act="next"]').onclick = () => jumpTo(trackIdx === -1 ? 0 : trackIdx + 1);
-  rows.forEach((r) => (r.onclick = () => jumpTo(Number(r.dataset.i))));
-  // highlight current track while playing
-  audio.addEventListener("timeupdate", () => {
-    if (!rows.length || !audio.duration) return;
-    const i = Math.min(rows.length - 1, Math.floor((audio.currentTime / audio.duration) * rows.length));
-    if (i !== trackIdx) {
-      trackIdx = i;
-      rows.forEach((r, k) => r.classList.toggle("playing", k === i));
+  // Resume position
+  const savedPos = Number(localStorage.getItem(MPOS_KEY(titleId)) ?? 0);
+  let resumedNote = false;
+  audio.addEventListener("loadedmetadata", () => {
+    if (savedPos > 5 && savedPos < audio.duration - 5) {
+      audio.currentTime = savedPos;
+      resumedNote = true;
+      sub.textContent = "Resumed at " + fmtTime(savedPos);
+      setTimeout(() => { if (dock && dock.audio === audio) sub.textContent = tracks[dock.trackIdx]?.name ?? "—"; }, 3500);
     }
-    const name = rows[trackIdx]?.dataset.name;
-    if (name) el.querySelector(".player-meta .hint").textContent = "Playing: " + name;
   });
 
-  el.querySelector('[data-act="mute"]').onclick = (e) => {
-    audio.muted = !audio.muted;
-    e.target.style.opacity = audio.muted ? ".4" : "1";
+  let lastSave = 0;
+  audio.addEventListener("timeupdate", () => {
+    if (!dock || dock.audio !== audio) return;
+    curEl.textContent = fmtTime(audio.currentTime);
+    seekEl.value = audio.duration ? (audio.currentTime / audio.duration) * 100 : 0;
+    // highlight current estimated track in the in-page list (if still mounted)
+    const rows = document.querySelectorAll("#playlist .trow");
+    if (rows.length && audio.duration) {
+      const i = Math.min(rows.length - 1, Math.floor((audio.currentTime / audio.duration) * rows.length));
+      if (i !== dock.trackIdx) {
+        dock.trackIdx = i;
+        rows.forEach((r, k) => r.classList.toggle("playing", k === i));
+        const nm = rows[i]?.dataset.name;
+        if (nm && !resumedNote) sub.textContent = "Playing: " + nm;
+      }
+    }
+    const now = Date.now();
+    if (now - lastSave > 5000) {
+      lastSave = now;
+      try { if (!audio.paused) localStorage.setItem(MPOS_KEY(titleId), String(Math.floor(audio.currentTime))); } catch {}
+    }
+  });
+  audio.addEventListener("ended", () => { try { localStorage.removeItem(MPOS_KEY(titleId)); } catch {} });
+
+  seekEl.oninput = () => {
+    if (dock && dock.audio === audio && audio.duration)
+      audio.currentTime = (Number(seekEl.value) / 100) * audio.duration;
   };
+
+  // Track navigation (duration-weighted estimate, same honesty as before)
+  function jumpTo(i) {
+    if (!dock || dock.audio !== audio || !audio.duration) return;
+    const rows = document.querySelectorAll("#playlist .trow");
+    if (!rows.length) return;
+    dock.trackIdx = ((i % rows.length) + rows.length) % rows.length;
+    rows.forEach((r, k) => r.classList.toggle("playing", k === dock.trackIdx));
+    const frac = dock.trackIdx / rows.length;
+    audio.currentTime = frac * audio.duration;
+    sub.textContent = "Playing: " + (rows[dock.trackIdx]?.dataset.name ?? "—");
+    audio.play().catch(() => {});
+  }
+  root.querySelector('[data-dact="prev"]').onclick = () => jumpTo((dock?.trackIdx ?? 0) <= 0 ? 0 : dock.trackIdx - 1);
+  root.querySelector('[data-dact="next"]').onclick = () => jumpTo((dock?.trackIdx ?? -1) + 1);
+  el.querySelectorAll("#playlist .trow").forEach((r) => (r.onclick = () => jumpTo(Number(r.dataset.i))));
+  root.querySelector('[data-dact="close"]').onclick = dockClose;
+  playBtn.onclick = () => (audio.paused ? audio.play() : audio.pause());
+
+  audio.play().catch(() => {}); // blocked autoplay just shows ▶
 }
+

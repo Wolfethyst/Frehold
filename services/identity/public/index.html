@@ -239,6 +239,40 @@ button.primary:hover, .buybtn:hover { background:var(--accent-press); border-col
 .player-tracks { margin:.2rem 0 1rem; max-height:200px; overflow:auto; }
 .player-tracks .trow { cursor:default; }
 
+/* ---------- global audio dock (survives navigation) ---------- */
+#audio-dock {
+  position: fixed; bottom:0; left:0; right:0; z-index:130;
+  background:var(--paper); border-top:1px solid var(--border);
+  box-shadow:0 -6px 24px rgba(20,15,40,.10);
+  padding:.6rem .9rem calc(.6rem + env(safe-area-inset-bottom,0));
+  display:flex; flex-direction:column; gap:.35rem;
+}
+#audio-dock[hidden] { display:none; }
+.dock-row { display:flex; align-items:center; gap:.7rem; }
+.dock-art {
+  width:38px; height:38px; border-radius:9px; flex:0 0 38px;
+  background:var(--wash); border:1px solid var(--border);
+  display:flex; align-items:center; justify-content:center;
+  font-weight:700; color:var(--accent); font-size:1.05rem;
+}
+.dock-meta { flex:1 1 auto; min-width:0; }
+.dock-title { font-weight:600; font-size:.92rem; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; }
+.dock-sub { font-size:.76rem; color:var(--soft); white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; }
+.dock-ctl { min-height:40px; min-width:40px; padding:.35rem; }
+.dock-seek { display:flex; align-items:center; gap:.6rem; }
+.dock-seek input[type="range"] { flex:1 1 auto; }
+
+@media (max-width:700px){
+  /* Sit the dock ABOVE the fixed bottom tab bar */
+  #audio-dock { bottom:3.4rem; padding-bottom:.6rem; }
+  .dock-sub { display:none; }
+  .dock-ctl { min-width:36px; min-height:36px; }
+  body:has(#audio-dock:not([hidden])) { padding-bottom:calc(4.6rem + 3.6rem); }
+  #audio-dock .ttime { font-size:.7rem; }
+}
+
 /* ---------- full reader + player v2 ---------- */
 .reader-shell { border-radius:var(--radius); padding:1.5rem 0 0; transition:background .2s; }
 .reader-tools { display:flex; gap:.4rem; align-items:center; }
