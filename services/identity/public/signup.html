@@ -59,15 +59,17 @@
     <p class="sub">Frehold is a store where the things you buy are yours — really yours, permanently. We're letting people in gradually. Leave your details and we'll be in touch.</p>
 
     <form id="f" onsubmit="return go(event)">
-      <label for="pen">Name or pen name <span class="req">*</span></label>
+      <label for="pen">Your name <span class="req">*</span></label>
       <input id="pen" type="text" maxlength="60" placeholder="The name your audience will see (readers: whatever you like)" required autocomplete="nickname">
-      <label for="role">I’m a… <span style="font-weight:400">(optional — helps us balance reader and creator invites)</span></label>
+      <label for="role">I’m here to… <span style="font-weight:400">(optional — helps us balance invites)</span></label>
       <select id="role" style="width:100%;font:inherit;padding:.65rem .8rem;border:1px solid var(--border);border-radius:10px;background:var(--paper);color:var(--ink)">
         <option value="">Prefer not to say</option>
-        <option value="reader">Reader</option>
+        <option value="buyer">Buy things</option>
         <option value="creator">Creator</option>
         <option value="both">Both</option>
       </select>
+      <label for="ref">Who invited you? <span style="font-weight:400">(optional — your friend, or the creator who sent you)</span></label>
+      <input id="ref" placeholder="Their name" maxlength="60" autocomplete="off">
       <label for="em">Email <span class="req">*</span></label>
       <input id="em" type="email" maxlength="120" placeholder="you@example.com" required autocomplete="email">
       <button id="go" type="submit">Request early access</button>
@@ -80,6 +82,16 @@
   </div>
 
 <script>
+(() => {
+  const ref = new URLSearchParams(location.search).get("ref");
+  if (ref) {
+    const el = document.getElementById("ref");
+    el.value = ref.slice(0, 60);
+    el.readOnly = true;
+    el.parentElement.style.opacity = "1";
+  }
+})();
+
 async function go(ev) {
   ev.preventDefault();
   const hint = document.getElementById("hint");
@@ -89,9 +101,11 @@ async function go(ev) {
   if (!penName || !email) { hint.className="hint err"; hint.textContent = "Both fields are required."; return false; }
   btn.disabled = true; hint.className="hint"; hint.textContent = "Sending…";
   try {
+    const ref = document.getElementById("ref").value.trim();
     const r = await fetch(window.FREHOLD_API + "/api/beta/signup", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email, penName, role: document.getElementById("role")?.value ?? "" }),
+      body: JSON.stringify({ email, penName, role: document.getElementById("role")?.value ?? "",
+        referrer: ref.slice(0, 60) }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { hint.className="hint err"; hint.textContent = j.error ?? ("Signup failed (" + r.status + ")"); btn.disabled = false; return false; }

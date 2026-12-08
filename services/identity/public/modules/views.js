@@ -423,6 +423,16 @@ export async function renderDashboard() {
         <div id="pub-coverbox">No cover chosen — your work gets a generated gradient. Click to pick an image.</div>
         <input type="file" id="pub-cover" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" style="display:none">
 
+        <div id="pub-feebox" style="border:1px solid var(--border);border-radius:10px;padding:.8rem 1rem;margin:.4rem 0;background:var(--wash);font-size:.9rem">
+          <div style="display:flex;justify-content:space-between;align-items:baseline">
+            <span style="font-weight:600">Publishing fee</span>
+            <span id="pub-fee-receipt" style="font-family:ui-monospace,monospace;font-size:.85rem;color:var(--soft)">choose a file to see storage cost</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:.3rem">
+            <span style="font-size:.78rem;color:var(--soft)">Your work is stored permanently on Arweave. You pay once, it's there forever.</span>
+            <span title="Frehold covers storage costs up to 25MB per upload" style="cursor:help;font-size:.78rem;font-weight:600;color:var(--ink);border:1px solid var(--border);border-radius:50%;width:1.05rem;height:1.05rem;display:inline-flex;align-items:center;justify-content:center;background:var(--surface)">i</span>
+          </div>
+        </div>
         <div id="pub-filebox">Drop a file here or click to choose</div>
         <input type="file" id="pub-file" style="display:none">
         <button id="pub-preview-btn" class="ghost" style="margin-right:.5rem" onclick="window.previewPendingFile()">Preview &amp; edit</button>
@@ -460,9 +470,9 @@ export async function renderDashboard() {
     <div class="tabpane" id="pane-identity" hidden>
       <div class="dash-form">
         <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">Public identity</h2></div>
-        <p class="sub" style="margin-bottom:.8rem">How people see you. Pen names and artist names welcome.</p>
+        <p class="sub" style="margin-bottom:.8rem">How people see you. Artist names and stage names welcome.</p>
         <label>Display name</label>
-        <input type="text" id="prof-name" maxlength="60" placeholder="Your name or pen name">
+        <input type="text" id="prof-name" maxlength="60" placeholder="Your name">
         <label>Tagline <span class="opt">(optional)</span></label>
         <input type="text" id="prof-tagline" maxlength="200" placeholder="One line people will remember">
         <button class="primary" onclick="window.saveProfileUI()">Save</button>
@@ -572,7 +582,29 @@ export async function renderDashboard() {
     filebox.innerHTML = window.PENDING_FILE
       ? `<b>${escapeHtml(window.PENDING_FILE.name)}</b><br><small>${(window.PENDING_FILE.size/1024).toFixed(1)} KB. click to change</small>`
       : `Drop a file here or click to choose`;
+    syncFeeReceipt();
   };
+  // Publishing fee receipt: live Arweave storage estimate from the actual
+  // file size. Frehold covers everything up to 25MB, so the "You pay" line
+  // is $0.00 unless a future policy changes — the receipt format stays
+  // honest either way. Worded as one-time/permanent per copy doctrine.
+  const syncFeeReceipt = () => {
+    const el = document.getElementById("pub-fee-receipt");
+    if (!el) return;
+    const f = window.PENDING_FILE;
+    if (!f) { el.textContent = "choose a file to see storage cost"; el.style.color = "var(--soft)"; return; }
+    // ~500 bytes base + $6/TiB-ish Arweave pricing: a conservative ~$0.000006/KB
+    const estUsd = Math.max(0.01, (f.size / 1024) * 0.000006 + 0.01);
+    const cover = Math.min(estUsd, 25);
+    const you = Math.max(0, estUsd - cover);
+    el.style.color = "var(--ink)";
+    el.innerHTML =
+      `Storage: $${estUsd.toFixed(2)} · Frehold covers: −$${(estUsd - you).toFixed(2)} · You pay: ` +
+      (you === 0
+        ? `<b style="color:#2e7d4f">$0.00</b> <span style="color:var(--soft)">— one-time, stored forever</span>`
+        : `<b>$${you.toFixed(2)}</b>`);
+  };
+  syncFeeReceipt();
   filebox.onclick = () => fileInput.click();
   filebox.ondragover = (e) => { e.preventDefault(); filebox.classList.add("drag"); };
   filebox.ondragleave = () => filebox.classList.remove("drag");

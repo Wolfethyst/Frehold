@@ -1210,8 +1210,10 @@ app.post("/api/beta/verify", async (c) => {
 // pending signup the operator approves or denies from the ops panel. Approval
 // = email joins the verified list (lets them finish the email-door signup).
 app.post("/api/beta/signup", async (c) => {
-  const { email, penName, role } = await c.req.json<{ email?: string; penName?: string; role?: string }>();
-  const roleClean = ["reader", "creator", "both"].includes(role ?? "") ? role : "";
+  const { email, penName, role, referrer } = await c.req.json<{ email?: string; penName?: string; role?: string; referrer?: string }>();
+  // roles are activity-based and media-neutral: buyer/creator/both (legacy
+  // "reader" values in existing records stay untouched — old data reads fine)
+  const roleClean = ["reader", "buyer", "creator", "both"].includes(role ?? "") ? role : "";
   const e = (email ?? "").toLowerCase().trim();
   if (!e || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))
     return c.json({ error: "valid email required" }, 422);
@@ -1221,7 +1223,9 @@ app.post("/api/beta/signup", async (c) => {
   if (!betaSignupOk(ip))
     return c.json({ error: "too many signups from this connection today" }, 429);
   const db = await betaDb();
-  db.signups[e] = { penName: penName.trim(), role: roleClean, ts: Date.now(), status: "pending" };
+  const refClean = (referrer ?? "").trim().slice(0, 60);
+  db.signups[e] = { penName: penName.trim(), role: roleClean, ts: Date.now(), status: "pending",
+    ...(refClean ? { referredBy: refClean } : {}) };
   await betaSave(db);
   return c.json({ ok: true });
 });

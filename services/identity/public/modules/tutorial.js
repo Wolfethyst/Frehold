@@ -31,7 +31,7 @@ const STEPS = [
   {
     sel: "#studio-tabs .tab[data-tab=identity]",
     title: "Identity",
-    why: "Lots of creators use pen names or artist names, and that's completely fine here. People will know you by whatever name you give them.",
+    why: "Lots of creators use artist names or stage names, and that's completely fine here. People will know you by whatever name you give them.",
     how: "Your name and tagline appear on your public page. Take a look with the button below once you've set it.",
   },
 ];
