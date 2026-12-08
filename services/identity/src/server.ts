@@ -2295,7 +2295,7 @@ app.post("/api/ops/allowlist", async (c) => {
 });
 
 app.get("/api/ops/feedback", async (c) => {
-  if (!await opsAuthorized(c)) return c.json({ error: "not authorized" }, 401);
+  if (!opsGate(c)) return c.json({ error: "not authorized" }, 401);
   const p = resolvePath(DATA_ROOT, "feedback.json");
   let db: any;
   try { db = JSON.parse(await rf(p, "utf8")); } catch { db = { v: 1, reports: [] }; }
@@ -2303,7 +2303,7 @@ app.get("/api/ops/feedback", async (c) => {
 });
 
 app.post("/api/ops/feedback/status", async (c) => {
-  if (!await opsAuthorized(c)) return c.json({ error: "not authorized" }, 401);
+  if (!opsGate(c)) return c.json({ error: "not authorized" }, 401);
   const { id, status } = await c.req.json<{ id: string; status: string }>();
   if (!["new", "resolved", "dismissed"].includes(status ?? ""))
     return c.json({ error: "bad status" }, 422);

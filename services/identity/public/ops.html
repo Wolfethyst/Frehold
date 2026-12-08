@@ -57,6 +57,12 @@
 <div id="panel" class="wrap" hidden>
   <h1>FREHOLD OPS</h1>
   <p class="sub">Generated <span id="gen"></span> · <span id="wallets"></span></p>
+<div class="ops-tabs" style="display:flex;gap:.4rem;margin:1.2rem 0 1.4rem">
+  <button id="tb-btn-dashboard" onclick="showOpsTab('dashboard')" class="ops-tab" style="font:inherit;font-size:.85rem;padding:.45rem 1.1rem;border-radius:8px;border:1px solid #2a2a36;background:#20202a;color:#ddd;cursor:pointer">Dashboard</button>
+  <button id="tb-btn-feedback" onclick="showOpsTab('feedback')" class="ops-tab" style="font:inherit;font-size:.85rem;padding:.45rem 1.1rem;border-radius:8px;border:1px solid #2a2a36;background:#20202a;color:#ddd;cursor:pointer">Feedback</button>
+</div>
+<div id="tab-dashboard">
+
 
   <div class="grid">
     <div class="card"><div class="head">Fee wallet (Polygon POL)</div>
@@ -107,13 +113,32 @@
     <button onclick="opsAllowAddress()" class="mini">Allow address</button>
   </div>
   <p class="note" id="al-note" style="margin-top:.4rem"></p>
-</div>
 
-<section id="feedback-sec" style="margin-top:2rem">
+</div>
+<div id="tab-feedback" hidden>
+<div>
   <h3 style="color:#eee">Feedback reports</h3>
   <p style="color:#999;font-size:.85rem">Bugs & feature requests from beta users. Newest first.</p>
   <div id="feedback-list" style="margin-top:1rem"></div>
-</section>
+</div>
+</div></div>
+
+
+<script>
+  function showOpsTab(name) {
+    document.getElementById('tab-dashboard').hidden = name !== 'dashboard';
+    document.getElementById('tab-feedback').hidden = name !== 'feedback';
+    for (const [id, on] of [['tb-btn-dashboard', name==='dashboard'], ['tb-btn-feedback', name==='feedback']]) {
+      const b = document.getElementById(id);
+      b.style.background = on ? '#8b78ff' : '#20202a';
+      b.style.color = on ? '#16131c' : '#ddd';
+      b.style.fontWeight = on ? '700' : '400';
+    }
+    if (name === 'feedback') loadFeedback().catch(() => {});
+  }
+  window.showOpsTab = showOpsTab;
+</script>
+
 <script type="module">
 const API = window.location.hostname === "frehold.fly.dev" ||
             window.location.hostname.startsWith("localhost")
@@ -351,7 +376,6 @@ async function undelist(id) {
 }
 window.opsSignIn = opsSignIn; window.delist = delist; window.undelist = undelist; window.setFeedbackStatus = setFeedbackStatus;
 
-
   async function loadFeedback() {
     const r = await opsFetch("/api/ops/feedback");
     if (!r.ok) { document.getElementById("feedback-list").textContent = "Failed to load: " + r.status; return; }
@@ -369,6 +393,7 @@ window.opsSignIn = opsSignIn; window.delist = delist; window.undelist = undelist
       '<button onclick="setFeedbackStatus(\'' + esc(rep.id) + '\',\'dismissed\')" style="font-size:.72rem;padding:.2rem .6rem;border-radius:6px;border:1px solid #2a2a36;background:#20202a;color:#ddd;cursor:pointer">Dismiss</button></div>' +
       '</div>').join("");
   }
+  window.loadFeedback = loadFeedback;
   async function setFeedbackStatus(id, status) {
     const r = await opsFetch("/api/ops/feedback/status", { method: "POST", body: JSON.stringify({ id, status }) });
     if (r.ok) loadFeedback();
@@ -386,7 +411,6 @@ function showGate() {
   document.getElementById("gate").hidden = false;
 }
 </script>
-
 
 </body>
 </html>
