@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy — Frehold</title>
+<style>
+  :root { --ink:#16131c; --paper:#faf9f6; --surface:#fff; --soft:#7a7488;
+          --accent:#5b46e0; --border:#e7e3ee; }
+  body { margin:0; background:var(--paper); color:var(--ink);
+    font:16px/1.6 Georgia, "Times New Roman", serif; padding:2.5rem 1rem; }
+  main { max-width:46rem; margin:0 auto; }
+  .crest { display:inline-flex; align-items:center; gap:.4rem; font-size:.72rem;
+    letter-spacing:.08em; color:var(--soft); text-transform:uppercase; margin-bottom:.8rem; }
+  .crest .dot { width:7px; height:7px; border-radius:50%; background:var(--accent); }
+  h1 { font-size:1.9rem; margin:.1rem 0 .2rem; }
+  .sub { color:var(--soft); margin:0 0 2rem; font-size:.92rem; }
+  h2 { font-size:1.15rem; margin:2.2rem 0 .5rem; }
+  p, li { color:#2c2736; }
+  a { color:var(--accent); }
+  .box { background:var(--surface); border:1px solid var(--border); border-radius:12px;
+    padding:1.2rem 1.4rem; margin:1rem 0; }
+</style>
+</head>
+<body>
+<main>
+<div class="crest"><span class="dot"></span>Frehold</div>
+<h1>Privacy</h1>
+<p class="sub">What we collect, what we can see, and what we deliberately cannot. Last updated December 8, 2026.</p>
+
+<p>Frehold's privacy posture is unusual, so this page is specific rather than
+boilerplate. The short version: your reading and library contents are encrypted
+end-to-end and never visible to us. Your purchases are public on a blockchain by
+design. Your email, if you use an invisible wallet, is known to us and is the one
+thing we actually hold.</p>
+
+<h2>What we store about you</h2>
+<ul>
+<li><b>Email</b> — only if you create an invisible wallet or join the beta list.
+Used to reach you about your account; never sold or shared.</li>
+<li><b>Wallet address</b> — your public identity on the store.</li>
+<li><b>A sealed wallet backup</b> — your invisible wallet is stored as a
+PIN-encrypted blob on our servers. We cannot open it; only your PIN can.</li>
+<li><b>Purchase records</b> — which address bought which work, kept to deliver
+your library and receipts. This is also public information: the underlying
+payments are visible on the Polygon blockchain.</li>
+<li><b>Server logs</b> — standard operational logs (IP for abuse prevention,
+errors), kept briefly.</li>
+</ul>
+
+<h2>What we cannot see</h2>
+<div class="box">
+<b>Your library contents and reading activity.</b> Works are encrypted before
+they touch our servers, and your decryption keys are generated on your device
+and never leave it. We cannot read what you bought, what you read, or where you
+stopped. Nobody at Frehold can — it is not a policy, it is mathematics.</div>
+
+<h2>Public by design</h2>
+<p>Purchases are recorded publicly under your wallet address — that's the
+ownership registry, and it's the feature. To be precise: Frehold's payment systems
+can see which address bought which work in order to deliver it — but an address
+is not a person, and nothing publishes the link between the two. For sensitive
+purchases, use a separate wallet, the same way you'd pay cash for a sensitive
+book.</p>
+
+<h2>Cookies and tracking</h2>
+<p>No analytics, no trackers, no advertising cookies. Local browser storage holds
+your theme, reader preferences, and playback position — on your device only.</p>
+
+<h2>Card payments</h2>
+<p>Top-ups with a card run through Coinbase's regulated onramp. Coinbase
+processes the payment and the identity checks; Frehold receives no card details,
+ever. Your address and purchase amount are shared with them for that transaction.</p>
+
+<h2>Deleting your data</h2>
+<p>Email us from your account address and we'll remove your email and sealed
+wallet backup from our servers. Two things cannot be deleted, by anyone:
+transactions already on the blockchain, and purchased copies themselves — that
+permanence is the product.</p>
+
+<h2>Contact</h2>
+<p>Privacy questions or deletion requests: the address in the footer.</p>
+
+<p style="margin-top:2.5rem"><a href="/">← Back to the store</a></p>
+</main>
+</body>
+</html>
