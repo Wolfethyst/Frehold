@@ -306,8 +306,10 @@ async function loadPanel() {
   document.getElementById("panel").hidden = false;
   document.getElementById("gen").textContent = j.generatedAt;
   document.getElementById("wallets").textContent = j.operatorWallets.join(", ");
-  const fd = j.operatorWallets[0] ?? "";
-  document.getElementById("fee-addr").textContent = fd;
+  // TRUE fee destination from the server (feeDestination()), not the operator
+  // auth wallet — those are different wallets and used to be conflated here.
+  document.getElementById("fee-addr").textContent =
+    j.feeAddress ? j.feeAddress : "no fee wallet configured — 0% interim";
   document.getElementById("fee-bal").textContent =
     j.feeBalancePol != null ? Number(j.feeBalancePol).toFixed(4) + " POL" : "RPC unavailable";
   document.getElementById("fee-usdc-poly").textContent =
