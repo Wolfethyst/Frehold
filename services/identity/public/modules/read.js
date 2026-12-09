@@ -110,4 +110,53 @@ export async function viewOwn(titleId) {
 }
 window.viewOwn = viewOwn;
 
+
+// ---- Buyer edition claim: get the current edition of a work you own, free --
+// Presents the old receipt (publisher-signed license, owner = you) + a wallet
+// signature over frehold-claim:v1:<id>:<day>. Server re-wraps the CURRENT
+// edition's content key for this keypair; the old receipt is replaced.
+export async function claimEdition(idx) {
+  const lib = JSON.parse(localStorage.getItem("frehold.library"));
+  const receipt = lib[idx];
+  try {
+    await ensureKeyPair();
+    const addr = await connectWallet();
+    msg("Updating your copy — confirm the signature in your wallet (check the Tangem app if prompted)…", true);
+    const dayWin = Math.floor(Date.now() / 86_400_000);
+    const cmsg = `frehold-claim:v1:${receipt.titleId ?? receipt.title}:${dayWin}`;
+    const sig = await requestWithTimeout(state.provider, "personal_sign", [cmsg, addr], 60000,
+      "confirmation");
+    const r = await fetch(api("/api/claim/" + encodeURIComponent(receipt.titleId ?? receipt.title)), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        publicKeyBase64: btoa(String.fromCharCode(...state.keypair.publicKey)),
+        buyerAddress: addr, sig, msg: cmsg, license: receipt.license }),
+    });
+    const j = await r.json();
+    if (!r.ok) { msg("Could not update: " + (j.error ?? r.status)); return; }
+    // Replace the old receipt in place with the new edition's.
+    lib[idx] = {
+      titleId: j.titleId, title: j.title, mediaType: j.mediaType, edition: j.edition,
+      license: j.license, arweaveTxId: receipt.arweaveTxId,
+      wrappedContentKey: j.wrappedContentKey,
+    };
+    localStorage.setItem("frehold.library", JSON.stringify(lib));
+    // Un-hide the row if it was hidden (the update resolves the reason).
+    const hidden = JSON.parse(localStorage.getItem("frehold.hiddenOldEditions") ?? "[]");
+    const h2 = hidden.filter((x) => x !== idx);
+    localStorage.setItem("frehold.hiddenOldEditions", JSON.stringify(h2));
+    msg("Updated to edition " + j.edition + ". Yours forever, as always.");
+    show("library");
+  } catch (e) { msg("Could not update: " + e.message); }
+}
+window.claimEdition = claimEdition;
+
+// Hide an old-edition row (per-row tidy-up; Update un-hides automatically).
+window.hideOldEdition = (idx) => {
+  const hidden = JSON.parse(localStorage.getItem("frehold.hiddenOldEditions") ?? "[]");
+  if (!hidden.includes(idx)) hidden.push(idx);
+  localStorage.setItem("frehold.hiddenOldEditions", JSON.stringify(hidden));
+  renderLibraryAsync();
+};
+
 export const renderLibraryAsync = () => show("library");

@@ -244,23 +244,53 @@ export function downloadReceipt(r) {
 export async function renderLibrary() {
   const el = document.getElementById("library");
   const lib = JSON.parse(localStorage.getItem("frehold.library") ?? "[]");
+  const hidden = JSON.parse(localStorage.getItem("frehold.hiddenOldEditions") ?? "[]");
+  const autoHide = localStorage.getItem("frehold.autoHideOldEditions") === "1";
   if (!lib.length) {
     el.innerHTML = `<div class="studio-head"><h1>Library</h1></div>
       <p class="sub">Nothing here yet. Buy something and it's yours for good.</p>`;
     return;
   }
+  // Fetch current catalog editions so old-edition copies can show an update
+  // notice (and be hidden / claimed). Fail soft: no catalog, no notices.
+  let editions = {};
+  try {
+    const cat = await (await fetch(api("/api/catalog"))).json();
+    for (const t of (cat.titles ?? []))
+      if (t.edition > 1) editions[t.id] = { n: t.edition, note: t.editionNote };
+  } catch {}
+  const visibleRows = [];
+  lib.forEach((r, i) => {
+    const newer = editions[r.titleId] && (r.edition ?? 1) < editions[r.titleId].n;
+    const isHidden = hidden.includes(i) || (newer && autoHide);
+    visibleRows.push({ r, i, newer, isHidden });
+  });
   el.innerHTML = `<div class="studio-head"><h1>Library</h1>
-      <span class="pill">${lib.length} title${lib.length>1?"s":""}</span></div>
+      <span class="pill">${visibleRows.filter(x=>!x.isHidden).length} title${visibleRows.filter(x=>!x.isHidden).length>1?"s":""}</span></div>
     <p class="sub" style="margin-bottom:1.5rem">Everything here is yours for good. Your receipts are saved on this device, so hang onto them.</p>` +
-    lib.map((r, i) => `
-    <div class="librow">
+    `<div style="display:flex;align-items:center;gap:.6rem;margin-bottom:1rem;font-size:.85rem">
+      <label style="display:inline-flex;align-items:center;gap:.4rem;cursor:pointer">
+        <input type="checkbox" id="lib-autohide" ${autoHide ? "checked" : ""}
+          style="accent-color:var(--accent)"> Auto-hide old editions when an update is available</label>
+    </div>` +
+    visibleRows.map(({ r, i, newer, isHidden }) => `
+    <div class="librow"${isHidden ? ` data-oldhidden="1" style="opacity:.55"` : ""}>
       <div class="thumb" style="${coverStyle(r.title)}">${initial(r.title)}</div>
-      <div class="meta"><b>${escapeHtml(r.title)}</b><span>purchased · yours forever</span></div>
+      <div class="meta"><b>${escapeHtml(r.title)}</b>
+        <span>${r.edition ? `edition ${r.edition} · ` : ""}purchased · yours forever</span>
+        ${newer ? `<span style="color:var(--accent)">⟳ Update available — edition ${editions[r.titleId].n}${editions[r.titleId].note ? ": " + escapeHtml(editions[r.titleId].note) : ""}</span>` : ""}</div>
       <div class="rowbtns">
+        ${newer ? `<button class="ghost" onclick="window.claimEdition(${i})" title="Get the new edition free — you own this work">Update</button>` : ""}
+        ${newer && !isHidden ? `<button class="ghost" onclick="window.hideOldEdition(${i})" title="Tidy this row until you update">Hide</button>` : ""}
         <button class="ghost" onclick="window.downloadReceipt(${i})">Receipt</button>
         <button class="primary" onclick="window.read(${i})">${({music:"Listen", video:"Watch"}[r.mediaType] ?? "Read")}</button>
       </div>
     </div>`).join("");
+  const ah = el.querySelector("#lib-autohide");
+  if (ah) ah.onchange = () => {
+    localStorage.setItem("frehold.autoHideOldEditions", ah.checked ? "1" : "0");
+    renderLibrary();
+  };
 }
 
 // ---------- account ----------
@@ -657,10 +687,12 @@ async function studioTitles() {
       <div class="librow">
         <div class="thumb" style="${t.coverUrl ? "padding:0" : coverStyle(t.title)}">${t.coverUrl ? `<img src="${api(t.coverUrl)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">` : initial(t.title)}</div>
         <div class="meta"><b>${escapeHtml(t.title)}</b>
-          <span>$${t.priceUsd.toFixed(2)} · live on the store</span></div>
+          <span>$${t.priceUsd.toFixed(2)} · live on the store${t.edition ? ` · edition ${t.edition}` : ""}</span></div>
         <div class="rowbtns">
           <button class="primary" onclick="window.editUI('${t.id}')">Edit</button>
           <button class="ghost" onclick="window.viewOwn('${t.id}')" title="Open your own work — no purchase, no library entry">View</button>
+          <button class="ghost" onclick="window.backupOwn('${t.id}')" title="Download an encrypted master copy — decryptable by your wallet anywhere">Backup</button>
+          <button class="ghost" onclick="window.updateEditionUI('${t.id}')" title="Publish a new edition — buyers keep old copies and can update free">Update</button>
           <button class="ghost" onclick="window.creatorPage('${(t.creatorAddress ?? state.walletAddr).toLowerCase()}')">Public page</button>
         </div>
       </div>`).join("");

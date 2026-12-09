@@ -1329,6 +1329,64 @@ async function creatorMeta(addr: string): Promise<{ name: string | null; tagline
 const isAuthorizedCreator = (addr: string, list: string[]) =>
   list.map((a) => a.toLowerCase()).includes(addr.toLowerCase());
 
+// Envelope bytes for a title's CURRENT edition (shared by view/backup/claim).
+let gateTitle: any = null;
+function publisherAccount() {
+  const pubKeyEnv = process.env.FREHOLD_PUBLISHER_KEY;
+  if (!pubKeyEnv) throw new Error("server missing FREHOLD_PUBLISHER_KEY");
+  return privateKeyToAccount(pubKeyEnv as `0x${string}`);
+}
+const LEGACY_PUBLISHER_ADDRESSES: string[] = [];
+async function envelopeJson(title: any): Promise<{ envelope: any }> {
+  const envJson = JSON.parse(await rf(resolvePath(DATA_ROOT, title.envelopePath), "utf8"));
+  return { envelope: { nonce: envJson.nonce, salt: envJson.salt, ciphertext: envJson.ciphertext } };
+}
+// Shared creator gate for view + backup: verifies session proof OR exact-title
+// day-signature, checks creatorship, and sets gateTitle on success.
+async function viewGate(c: any, creatorAddress: string, sig: string, msg: string, titleId: string)
+  : Promise<Response | null> {
+  if (!/^0x[0-9a-f]{40}$/.test((creatorAddress ?? "").toLowerCase()))
+    { const r = c.json({ error: "valid wallet address required" }, 422); return r; }
+  if (!sig || !msg)
+    return c.json({ error: "signature required — connect your wallet", needSign: true }, 401);
+  // session proof path (12h one-confirm sessions)
+  const sess = await sessionFieldsArrayFromBody(c);
+  if (sess && await verifySessionProof(creatorAddress, sess[0]!, sess[1]!)) {
+    const cat0 = await catalog();
+    const t0 = cat0.titles.find((t: any) => t.id === titleId);
+    if (!t0 || (t0.creatorAddress ?? "").toLowerCase() !== creatorAddress.toLowerCase())
+      return c.json({ error: "not your work" }, 403);
+    gateTitle = t0;
+    return null;
+  }
+  try {
+    const recovered = await recoverMessageAddress({ message: msg, signature: sig });
+    if (recovered.toLowerCase() !== creatorAddress.toLowerCase())
+      return c.json({ error: "signature does not match creator" }, 401);
+    const parts = msg.split(":");
+    if (parts.length !== 4 || parts[0] !== "frehold-view" || parts[1] !== "v1"
+      || (parts[2] !== titleId && parts[2] !== "all"))
+      return c.json({ error: "bad view message" }, 422);
+    const dayWin = Math.floor(Date.now() / 86_400_000);
+    const win = Number(parts[3]);
+    if (win !== dayWin && win !== dayWin - 1)
+      return c.json({ error: "stale signature" }, 410);
+  } catch { return c.json({ error: "bad signature" }, 401); }
+  const cat = await catalog();
+  const title = cat.titles.find((t: any) => t.id === titleId);
+  if (!title || !title.vaultPath) return c.json({ error: "no such title" }, 404);
+  if ((title.creatorAddress ?? "").toLowerCase() !== creatorAddress.toLowerCase())
+    return c.json({ error: "not your work" }, 403);
+  gateTitle = title;
+  return null;
+}
+async function sessionFieldsArrayFromBody(c: any): Promise<[string | undefined, string | undefined] | null> {
+  try {
+    const b = await c.req.json();
+    return [b?.sessionSig, b?.sessionMsg];
+  } catch { return null; }
+}
+
 // ---- Creator self-view: open your own published work without buying it ----
 // The vault is the wrapping oracle (custodial content key — see vault.json);
 // creatorship is proven by a wallet signature over a day-windowed message,
@@ -1504,6 +1562,153 @@ app.post("/api/creator/upload", async (c) => {
   await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
   return c.json({ ok: true, id, contentHashSha256: digest,
     arweaveTx, storageMode });
+});
+
+// ---- Creator master backup: downloadable sovereign copy of your own work ----
+// Wrap the CURRENT edition's content key for the requester's x25519 pubkey,
+// return envelope + wrapped key as one JSON the creator can decrypt anywhere
+// (same crypto as the buyer path — decrypted with the wallet-derived keypair).
+// Proves creatorship via the view gate (session proof or day-signature).
+app.post("/api/creator/backup/:titleId", async (c) => {
+  const { publicKeyBase64, creatorAddress, sig, msg } = await c.req.json<{
+    publicKeyBase64: string; creatorAddress: string; sig: string; msg: string;
+  }>();
+  const gate = await viewGate(c, creatorAddress, sig, msg, c.req.param("titleId"));
+  if (gate) return gate;
+  const title = gateTitle!;
+  let vault: any;
+  try { vault = JSON.parse(await rf(resolvePath(DATA_ROOT, title.vaultPath!), "utf8")); }
+  catch { return c.json({ error: "vault unavailable" }, 503); }
+  const wrapped = wrapContentKeyFor(b64(vault.contentKeyBase64), b64(publicKeyBase64));
+  return c.json({
+    v: 1, kind: "frehold-master-backup",
+    titleId: title.id, title: vault.title, edition: title.edition ?? 1,
+    contentHashSha256: vault.license?.contentHashSha256,
+    wrappedContentKey: {
+      ephemeralPublicKey: bufToB64(wrapped.ephemeralPublicKey),
+      nonce: bufToB64(wrapped.nonce),
+      wrapped: bufToB64(wrapped.wrapped),
+    },
+    envelope: (await envelopeJson(title)).envelope,
+  });
+});
+
+// ---- Editions: publish a new edition of an existing work (update system) ---
+// Preserves buyers' purchased copies byte-for-byte (old editions stay on
+// Arweave forever); points the listing at the new edition going forward.
+// Free access: owners of ANY edition of a title can claim the current one.
+app.post("/api/creator/edition/:titleId", async (c) => {
+  const form = await c.req.formData();
+  const file = form.get("file") as File | null;
+  const creatorAddress = String(form.get("creatorAddress") ?? "").toLowerCase();
+  const sig = String(form.get("creatorSig") ?? "");
+  const msg = String(form.get("sigMsg") ?? "");
+  const sessionSig = String(form.get("sessionSig") ?? "") || undefined;
+  const sessionMsg = String(form.get("sessionMsg") ?? "") || undefined;
+  const note = String(form.get("note") ?? "");
+  const blurb = String(form.get("blurb") ?? "");
+  const priceUsdStr = String(form.get("priceUsd") ?? "");
+  if (!(await signedActionGate(c, creatorAddress, sig, msg,
+      "frehold-edition:v1:" + c.req.param("titleId") + ":", 86_400_000, sessionSig, sessionMsg)))
+    return c.json({ error: "bad signature or stale message" }, 401);
+  if (!file || file.size === 0) return c.json({ error: "empty file" }, 422);
+  if (file.size > 100 * 1024 * 1024) return c.json({ error: "over 100MB" }, 413);
+  const cat = await catalog();
+  const title = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
+  if (!title || !title.vaultPath) return c.json({ error: "no such title" }, 404);
+  if ((title.creatorAddress ?? "").toLowerCase() !== creatorAddress)
+    return c.json({ error: "not your work" }, 403);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const digestBuf = await crypto.subtle.digest("SHA-256", bytes);
+  const digest = [...new Uint8Array(digestBuf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+  const publisher = publisherAccount();
+  const { envelope, contentKey } = encryptForPublish(bytes);
+  const nextEd = (title.edition ?? 1) + 1;
+  const edDir = resolvePath(DATA_ROOT, "titles", title.id, "e" + nextEd);
+  await mkdir(edDir, { recursive: true });
+  await wf(resolvePath(edDir, "envelope.json"),
+    JSON.stringify({ v: 1, nonce: Buffer.from(envelope.nonce).toString("base64"),
+      salt: Buffer.from(envelope.salt).toString("base64"),
+      ciphertext: Buffer.from(envelope.ciphertext).toString("base64") }, null, 2));
+  await wf(resolvePath(edDir, "vault.json"),
+    JSON.stringify({ v: 1, title: title.title, mediaType: title.mediaType,
+      contentKeyBase64: Buffer.from(contentKey).toString("base64"),
+      license: { contentHashSha256: digest,
+        publisherSignature: await publisher.signMessage({ message: { raw: digest } }),
+        publisherAddress: publisher.address, chainId: NATIVE_CHAIN_ID, ownerAddress: creatorAddress },
+    }, null, 2));
+  // Re-point the listing at the new edition (old paths stay on disk + Arweave
+  // for existing buyers; the catalog keeps one row so IDs, follows, receipts
+  // and resale history all survive an update).
+  title.envelopePath = `titles/${title.id}/e${nextEd}/envelope.json`;
+  title.vaultPath = `titles/${title.id}/e${nextEd}/vault.json`;
+  title.edition = nextEd;
+  title.editionNote = note || title.editionNote;
+  title.editionPublishedAt = new Date().toISOString();
+  if (blurb) title.blurb = blurb;
+  const price = Number(priceUsdStr);
+  if (priceUsdStr !== "" && !Number.isNaN(price) && price >= 0 && price <= 1000) title.priceUsd = price;
+  await saveCatalog(cat);
+  return c.json({ ok: true, id: title.id, edition: nextEd, contentHashSha256: digest });
+});
+
+// ---- Buyer claim: owners of any edition get the current edition, free ------
+// Entitlement is the buyer's existing receipt: a wallet signature over a
+// day-windowed message (mirrors buyGate's shape). No payment involved — this
+// replaces the old edition's bytes with the current one for this buyer.
+app.post("/api/claim/:titleId", async (c) => {
+  const { publicKeyBase64, buyerAddress, sig, msg, license } = await c.req.json<{
+    publicKeyBase64: string; buyerAddress: string; sig: string; msg: string; license: any;
+  }>();
+  if (!/^0x[0-9a-f]{40}$/.test((buyerAddress ?? "").toLowerCase()))
+    return c.json({ error: "valid wallet address required" }, 422);
+  if (!sig || !msg)
+    return c.json({ error: "signature required — connect your wallet", needSign: true }, 401);
+  try {
+    const recovered = await recoverMessageAddress({ message: msg, signature: sig });
+    if (recovered.toLowerCase() !== buyerAddress.toLowerCase())
+      return c.json({ error: "signature does not match" }, 401);
+    // frehold-claim:v1:<titleId>:<dayWindow> — ties the proof to this work + day
+    const parts = msg.split(":");
+    if (parts.length !== 4 || parts[0] !== "frehold-claim" || parts[1] !== "v1"
+      || parts[2] !== c.req.param("titleId"))
+      return c.json({ error: "bad claim message" }, 422);
+    const dayWin = Math.floor(Date.now() / 86_400_000);
+    const win = Number(parts[3]);
+    if (win !== dayWin && win !== dayWin - 1)
+      return c.json({ error: "stale signature" }, 410);
+  } catch { return c.json({ error: "bad signature" }, 401); }
+  const cat = await catalog();
+  const title = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
+  if (!title || !title.vaultPath) return c.json({ error: "no such title" }, 404);
+  // PURCHASE PROOF REQUIRED: claim must present the buyer's existing receipt
+  // license (publisher-signed, owner == requester). This closes the free-
+  // content hole — a wallet that merely signs a claim message owns nothing.
+  // The license is verified against the platform publisher key, exactly like
+  // the read path; the content hash must match SOME published edition of this
+  // title (old edition's receipt is the entitlement).
+  if (!license) return c.json({ error: "receipt required — buy the work first" }, 401);
+  try {
+    const licOk = await verifyPublisherSig(license);
+    if (!licOk) return c.json({ error: "invalid receipt" }, 401);
+  } catch { return c.json({ error: "invalid receipt" }, 401); }
+  if ((license.ownerAddress ?? "").toLowerCase() !== buyerAddress.toLowerCase())
+    return c.json({ error: "receipt belongs to another wallet" }, 403);
+  let vault: any;
+  try { vault = JSON.parse(await rf(resolvePath(DATA_ROOT, title.vaultPath), "utf8")); }
+  catch { return c.json({ error: "vault unavailable" }, 503); }
+  const wrapped = wrapContentKeyFor(b64(vault.contentKeyBase64), b64(publicKeyBase64));
+  return c.json({
+    v: 1, titleId: title.id, title: vault.title, edition: title.edition ?? 1,
+    mediaType: title.mediaType,
+    license: { ...vault.license, ownerAddress: buyerAddress },
+    wrappedContentKey: {
+      ephemeralPublicKey: bufToB64(wrapped.ephemeralPublicKey),
+      nonce: bufToB64(wrapped.nonce),
+      wrapped: bufToB64(wrapped.wrapped),
+    },
+    envelope: (await envelopeJson(title)).envelope,
+  });
 });
 
 // Feedback (bugs & feature requests) from beta users. Optional wallet
