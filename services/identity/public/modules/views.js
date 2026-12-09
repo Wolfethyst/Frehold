@@ -1,17 +1,17 @@
 // View switching + the five views: store, library, account, dashboard.
 // Each sub-view lives in its own module; this file only routes.
-import { readerParagraphs } from "./player.js";
+import { readerParagraphs } from "./player.js?v={{BUILD_STAMP}}";
 
 // Many call sites use the full name; keep both available.
 const escapeHtml = eh;
-import { themedForm, avatarGradient, THEMES, setTheme, getTheme, getCart, inCart, addToCart, removeFromCart, clearCart, renderCartBadge } from "./helpers.js";
-import { keypairLocked } from "./lock.js";
-import { exportKeys, importKeys } from "./keys.js";
-import { msg, api, themedPrompt, escapeHtml as eh, getFollows, isFollowing, initial, coverStyle, toggleFollow, themedConfirm } from "./helpers.js";
-import { state, SESSION_PROOF, sessionProofValid } from "./state.js";
-import { connectWallet } from "./wallet.js";
-import { startStudioTour } from "./tutorial.js";
-import { saveProfile, repriceTitle, renameTitle, saveCollection, myAddress } from "./followsync.js";
+import { themedForm, avatarGradient, THEMES, setTheme, getTheme, getCart, inCart, addToCart, removeFromCart, clearCart, renderCartBadge } from "./helpers.js?v={{BUILD_STAMP}}";
+import { keypairLocked } from "./lock.js?v={{BUILD_STAMP}}";
+import { exportKeys, importKeys } from "./keys.js?v={{BUILD_STAMP}}";
+import { msg, api, themedPrompt, escapeHtml as eh, getFollows, isFollowing, initial, coverStyle, toggleFollow, themedConfirm } from "./helpers.js?v={{BUILD_STAMP}}";
+import { state, SESSION_PROOF, sessionProofValid } from "./state.js?v={{BUILD_STAMP}}";
+import { connectWallet } from "./wallet.js?v={{BUILD_STAMP}}";
+import { startStudioTour } from "./tutorial.js?v={{BUILD_STAMP}}";
+import { saveProfile, repriceTitle, renameTitle, saveCollection, myAddress } from "./followsync.js?v={{BUILD_STAMP}}";
 
 
 export async function renderCart() {
@@ -48,7 +48,7 @@ window.restoreLibraryFromArweave = async () => {
   const st = document.getElementById("restore-status");
   try {
     st.textContent = "";
-    const { state } = await import("./state.js");
+    const { state } = await import("./state.js?v={{BUILD_STAMP}}");
     if (!state.walletAddr) { st.textContent = "Connect your wallet first."; return; }
     st.textContent = "Scanning Arweave backups…";
     const r = await fetch(api("/api/library/restore?buyer=" + state.walletAddr));
@@ -689,7 +689,7 @@ window.saveProfileUI = async () => {
     await saveProfile(document.getElementById("prof-name").value.trim(),
       document.getElementById("prof-tagline").value.trim() || undefined);
     // Update the top-right button with the (possibly new) pen name.
-    const { refreshHeaderIdentity } = await import("./wallet.js");
+    const { refreshHeaderIdentity } = await import("./wallet.js?v={{BUILD_STAMP}}");
     await refreshHeaderIdentity(state_walletAddr());
     msg("Saved. Your public page and the store now show your name.");
   } catch (e) { alert(e.message); }
@@ -730,7 +730,7 @@ window.editUI = async (id) => {
     if (!Object.keys(payload).filter(k => k !== "titleId" && !k.startsWith("__")).length) {
       msg("Nothing changed."); return;
     }
-    const { signedCall } = await import("./followsync.js");
+    const { signedCall } = await import("./followsync.js?v={{BUILD_STAMP}}");
     const j = await signedCall("/api/creator/update", payload);
     if (j.ok) { msg("Saved: " + (j.changed ?? []).join(", ") + "."); studioTitles(); }
     else msg("Update failed: " + (j.error ?? "unknown"));
@@ -743,7 +743,7 @@ window.switchWalletFlow = async () => {
     const lib = JSON.parse(localStorage.getItem("frehold.library") ?? "[]");
     const prevAddr = state.walletAddr;
     // 2. Open wallet modal so user picks/connects the new wallet.
-    const { openWalletModal, connectWallet, connectInjected, refreshHeaderIdentity } = await import("./wallet.js");
+    const { openWalletModal, connectWallet, connectInjected, refreshHeaderIdentity } = await import("./wallet.js?v={{BUILD_STAMP}}");
     openWalletModal();
     // The modal handles connection; watch for state.walletAddr to change.
     const poll = setInterval(() => {
@@ -758,7 +758,7 @@ window.switchWalletFlow = async () => {
           // 4. Tell the server (migration journal — tracked, reversible, auditable).
           try {
             const m = "frehold-migrate:v1:" + prevAddr.toLowerCase() + ":" + state.walletAddr.toLowerCase() + ":" + Math.floor(Date.now() / 3_600_000);
-            const { requestWithTimeout } = await import("./wallet.js");
+            const { requestWithTimeout } = await import("./wallet.js?v={{BUILD_STAMP}}");
             const sig = await requestWithTimeout(state.provider, "personal_sign", [m, state.walletAddr], 60000, "confirming");
             await fetch(api("/api/account/migrate"), {
               method: "POST", headers: { "content-type": "application/json" },
@@ -778,8 +778,8 @@ window.switchWalletFlow = async () => {
 
 window.exportRevenue = async () => {
   try {
-    const { acquireSession } = await import("./followsync.js");
-    const { requestWithTimeout } = await import("./wallet.js");
+    const { acquireSession } = await import("./followsync.js?v={{BUILD_STAMP}}");
+    const { requestWithTimeout } = await import("./wallet.js?v={{BUILD_STAMP}}");
     let sess = null;
     try { sess = await acquireSession(state.walletAddr); } catch {}
     let url = api("/api/creator/revenue/" + state.walletAddr);

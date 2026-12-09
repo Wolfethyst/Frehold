@@ -13,9 +13,9 @@
  * the buyer's address, replay-protected by the authorization nonce baked
  * into the signature itself — the transaction itself is inert without it.
  */
-import { state } from "./state.js";
-import { msg, checkoutStatus } from "./helpers.js";
-import { api } from "./helpers.js";
+import { state } from "./state.js?v={{BUILD_STAMP}}";
+import { msg, checkoutStatus } from "./helpers.js?v={{BUILD_STAMP}}";
+import { api } from "./helpers.js?v={{BUILD_STAMP}}";
 
 /**
  * EIP-3009 typed-data for USDC transferWithAuthorization.

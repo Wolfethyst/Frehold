@@ -1,9 +1,9 @@
 // Buyer X25519 keypair (invisible, localStorage) + export (the standing rule:
 // key export ALWAYS available, prominently).
-import { b64e, b64d, x25519 } from "./helpers.js";
-import { state, setKeyPair } from "./state.js";
-import { msg } from "./helpers.js";
-import { keypairLocked, unlockLibrary } from "./lock.js"; // cycle: keys <-> lock handled via late import
+import { b64e, b64d, x25519 } from "./helpers.js?v={{BUILD_STAMP}}";
+import { state, setKeyPair } from "./state.js?v={{BUILD_STAMP}}";
+import { msg } from "./helpers.js?v={{BUILD_STAMP}}";
+import { keypairLocked, unlockLibrary } from "./lock.js?v={{BUILD_STAMP}}"; // cycle: keys <-> lock handled via late import
 
 // Wallet-derived library keys: when a wallet is connected and this browser
 // has no local keypair, derive the x25519 content keypair from ONE wallet
@@ -11,7 +11,7 @@ import { keypairLocked, unlockLibrary } from "./lock.js"; // cycle: keys <-> loc
 // lose your laptop, sign in anywhere, your library regenerates. Random
 // keypairs (legacy + export privacy) always take precedence if present.
 export async function deriveKeypairFromWallet() {
-  const { state } = await import("./state.js");
+  const { state } = await import("./state.js?v={{BUILD_STAMP}}");
   if (!state.provider || !state.walletAddr)
     throw new Error("Connect your wallet to restore your library keys.");
   const message = "Frehold library key derivation v1\n"
@@ -44,7 +44,7 @@ export async function ensureKeyPair() {
     throw new Error("Your library is locked. Unlock it from the Account page to read or buy.");
   // Wallet connected? Derive instead of random — this is the recovery story.
   try {
-    const { state } = await import("./state.js");
+    const { state } = await import("./state.js?v={{BUILD_STAMP}}");
     if (state.provider && state.walletAddr) return await deriveKeypairFromWallet();
   } catch (e) { if (/reject|denied/i.test(String(e?.message ?? e))) throw e; /* fall through to random */ }
   const secret = new Uint8Array(32); crypto.getRandomValues(secret);

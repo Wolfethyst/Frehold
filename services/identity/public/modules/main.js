@@ -1,23 +1,23 @@
 // Entrypoint: wire everything to window (inline onclicks need these), restore
 // the previous session, and land on the store.
-import { state } from "./state.js";
-import { msg, api} from "./helpers.js";
-import { show, renderCreatorPage } from "./views.js";
+import { state } from "./state.js?v={{BUILD_STAMP}}";
+import { msg, api} from "./helpers.js?v={{BUILD_STAMP}}";
+import { show, renderCreatorPage } from "./views.js?v={{BUILD_STAMP}}";
 import {
   openWalletModal, closeWalletModal, connectWC, restoreWallet,
   showEmailDoor, emailDoorGo,
-} from "./wallet.js";
-import { buy } from "./buy.js";
-import { buyWithPayment } from "./payments.js";
-import { toggleFollow } from "./helpers.js"; // local fallback
-import { toggleFollowSync, hydrateFollows, loadEarnings } from "./followsync.js";
-import { read, renderLibraryAsync } from "./read.js";
-import { lockLibrary, unlockLibrary } from "./lock.js";
-import { exportKeys, importKeys } from "./keys.js";
-import { publishTitle } from "./publish.js";
-import { startStudioTour } from "./tutorial.js";
+} from "./wallet.js?v={{BUILD_STAMP}}";
+import { buy } from "./buy.js?v={{BUILD_STAMP}}";
+import { buyWithPayment } from "./payments.js?v={{BUILD_STAMP}}";
+import { toggleFollow } from "./helpers.js?v={{BUILD_STAMP}}"; // local fallback
+import { toggleFollowSync, hydrateFollows, loadEarnings } from "./followsync.js?v={{BUILD_STAMP}}";
+import { read, renderLibraryAsync } from "./read.js?v={{BUILD_STAMP}}";
+import { lockLibrary, unlockLibrary } from "./lock.js?v={{BUILD_STAMP}}";
+import { exportKeys, importKeys } from "./keys.js?v={{BUILD_STAMP}}";
+import { publishTitle } from "./publish.js?v={{BUILD_STAMP}}";
+import { startStudioTour } from "./tutorial.js?v={{BUILD_STAMP}}";
 window.startStudioTour = startStudioTour;
-import { downloadReceipt } from "./views.js";
+import { downloadReceipt } from "./views.js?v={{BUILD_STAMP}}";
 
 // Theme: applied at the earliest moment so there is no flash of wrong colors.
 (function applyTheme() {

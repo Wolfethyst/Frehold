@@ -1,11 +1,11 @@
 // Reading: local ownership proof + decrypt. NO PHONE HOME, ever — verification
 // happens in the buyer's browser against the receipt's license record.
-import { msg, b64d, verifier, escapeHtml, api} from "./helpers.js";
-import { state, sessionProofValid, saveSessionProof, SESSION_PROOF } from "./state.js";
-import { connectWallet, requestWithTimeout } from "./wallet.js";
-import { show } from "./views.js";
-import { ensureKeyPair } from "./keys.js";
-import { openMediaPlayer, openReader } from "./player.js";
+import { msg, b64d, verifier, escapeHtml, api} from "./helpers.js?v={{BUILD_STAMP}}";
+import { state, sessionProofValid, saveSessionProof, SESSION_PROOF } from "./state.js?v={{BUILD_STAMP}}";
+import { connectWallet, requestWithTimeout } from "./wallet.js?v={{BUILD_STAMP}}";
+import { show } from "./views.js?v={{BUILD_STAMP}}";
+import { ensureKeyPair } from "./keys.js?v={{BUILD_STAMP}}";
+import { openMediaPlayer, openReader } from "./player.js?v={{BUILD_STAMP}}";
 
 export async function read(idx) {
   const lib = JSON.parse(localStorage.getItem("frehold.library"));

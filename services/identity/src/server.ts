@@ -58,9 +58,23 @@ async function withProjectId(pathUrl: URL) {
 }
 app.get("/", async (c) =>
   c.html(await withProjectId(new URL("../public/index.html", import.meta.url))));
-app.get("/modules/main.js", async (c) =>
-  c.body(await withProjectId(new URL("../public/modules/main.js", import.meta.url)),
-    200, { "content-type": "text/javascript" }));
+// ALL module scripts pass through withProjectId: the inter-module imports
+// now carry ?v={{BUILD_STAMP}} (cache-fingerprinted asset URLs), so every
+// deploy invalidates every module in one shot. Bare unstamped URLs (an old
+// bookmark or stale cache) still resolve — with a 5-min cache — but nothing
+// references them anymore.
+for (const mod of [
+  "main", "state", "helpers", "views", "wallet", "buy", "payments", "funds",
+  "gasless", "keys", "lock", "read", "player", "publish", "followsync", "tutorial",
+]) {
+  app.get(`/modules/${mod}.js`, async (c) =>
+    c.body(await withProjectId(new URL(`../public/modules/${mod}.js`, import.meta.url)),
+      200, {
+        "content-type": "text/javascript",
+        // Stamped URLs are immutable per-deploy: cache hard, refresh on stamp change.
+        "cache-control": "public, max-age=300, must-revalidate",
+      }));
+}
 
 // Live build stamp: the update-notifier poller fetches this every 60s with a
 // cache-buster. ArNS TTL (60s) means a fresh deploy resolves here within about
@@ -2442,12 +2456,18 @@ async function deployStorefront() {
   console.log(`deploy-storefront: uploading ${files.length} files...`);
   for (const f of files) {
     let bytes = new Uint8Array(await rf(resolvePath(pubRoot, f.path)));
-    if ((f.path === "modules/main.js" || f.path === "index.html") && wcProjectId) {
-      bytes = new Uint8Array(Buffer.from(
-        Buffer.from(bytes).toString("utf8")
-          .replaceAll("{{WC_PROJECT_ID}}", wcProjectId)
-          .replaceAll("{{BUILD_STAMP}}", BUILD_STAMP),
-        "utf8"));
+    // Bake BOTH placeholders into every HTML/JS file that references them.
+    // (Was: main.js + index.html only — but ALL modules now carry
+    // {{BUILD_STAMP}} in their import URLs, so baking had to widen to all
+    // text assets or Arweave would serve raw template strings.)
+    if ((f.path.endsWith(".js") || f.path.endsWith(".html")) && (wcProjectId || BUILD_STAMP)) {
+      const txt = Buffer.from(bytes).toString("utf8");
+      if (txt.includes("{{WC_PROJECT_ID}}") || txt.includes("{{BUILD_STAMP}}")) {
+        bytes = new Uint8Array(Buffer.from(
+          txt.replaceAll("{{WC_PROJECT_ID}}", wcProjectId)
+              .replaceAll("{{BUILD_STAMP}}", BUILD_STAMP),
+          "utf8"));
+      }
     }
     const contentType = f.path.endsWith(".html") ? "text/html"
       : f.path.endsWith(".js") ? "text/javascript"

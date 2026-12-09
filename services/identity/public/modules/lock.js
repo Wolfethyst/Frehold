@@ -2,9 +2,9 @@
 // The X25519 decryption keypair is sealed under a passphrase when locked.
 // Local by design — no server involved, works offline, nothing phones home.
 // Unlock = PBKDF2(passphrase) -> AES-GCM decrypt.
-import { b64e, b64d, msg } from "./helpers.js";
-import { clearSessionProof } from "./state.js";
-import { show } from "./views.js";
+import { b64e, b64d, msg } from "./helpers.js?v={{BUILD_STAMP}}";
+import { clearSessionProof } from "./state.js?v={{BUILD_STAMP}}";
+import { show } from "./views.js?v={{BUILD_STAMP}}";
 
 const LOCK_SALT_LEN = 16, LOCK_IV_LEN = 12;
 async function pbkdf2Key(pass, salt) {
@@ -50,7 +50,7 @@ export async function unlockLibrary() {
       key, b64d(blob.ciphertext));
     localStorage.setItem("frehold.keypair", new TextDecoder().decode(pt));
     localStorage.removeItem("frehold.keypair.locked");
-    const { ensureKeyPair } = await import("./keys.js"); // late import avoids the cycle
+    const { ensureKeyPair } = await import("./keys.js?v={{BUILD_STAMP}}"); // late import avoids the cycle
     await ensureKeyPair();
     msg("Library unlocked.");
     show("account");

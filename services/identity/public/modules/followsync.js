@@ -2,9 +2,9 @@
 // Invisible wallets derive the same address on every device (email+PIN), so
 // following on your phone shows up on your laptop. Wallet users sync by
 // their connected address. Writes are signed (recovered server-side).
-import { state } from "./state.js";
-import { getFollows, saveFollowsCache, api} from "./helpers.js";
-import { msg } from "./helpers.js";
+import { state } from "./state.js?v={{BUILD_STAMP}}";
+import { getFollows, saveFollowsCache, api} from "./helpers.js?v={{BUILD_STAMP}}";
+import { msg } from "./helpers.js?v={{BUILD_STAMP}}";
 
 export function myAddress() {
   return (state.walletAddr || "").toLowerCase();

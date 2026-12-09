@@ -2,7 +2,7 @@
 // transport controls + playlist, video player. Ownership framing stays quiet:
 // the platform's job ends at handing you the bytes.
 
-import { escapeHtml, coverStyle } from "./helpers.js";
+import { escapeHtml, coverStyle } from "./helpers.js?v={{BUILD_STAMP}}";
 // Note: no import from read.js (would be a cycle). window.renderLibraryAsync
 // is bound in main.js and survives.
 

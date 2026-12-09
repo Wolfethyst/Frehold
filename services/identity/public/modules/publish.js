@@ -1,10 +1,10 @@
 // Creator publish flow: sign ownership proof with the creator wallet, then
 // upload to the identity service, which encrypts and stores permanently.
-import { msg, api} from "./helpers.js";
-import { state } from "./state.js";
-import { connectWallet, requestWithTimeout } from "./wallet.js";
-import { acquireSession } from "./followsync.js";
-import { renderDashboard } from "./views.js";
+import { msg, api} from "./helpers.js?v={{BUILD_STAMP}}";
+import { state } from "./state.js?v={{BUILD_STAMP}}";
+import { connectWallet, requestWithTimeout } from "./wallet.js?v={{BUILD_STAMP}}";
+import { acquireSession } from "./followsync.js?v={{BUILD_STAMP}}";
+import { renderDashboard } from "./views.js?v={{BUILD_STAMP}}";
 
 export async function publishTitle() {
   const statusEl = document.getElementById("pub-status");

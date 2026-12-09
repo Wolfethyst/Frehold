@@ -1,7 +1,7 @@
 // Creator Studio guided tutorial — explains the how AND the why.
 // Runs once for first-time creators (localStorage flag), restartable from Help.
 
-import { state } from "./state.js";
+import { state } from "./state.js?v={{BUILD_STAMP}}";
 
 const STEPS = [
   {

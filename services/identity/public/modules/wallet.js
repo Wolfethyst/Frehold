@@ -1,8 +1,8 @@
 // Wallet: AGNOSTIC by design (EIP-6963 injected + WalletConnect + invisible).
 // Any EIP-1193 provider plugs in; the storefront never requires a wallet brand.
-import { msg, escapeHtml, b64e, b64d, api} from "./helpers.js";
-import { state, setWallet, setInvisible } from "./state.js";
-import { show } from "./views.js";
+import { msg, escapeHtml, b64e, b64d, api} from "./helpers.js?v={{BUILD_STAMP}}";
+import { state, setWallet, setInvisible } from "./state.js?v={{BUILD_STAMP}}";
+import { show } from "./views.js?v={{BUILD_STAMP}}";
 
 const announced = new Map();
 window.addEventListener("eip6963:announceProvider", (e) =>
@@ -10,7 +10,7 @@ window.addEventListener("eip6963:announceProvider", (e) =>
 window.dispatchEvent(new Event("eip6963:requestProvider"));
 
 export function markConnected(addr) {
-  import("./funds.js").then(({ refreshFundsPill, openTopUpModal }) => {
+  import("./funds.js?v={{BUILD_STAMP}}").then(({ refreshFundsPill, openTopUpModal }) => {
     refreshFundsPill(addr);
     const pill = document.getElementById("funds-pill");
     if (pill) pill.onclick = () => { if (state.walletAddr) openTopUpModal({}); };
@@ -264,7 +264,7 @@ export async function emailDoorGo() {
       // is encrypted under the same PIN (server never sees it).
       let libraryKeypair = null;
       try {
-        const K = await import("./keys.js");
+        const K = await import("./keys.js?v={{BUILD_STAMP}}");
         const kp = await K.ensureKeyPair();
         libraryKeypair = { secret: b64e(kp.secret), publicKey: b64e(kp.publicKey) };
       } catch (e) { /* locked/absent — restorable later via re-escrow */ }

@@ -8,8 +8,8 @@
 // the modal embeds/links the provider widget instead of the manual send
 // instructions. Until then the honest fallback: your address, a QR, and the
 // exact shortfall — usable from any exchange or wallet.
-import { api, msg, checkoutStatusClose } from "./helpers.js";
-import { state } from "./state.js";
+import { api, msg, checkoutStatusClose } from "./helpers.js?v={{BUILD_STAMP}}";
+import { state } from "./state.js?v={{BUILD_STAMP}}";
 
 const PILL_ID = "funds-pill";
 let lastKnown = null; // { balanceUsd, address }

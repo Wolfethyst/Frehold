@@ -1,9 +1,9 @@
 // Buying: fetch wrapped key + receipt for the buyer's X25519 public key.
-import { msg, b64e, api} from "./helpers.js";
-import { state } from "./state.js";
-import { connectWallet } from "./wallet.js";
-import { show, saveReceipt, downloadReceipt } from "./views.js";
-import { ensureKeyPair } from "./keys.js";
+import { msg, b64e, api} from "./helpers.js?v={{BUILD_STAMP}}";
+import { state } from "./state.js?v={{BUILD_STAMP}}";
+import { connectWallet } from "./wallet.js?v={{BUILD_STAMP}}";
+import { show, saveReceipt, downloadReceipt } from "./views.js?v={{BUILD_STAMP}}";
+import { ensureKeyPair } from "./keys.js?v={{BUILD_STAMP}}";
 
 
 // Stamp catalog metadata (mediaType, tracks) onto a receipt so the library

@@ -2,14 +2,14 @@
 // Money never pools: the buyer's wallet pays the creator's address directly.
 // This module only VERIFIES and orchestrates — crypto's only sanctioned
 // appearance in the flow, with the checkout dialogue per copy doctrine.
-import { msg, api, getCart, removeFromCart, checkoutStatus, checkoutStatusClose } from "./helpers.js";
-import { state } from "./state.js";
-import { connectWallet, requestWithTimeout } from "./wallet.js";
-import { ensureKeyPair } from "./keys.js";
-import { show, saveReceipt, downloadReceipt } from "./views.js";
-import { gaslessPay, walletIsInvisible } from "./gasless.js";
-import { euConsentCheckbox, euSessionConsent, EU_CONSENT_VERSION } from "./helpers.js";
-import { ensureFunds } from "./funds.js";
+import { msg, api, getCart, removeFromCart, checkoutStatus, checkoutStatusClose } from "./helpers.js?v={{BUILD_STAMP}}";
+import { state } from "./state.js?v={{BUILD_STAMP}}";
+import { connectWallet, requestWithTimeout } from "./wallet.js?v={{BUILD_STAMP}}";
+import { ensureKeyPair } from "./keys.js?v={{BUILD_STAMP}}";
+import { show, saveReceipt, downloadReceipt } from "./views.js?v={{BUILD_STAMP}}";
+import { gaslessPay, walletIsInvisible } from "./gasless.js?v={{BUILD_STAMP}}";
+import { euConsentCheckbox, euSessionConsent, EU_CONSENT_VERSION } from "./helpers.js?v={{BUILD_STAMP}}";
+import { ensureFunds } from "./funds.js?v={{BUILD_STAMP}}";
 
 
 // Stamp catalog metadata (mediaType, tracks) onto a receipt so the library
