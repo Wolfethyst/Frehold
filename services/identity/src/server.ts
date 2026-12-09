@@ -1595,9 +1595,15 @@ app.post("/api/onramp/session", async (c) => {
     const body: Record<string, unknown> = {
       addresses: [{ address: buyer, blockchains: [networkName] }],
       assets: ["USDC"],
-      // CDP review finding #4: pass the end user's IP so Coinbase's risk
-      // engine sees the real buyer, not our proxy egress.
-      clientIp: c.req.header("fly-client-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "",
+      // CDP review finding #2: pass the end user's IP so Coinbase's risk
+      // engine sees the real buyer, not our proxy egress. Try every proxy
+      // header Fly/CDNs set (first non-empty wins), then the socket address.
+      clientIp: [c.req.header("fly-client-ip"),
+                 c.req.header("x-forwarded-for")?.split(",")[0]?.trim(),
+                 c.req.header("cf-connecting-ip"),
+                 c.req.header("true-client-ip"),
+                 c.env?.remoteAddress?.address]
+                .find((v) => v && /^[0-9a-fA-F.:]+$/.test(v.trim()) && v.trim())?.trim() ?? "",
     };
     const r = await fetch("https://api.developer.coinbase.com/onramp/v1/token", {
       method: "POST",

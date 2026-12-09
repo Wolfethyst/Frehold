@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeSweep } from "../../scripts/split-fees.mts";
+import { computeSweep } from "../src/sweep-math.js";
 
 // Sweep math tests: the money-critical invariant is that taxes + profit +
 // retained == delta, and that repeat runs can never double-move.
