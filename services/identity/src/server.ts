@@ -652,6 +652,24 @@ app.post("/api/purchase/:titleId", async (c) => {
   }>();
   const gate = await buyGate(c, buyerAddress, [c.req.param("titleId")], paymentRef ?? "direct", sig ?? "", msg ?? "");
   if (gate) return gate;
+  // PAYMENT VERIFICATION (audit finding #2): a valid signature alone must NEVER
+  // mint a wrapped key. The paymentRef must name an intent that is PAID, the
+  // buyer must be that intent's buyer, and this title must be covered by it.
+  // Security audit 2026-12-09: purchase previously trusted the signature alone.
+  {
+    const p = await paymentsLedger();
+    const it = p.intents.find((x: any) => x.id === paymentRef);
+    if (!it) return c.json({ error: "unknown payment reference" }, 402);
+    if (it.status !== "paid")
+      return c.json({ error: "payment not confirmed yet", intentStatus: it.status }, 402);
+    if ((it.buyerAddress ?? "").toLowerCase() !== buyerAddress.toLowerCase())
+      return c.json({ error: "payment belongs to a different buyer" }, 403);
+    const covered = new Set((it.titleIds ?? []).map((x: string) => x));
+    // Cart intents cover multiple titles; claim one title at a time via the
+    // same paid intent. Allow gasless-relayed intents equally.
+    if (!covered.has(c.req.param("titleId")))
+      return c.json({ error: "payment does not cover this title" }, 402);
+  }
   const cat = await catalog();
   const t2 = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
   if (t2?.delisted)
@@ -1688,9 +1706,19 @@ app.post("/api/claim/:titleId", async (c) => {
   // the read path; the content hash must match SOME published edition of this
   // title (old edition's receipt is the entitlement).
   if (!license) return c.json({ error: "receipt required — buy the work first" }, 401);
+  // Publisher-signed license must verify (same check the buyer's reader does):
+  // publisherSignature covers the content hash, publisherAddress is a known
+  // signer (our publisher key or a legacy one), owner must be the requester.
   try {
-    const licOk = await verifyPublisherSig(license);
-    if (!licOk) return c.json({ error: "invalid receipt" }, 401);
+    const licPub = (license.publisherAddress ?? "").toLowerCase();
+    const known = [publisherAccount().address.toLowerCase(), ...LEGACY_PUBLISHER_ADDRESSES];
+    if (!known.includes(licPub)) return c.json({ error: "invalid receipt" }, 401);
+    const sigOk = await verifyMessage({
+      address: licPub as `0x${string}`,
+      message: { raw: license.contentHashSha256 as `0x${string}` },
+      signature: license.publisherSignature as `0x${string}`,
+    });
+    if (!sigOk) return c.json({ error: "invalid receipt" }, 401);
   } catch { return c.json({ error: "invalid receipt" }, 401); }
   if ((license.ownerAddress ?? "").toLowerCase() !== buyerAddress.toLowerCase())
     return c.json({ error: "receipt belongs to another wallet" }, 403);
@@ -2199,8 +2227,27 @@ const OPERATOR_WALLETS: string[] = (() => {
   return [...list];
 })();
 
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const ab = Buffer.from(a), bb = Buffer.from(b);
+  if (ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
+// OPS AUTH: fail closed. The HMAC key comes from FREHOLD_OPS_SECRET ONLY;
+// if it is unset the entire ops surface refuses every request (and startup
+// logs scream). A public fallback string would let anyone who knows an
+// operator wallet address forge a valid hour-window token from the repo.
+function opsSecret(): string {
+  const sec = process.env.FREHOLD_OPS_SECRET;
+  if (!sec || sec.length < 16) {
+    console.error("FATAL: FREHOLD_OPS_SECRET is missing or too short (<16 chars). Refusing all ops requests.");
+    return "";
+  }
+  return sec;
+}
 function opsSessionToken(wallet: string): string {
-  return createHmac("sha256", process.env.FREHOLD_OPS_SECRET ?? "frehold-ops-v1")
+  const sec = opsSecret();
+  if (!sec) return "disabled-" + Math.random().toString(36).slice(2); // unforgeable, never validates
+  return createHmac("sha256", sec)
     .update(wallet.toLowerCase() + ":" + Math.floor(Date.now() / 3_600_000))
     .digest("hex");
 }
@@ -2210,9 +2257,12 @@ function opsAuthorized(token: string | undefined): boolean {
   const win = Math.floor(Date.now() / 3_600_000);
   const prev = Math.floor((Date.now() - 3_600_000) / 3_600_000);
   return OPERATOR_WALLETS.some((w) =>
-    [win, prev].some((wi) =>
-      createHmac("sha256", process.env.FREHOLD_OPS_SECRET ?? "frehold-ops-v1")
-        .update(w + ":" + wi).digest("hex") === token));
+    [win, prev].some((wi) => {
+      const expected = opsSecret()
+        ? createHmac("sha256", opsSecret()).update(w + ":" + wi).digest("hex")
+        : "unset-" + wi; // never equal: token would have to be "unset-<wi>" with no secret
+      return timingSafeEqualStr(expected, token);
+    }));
 }
 
 app.post("/api/ops/auth", async (c) => {

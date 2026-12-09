@@ -156,11 +156,41 @@ describe("buy gate", () => {
     expect(r.json.error).toContain("signature required");
   });
 
-  it("accepts a valid signature (200) and wraps the key", async () => {
+  // Audit 2026-12-09 fix #2: a valid signature alone must NEVER buy. The
+  // paymentRef must name a PAID intent covering buyer + title. These tests
+  // now seed a paid intent first (mirroring the real checkout: create intent
+  // → send USDC → watcher marks paid → purchase wraps).
+  let seedPaidIntent: (id: string, titles: string[], ref: string) => Promise<string>;
+  const seedPaidIntentImpl = async (id: string, titles: string[], ref: string) => {
+    let p: any;
+    try { p = JSON.parse(readFileSync(join(TEST_DATA, "payments.json"), "utf8")); }
+    catch { p = { v: 1, intents: [] }; }
+    p.intents = p.intents ?? [];
+    p.intents.push({ id, chainId: 137, usdc: "USDC", buyerAddress: buyer.address,
+      creatorPayoutAddress: account.address,
+      titleIds: titles, totalUnits: String(titles.length * 5_000_000),
+      status: "paid", txHash: "0xdeadbeef", paidUnits: "5000000",
+      createdAt: Date.now(), expiresAt: Date.now() + 600_000, feeAmountUnits: "0",
+      paymentRef: ref });
+    writeFileSync(join(TEST_DATA, "payments.json"), JSON.stringify(p));
+    return ref;
+  };
+  seedPaidIntent = seedPaidIntentImpl;
+
+  it("rejects a valid signature with no paid intent (free-key hole closed)", async () => {
     const { sig, msg } = await buySig(["gate-a"], "direct");
     const r = await purchase("gate-a", {
       buyerPublicKeyBase64: keyB64, buyerAddress: buyer.address,
       sig, msg, paymentRef: "direct" });
+    expect(r.status).toBe(402);
+  });
+
+  it("accepts a valid signature when the intent is PAID and covers the title", async () => {
+    await seedPaidIntent("pi-paid-1", ["gate-a"], "pi-paid-1");
+    const { sig, msg } = await buySig(["gate-a"], "pi-paid-1");
+    const r = await purchase("gate-a", {
+      buyerPublicKeyBase64: keyB64, buyerAddress: buyer.address,
+      sig, msg, paymentRef: "pi-paid-1" });
     expect(r.status).toBe(200);
     expect(r.json.wrappedContentKey).toBeDefined();
     expect(r.json.titleId).toBe("gate-a");
@@ -174,15 +204,38 @@ describe("buy gate", () => {
     expect(r.status).toBe(422);
   });
 
-  it("cart-of-two: one signature authorizes both titles", async () => {
-    const { sig, msg } = await buySig(["gate-a", "gate-b"], "pi_cart");
+  it("cart-of-two: one paid intent + one signature authorizes both titles", async () => {
+    await seedPaidIntent("pi-cart-1", ["gate-a", "gate-b"], "pi-cart-1");
+    const { sig, msg } = await buySig(["gate-a", "gate-b"], "pi-cart-1");
     for (const tid of ["gate-a", "gate-b"]) {
       const r = await purchase(tid, {
         buyerPublicKeyBase64: keyB64, buyerAddress: buyer.address,
-        sig, msg, paymentRef: "pi_cart" });
+        sig, msg, paymentRef: "pi-cart-1" });
       expect(r.status).toBe(200);
       expect(r.json.titleId).toBe(tid);
     }
+  });
+
+  it("rejects a paid intent belonging to a different buyer (403)", async () => {
+    const { writeFileSync: wf2 } = await import("node:fs");
+    let p: any;
+    try { p = JSON.parse(readFileSync(join(TEST_DATA, "payments.json"), "utf8")); }
+    catch { p = { v: 1, intents: [] }; }
+    p.intents = p.intents ?? [];
+    // PAID intent for gate-a, but owned by a DIFFERENT buyer wallet.
+    const stranger2 = privateKeyToAccount(("0x" + "88".repeat(32)) as `0x${string}`);
+    p.intents.push({ id: "pi-other-buyer", chainId: 137, usdc: "USDC",
+      buyerAddress: stranger2.address, creatorPayoutAddress: account.address,
+      titleIds: ["gate-a"], totalUnits: "5000000", status: "paid",
+      txHash: "0xdeadbeef2", paidUnits: "5000000",
+      createdAt: Date.now(), expiresAt: Date.now() + 600_000, feeAmountUnits: "0",
+      paymentRef: "pi-other-buyer" });
+    wf2(join(TEST_DATA, "payments.json"), JSON.stringify(p));
+    const { sig, msg } = await buySig(["gate-a"], "pi-other-buyer");
+    const r = await purchase("gate-a", {
+      buyerPublicKeyBase64: keyB64,
+      buyerAddress: buyer.address, sig, msg, paymentRef: "pi-other-buyer" });
+    expect(r.status).toBe(403);
   });
 
   it("rejects a signature for a different paymentRef (422)", async () => {
