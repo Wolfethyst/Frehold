@@ -273,8 +273,27 @@ button.primary:hover, .buybtn:hover { background:var(--accent-press); border-col
   #audio-dock .ttime { font-size:.7rem; }
 }
 
-/* ---------- full reader + player v2 ---------- */
+/* ---------- full reader + player v3 (ereader-grade) ---------- */
 .reader-shell { border-radius:var(--radius); padding:1.5rem 0 0; transition:background .2s; }
+.reader-drawer { background:var(--surface); border:1px solid var(--border); border-radius:12px;
+  margin:0 1.5rem; padding:.9rem 1.1rem; max-height:40vh; overflow-y:auto;
+  box-shadow:0 8px 24px rgba(0,0,0,.18); font-size:.9rem; }
+.reader-drawer .rd-h { font-weight:600; font-size:.78rem; letter-spacing:.06em;
+  text-transform:uppercase; color:var(--soft); margin-bottom:.5rem; }
+.reader-drawer .rd-item { padding:.45rem .2rem; cursor:pointer; border-radius:6px; }
+.reader-drawer .rd-item:hover { background:rgba(0,0,0,.05); }
+.reader-drawer .rd-row { display:flex; justify-content:space-between; align-items:center;
+  padding:.5rem 0; gap:1rem; border-bottom:1px solid var(--border); }
+.reader-drawer .rd-row:last-child { border-bottom:none; }
+.reader-drawer .rd-on { outline:2px solid var(--accent); }
+.reader-pct { position:absolute; right:.6rem; top:.15rem; font-size:.68rem; }
+.progress-rail { position:relative; }
+@media (max-width:640px) {
+  .reader-body { padding:1rem 1.1rem 6rem !important; }
+  .readertop { flex-wrap:wrap; gap:.4rem; }
+  .reader-tools .ghost { padding:.35rem .55rem !important; font-size:.8rem !important; }
+  .reader-drawer { margin:0 .6rem; }
+}
 .reader-tools { display:flex; gap:.4rem; align-items:center; }
 .reader-tools .ghost { padding:.35rem .7rem; font-size:.85rem; }
 .reader-body { max-width:42rem; margin:0 auto; padding:1rem 1.5rem 5rem;

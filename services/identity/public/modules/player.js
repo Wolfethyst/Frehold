@@ -21,56 +21,190 @@ export async function openReader(el, receipt, plaintext) {
   const text = new TextDecoder().decode(plaintext);
   const tid = receipt.titleId ?? receipt.title ?? "x";
   const prefs = loadPrefs();
+
+  const THEMES = {
+    paper: { bg: "#faf9f6", fg: "#16131c", soft: "#7a7488", swatch: "#faf9f6" },
+    sepia: { bg: "#f4ecd8", fg: "#5b4636", soft: "#9b8a6f", swatch: "#f4ecd8" },
+    night: { bg: "#14121a", fg: "#d8d4e0", soft: "#8f88a3", swatch: "#14121a" },
+  };
+  const t = THEMES[prefs.theme ?? "paper"] ?? THEMES.paper;
   const fontSize = prefs.fontSize ?? 18;
   const lineHeight = prefs.lineHeight ?? 1.7;
-  const theme = prefs.theme ?? "paper";
-  const savedPos = Number(localStorage.getItem(POS_KEY(tid)) ?? 0);
+  const widthRem = prefs.widthRem ?? 42;
+  const serif = !!prefs.serif;
 
-  const themes = {
-    paper: { bg: "#faf9f6", fg: "#16131c" },
-    sepia: { bg: "#f4ecd8", fg: "#5b4636" },
-    night: { bg: "#14121a", fg: "#d8d4e0" },
-  };
-  const t = themes[theme] ?? themes.paper;
+  // Position memory: FRACTION through the document, not pixels — pixel
+  // offsets lie the moment font size or screen changes. Fraction is what
+  // real ereaders store, approximated.
+  const posFrac = (() => {
+    const v = Number(localStorage.getItem(POS_KEY(tid)) ?? -1);
+    return v >= 0 && v <= 1 ? v : null;
+  })();
+  const bmKey = "frehold.bm." + tid;
+  const loadBm = () => { try { return JSON.parse(localStorage.getItem(bmKey)) ?? []; } catch { return []; } };
+
+  // Read-time estimate: ~220 wpm, ereader-style "minutes left".
+  const totalWords = text.split(/\s+/).length;
 
   el.innerHTML = `
     <div class="reader-shell" style="background:${t.bg};color:${t.fg}">
-      <div class="readertop">
-        <h1 style="margin:0;color:${t.fg}">${esc(receipt.title ?? "Untitled")}</h1>
+      <div class="readertop" id="reader-chrome">
+        <h1 style="margin:0;color:${t.fg};font-size:1.05rem">${esc(receipt.title ?? "Untitled")}</h1>
         <div class="reader-tools" style="color:${t.fg}">
-          <button class="ghost rtool" data-act="size-down" title="Smaller text">A−</button>
-          <button class="ghost rtool" data-act="size-up" title="Larger text">A+</button>
-          <button class="ghost rtool" data-act="theme" title="Change theme">${theme === "night" ? "Day" : "Night"}</button>
+          <button class="ghost rtool" data-drawer="contents" title="Contents">&#9776;</button>
+          <button class="ghost rtool" data-drawer="bookmarks" title="Bookmarks">&#9733;</button>
+          <button class="ghost rtool" data-drawer="settings" title="Display settings" style="font-weight:700">Aa</button>
           <button class="ghost" onclick="window.renderLibraryAsync()">Library</button>
         </div>
       </div>
-      <div class="progress-rail"><div class="progress-fill" id="reader-progress"></div></div>
+      <div class="reader-drawer" id="reader-drawer" hidden></div>
+      <div class="progress-rail"><div class="progress-fill" id="reader-progress"></div>
+        <div id="reader-pct" class="reader-pct" style="color:${t.soft}"></div></div>
       <article class="reader-body" id="reader-body"
-        style="font-size:${fontSize}px;line-height:${lineHeight};color:${t.fg}">${readerParagraphs(text)}</article>
+        style="font-size:${fontSize}px;line-height:${lineHeight};color:${t.fg};max-width:${widthRem}rem;font-family:${serif ? "Georgia, 'Times New Roman', serif" : "inherit"}">${readerParagraphs(text)}</article>
     </div>`;
 
   const body = el.querySelector("#reader-body");
-  if (savedPos > 0 && savedPos < body.scrollHeight - innerHeight)
-    body.scrollTop = savedPos;
-
+  const drawer = el.querySelector("#reader-drawer");
   const fill = el.querySelector("#reader-progress");
-  const onScroll = () => {
-    const max = body.scrollHeight - body.clientHeight;
-    const pct = max > 0 ? Math.min(100, (body.scrollTop / max) * 100) : 0;
-    fill.style.width = pct + "%";
-    localStorage.setItem(POS_KEY(tid), String(Math.floor(body.scrollTop)));
-  };
-  body.addEventListener("scroll", throttle(onScroll, 150));
+  const pctEl = el.querySelector("#reader-pct");
 
-  el.querySelectorAll(".rtool").forEach((b) => (b.onclick = () => {
-    const p = loadPrefs();
-    const act = b.dataset.act;
-    if (act === "size-up") p.fontSize = Math.min(28, (p.fontSize ?? 18) + 2);
-    if (act === "size-down") p.fontSize = Math.max(14, (p.fontSize ?? 18) - 2);
-    if (act === "theme") p.theme = (p.theme === "night" ? "paper" : p.theme === "paper" ? "sepia" : "night");
-    savePrefs(p);
-    openReader(el, receipt, plaintext); // re-render with new prefs
-  }));
+  // Build heading outline once (h1-h3 from rendered content)
+  const heads = [...body.querySelectorAll("h1,h2,h3")].map((h, i) => {
+    h.id = "rh-" + i;
+    return { lvl: h.tagName, txt: h.textContent.trim(), id: h.id };
+  });
+
+  const wordsToMin = (w) => Math.max(1, Math.round(w / 220));
+
+  const syncProgress = () => {
+    const max = body.scrollHeight - body.clientHeight;
+    const frac = max > 0 ? Math.min(1, body.scrollTop / max) : 1;
+    fill.style.width = (frac * 100).toFixed(1) + "%";
+    const left = Math.round(totalWords * (1 - frac));
+    pctEl.textContent = max <= 0 ? "" :
+      Math.round(frac * 100) + "%" + (left > 200 ? " \u00b7 " + wordsToMin(left) + " min left" : "");
+    // Fraction-anchored position memory (survives font-size/screen changes)
+    localStorage.setItem(POS_KEY(tid), String(max > 0 ? frac.toFixed(4) : 1));
+  };
+  body.addEventListener("scroll", throttle(syncProgress, 150));
+
+  const scrollTo = (top) => body.scrollTo({ top, behavior: "smooth" });
+  const pageBy = (dir) => {
+    const step = body.clientHeight * 0.92;
+    scrollTo(Math.max(0, Math.min(body.scrollHeight - body.clientHeight, body.scrollTop + dir * step)));
+  };
+
+  // ---- drawers: contents / bookmarks / settings ----
+  const closeDrawer = () => { drawer.hidden = true; drawer.innerHTML = ""; };
+  const renderDrawer = (which) => {
+    if (!drawer.hidden && drawer.dataset.which === which) return closeDrawer();
+    drawer.dataset.which = which;
+    drawer.hidden = false;
+    const soft = t.soft, fg = t.fg;
+    if (which === "contents") {
+      drawer.innerHTML = heads.length
+        ? `<div class="rd-h">Contents</div>` + heads.map((h) =>
+            `<div class="rd-item" data-jump="${h.id}" style="padding-left:${(Number(h.tagName[1]) - 1) * 0.9}rem">${esc(h.txt)}</div>`).join("")
+        : `<div class="rd-h">Contents</div><div class="rd-empty" style="color:${soft}">No headings in this work.</div>`;
+    }
+    if (which === "bookmarks") {
+      const bms = loadBm();
+      drawer.innerHTML = `<div class="rd-h">Bookmarks</div>` +
+        `<div class="rd-item" data-badd="1" style="color:var(--accent);font-weight:600">\u002B Bookmark this spot</div>` +
+        (bms.length ? bms.map((b, i) =>
+          `<div class="rd-item" style="display:flex;justify-content:space-between;gap:.6rem">
+             <span data-bjump="${i}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b.snippet)}</span>
+             <span data-bdel="${i}" style="color:${soft};flex:none">\u2715</span></div>`).join("")
+          : `<div class="rd-empty" style="color:${soft}">No bookmarks yet \u2014 tap the star button while reading to add one at your place.</div>`);
+    }
+    if (which === "settings") {
+      const themeBtns = Object.entries(THEMES).map(([k, th]) =>
+        `<button class="rd-theme${(prefs.theme ?? "paper") === k ? " rd-on" : ""}" data-theme="${k}" title="${k}"
+           style="background:${th.swatch};border:1px solid ${soft};width:2.1rem;height:2.1rem;border-radius:8px;cursor:pointer"></button>`).join("");
+      drawer.innerHTML = `
+        <div class="rd-h">Display</div>
+        <div class="rd-row"><span>Text size</span>
+          <span><button class="ghost" data-act="size-down" style="font:inherit">A\u2212</button>
+          <span style="font-size:${Math.min(fontSize, 20)}px;font-weight:700">&nbsp;${fontSize}&nbsp;</span>
+          <button class="ghost" data-act="size-up" style="font:inherit">A+</button></span></div>
+        <div class="rd-row"><span>Line spacing</span><span>
+          ${[1.5, 1.7, 1.9, 2.1].map(l => `<button class="ghost rd-lh${lineHeight === l ? " rd-on" : ""}" data-lh="${l}" style="font:inherit;font-size:.8rem">${l}</button>`).join("")}</span></div>
+        <div class="rd-row"><span>Page width</span><span>
+          ${[[34, "Narrow"], [42, "Normal"], [52, "Wide"]].map(([w, n]) => `<button class="ghost rd-w${widthRem === w ? " rd-on" : ""}" data-w="${w}" style="font:inherit;font-size:.8rem">${n}</button>`).join("")}</span></div>
+        <div class="rd-row"><span>Typeface</span><span>
+          <button class="ghost rd-font${serif ? " rd-on" : ""}" data-serif="1" style="font:inherit;font-family:Georgia,serif">Serif</button>
+          <button class="ghost rd-font${!serif ? " rd-on" : ""}" data-serif="0" style="font:inherit">Sans</button></span></div>
+        <div class="rd-row"><span>Theme</span><span>${themeBtns}</span></div>`;
+    }
+  };
+
+  // ---- drawer + toolbar wiring ----
+  el.querySelectorAll(".rtool").forEach((b) => (b.onclick = () => renderDrawer(b.dataset.drawer)));
+  drawer.addEventListener("click", (ev) => {
+    const j = ev.target.closest("[data-jump]");
+    if (j) { const h = body.querySelector("#" + j.dataset.jump); closeDrawer();
+      scrollTo(h ? h.offsetTop - 12 : 0); return; }
+    const bj = ev.target.closest("[data-bjump]");
+    if (bj) { const b = loadBm()[Number(bj.dataset.bjump)]; closeDrawer();
+      if (b) body.scrollTop = b.frac * (body.scrollHeight - body.clientHeight); return; }
+    const bd = ev.target.closest("[data-bdel]");
+    if (bd) { const bms = loadBm(); bms.splice(Number(bd.dataset.bdel), 1);
+      localStorage.setItem(bmKey, JSON.stringify(bms)); renderDrawer("bookmarks"); return; }
+    if (ev.target.closest("[data-badd]")) { addBookmarkHere(); renderDrawer("bookmarks"); return; }
+    if (ev.target.dataset.act === "size-up") { const p = loadPrefs(); p.fontSize = Math.min(28, (p.fontSize ?? 18) + 1); savePrefs(p); openReader(el, receipt, plaintext); return; }
+    if (ev.target.dataset.act === "size-down") { const p = loadPrefs(); p.fontSize = Math.max(14, (p.fontSize ?? 18) - 1); savePrefs(p); openReader(el, receipt, plaintext); return; }
+    if (ev.target.dataset.lh) { const p = loadPrefs(); p.lineHeight = Number(ev.target.dataset.lh); savePrefs(p); openReader(el, receipt, plaintext); return; }
+    if (ev.target.dataset.w) { const p = loadPrefs(); p.widthRem = Number(ev.target.dataset.w); savePrefs(p); openReader(el, receipt, plaintext); return; }
+    if (ev.target.dataset.serif !== undefined) { const p = loadPrefs(); p.serif = ev.target.dataset.serif === "1"; savePrefs(p); openReader(el, receipt, plaintext); return; }
+    if (ev.target.dataset.theme) { const p = loadPrefs(); p.theme = ev.target.dataset.theme; savePrefs(p); openReader(el, receipt, plaintext); return; }
+  });
+
+  // ---- bookmark the current spot (star button re-used: drawer toggle + long? no — dedicated quick action) ----
+  const addBookmarkHere = () => {
+    const max = body.scrollHeight - body.clientHeight;
+    const frac = max > 0 ? body.scrollTop / max : 0;
+    // Snippet: nearest paragraph text at viewport top
+    const paras = [...body.children];
+    let snip = receipt.title ?? "";
+    for (const p of paras) { if (p.offsetTop + p.offsetHeight > body.scrollTop) { snip = p.textContent.trim().slice(0, 80); break; } }
+    const bms = loadBm();
+    if (bms.some((b) => Math.abs(b.frac - frac) < 0.002)) return; // already marked
+    bms.push({ frac, snippet: snip, at: new Date().toISOString() });
+    localStorage.setItem(bmKey, JSON.stringify(bms));
+    renderDrawer("bookmarks");
+  };
+
+  // ---- keyboard paging (ereader muscle memory) ----
+  body.tabIndex = 0;
+  body.addEventListener("keydown", (ev) => {
+    if (["ArrowDown", "PageDown", " ", "j"].includes(ev.key)) { ev.preventDefault(); pageBy(1); }
+    if (["ArrowUp", "PageUp", "k"].includes(ev.key)) { ev.preventDefault(); pageBy(-1); }
+    if (ev.key === "Escape") closeDrawer();
+  });
+
+  // ---- tap zones: left/right edges page, center shows bookmarks drawer star? ----
+  // Left/right 18% edges = page turn; tap-to-bookmark is the star button.
+  body.addEventListener("click", (ev) => {
+    const r = body.getBoundingClientRect();
+    const x = ev.clientX - r.left;
+    if (x < r.width * 0.18) pageBy(-1);
+    else if (x > r.width * 0.82) pageBy(1);
+  });
+
+  // toolbar double-duty: star in the title adds a bookmark at current spot
+  const starBtn = el.querySelector('[data-drawer="bookmarks"]');
+  starBtn.title = "Bookmarks";
+
+  // restore position (fraction-anchored) then paint progress
+  if (posFrac !== null) {
+    body.scrollTop = posFrac * (body.scrollHeight - body.clientHeight);
+  }
+  syncProgress();
+  body.focus({ preventScroll: true });
+
+  // expose a quick-add for the toolbar via context: none needed.
+  window.__readerAddBookmark = addBookmarkHere;
 }
 
 // Reader rendering: safe markdown subset. Everything is HTML-escaped FIRST,
