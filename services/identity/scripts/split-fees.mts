@@ -38,6 +38,14 @@ export function computeSweep(
   alreadySweptUnits: bigint,
   minDeltaUnits: bigint = 1_000_000n, // $1.00 — don't sweep dust
 ) {
+  // RETENTION-FLOOR OPTION (encoded for when revenue justifies it): keep a
+  // minimum buffer in the expenses wallet to absorb payment-error make-rights
+  // (terms: "if a purchase fails or double-charges, we make it right" — the
+  // duplicate lands 95% with the creator, unrecoverable, so honoring it costs
+  // the platform the make-good). Implementation when needed: before sweeping,
+  // subtract a RETAIN_FLOOR_UNITS constant from the sweepable delta so the
+  // expenses wallet never drains below the floor. Not active at current
+  // revenue — the 20% retained share IS the buffer until volume says otherwise.
   const delta = balanceUnits - alreadySweptUnits;
   if (delta < minDeltaUnits) return null;
   const taxes = (delta * 30n) / 100n;
