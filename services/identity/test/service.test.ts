@@ -767,3 +767,88 @@ it("rejects an unverified email at the escrow gate, then admits it after the cod
   });
   expect(r.status).toBe(200);
 });
+
+
+describe("creator self-view", () => {
+  let mkdirSync: typeof import("node:fs").mkdirSync;
+  let wf: typeof import("node:fs").writeFileSync;
+  const join = (p: string, ...rest: string[]) => [p, ...rest].join("/");
+
+  beforeAll(async () => {
+    ({ mkdirSync, writeFileSync: wf } = await import("node:fs"));
+    // Fixture: one title whose creator is `account`, with a real envelope +
+    // vault (content key in the vault — the wrapping-oracle architecture).
+    const seed = new Uint8Array(32).fill(9);
+    const contentKey = new Uint8Array(32).fill(7);
+    const nonce = new Uint8Array(12).fill(1);
+    const salt = new Uint8Array(32).fill(2);
+    const ciphertext = new Uint8Array(64).fill(3);
+    mkdirSync(join(TEST_DATA, "titles", "view-a"), { recursive: true });
+    wf(join(TEST_DATA, "titles", "view-a", "envelope.json"),
+      JSON.stringify({ v: 1, nonce: Buffer.from(nonce).toString("base64"),
+        salt: Buffer.from(salt).toString("base64"),
+        ciphertext: Buffer.from(ciphertext).toString("base64") }));
+    wf(join(TEST_DATA, "titles", "view-a", "vault.json"),
+      JSON.stringify({ v: 1, title: "Viewable", mediaType: "book",
+        contentKeyBase64: Buffer.from(contentKey).toString("base64"),
+        license: { contentHashSha256: "a".repeat(64) } }));
+    const cat = JSON.parse(readFileSync(join(TEST_DATA, "catalog.json"), "utf8"));
+    cat.titles.push({ id: "view-a", title: "Viewable", blurb: "b", priceUsd: 4,
+      mediaType: "book", creatorAddress: account.address,
+      payoutAddress: account.address,
+      envelopePath: "titles/view-a/envelope.json",
+      vaultPath: "titles/view-a/vault.json" });
+    wf(join(TEST_DATA, "catalog.json"), JSON.stringify(cat));
+    void seed;
+  });
+
+  const viewMsg = (titleId: string, win = Math.floor(Date.now() / 86400000)) =>
+    ["frehold-view", "v1", titleId, String(win)].join(":");
+
+  it("rejects unsigned requests", async () => {
+    const { status } = await req("POST", "/api/creator/view/view-a",
+      { publicKeyBase64: "", creatorAddress: account.address, sig: "", msg: "" });
+    expect(status).toBe(401);
+  });
+
+  it("rejects a signature by someone else (not the creator)", async () => {
+    const stranger = privateKeyToAccount(("0x" + "77".repeat(32)) as `0x${string}`);
+    const m = viewMsg("view-a");
+    const { status } = await req("POST", "/api/creator/view/view-a",
+      { publicKeyBase64: "AAAA", creatorAddress: stranger.address,
+        sig: await stranger.signMessage({ message: m }), msg: m });
+    expect(status).toBe(403);
+  });
+
+  it("rejects stale signatures (old day window)", async () => {
+    const m = viewMsg("view-a", Math.floor(Date.now() / 86400000) - 5);
+    const { status } = await req("POST", "/api/creator/view/view-a",
+      { publicKeyBase64: "AAAA", creatorAddress: account.address,
+        sig: await account.signMessage({ message: m }), msg: m });
+    expect(status).toBe(410);
+  });
+
+  it("rejects a message naming a different title", async () => {
+    const m = viewMsg("view-b");
+    const { status } = await req("POST", "/api/creator/view/view-a",
+      { publicKeyBase64: "AAAA", creatorAddress: account.address,
+        sig: await account.signMessage({ message: m }), msg: m });
+    expect(status).toBe(422);
+  });
+
+  it("creator can view: returns a wrap for their key + the envelope", async () => {
+    const pub = x25519.getPublicKey(new Uint8Array(32).fill(5));
+    const m = viewMsg("view-a");
+    const { status, json } = await req("POST", "/api/creator/view/view-a",
+      { publicKeyBase64: Buffer.from(pub).toString("base64"),
+        creatorAddress: account.address,
+        sig: await account.signMessage({ message: m }), msg: m });
+    expect(status).toBe(200);
+    expect(json.titleId).toBe("view-a");
+    expect(json.mediaType).toBe("book");
+    expect(json.wrappedContentKey.ephemeralPublicKey).toBeTruthy();
+    expect(json.wrappedContentKey.wrapped).toBeTruthy();
+    expect(json.envelope.ciphertext).toBeTruthy();
+    expect(json.license.contentHashSha256).toBe("a".repeat(64));
+  });
+});

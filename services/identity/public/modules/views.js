@@ -660,6 +660,7 @@ async function studioTitles() {
           <span>$${t.priceUsd.toFixed(2)} · live on the store</span></div>
         <div class="rowbtns">
           <button class="primary" onclick="window.editUI('${t.id}')">Edit</button>
+          <button class="ghost" onclick="window.viewOwn('${t.id}')" title="Open your own work — no purchase, no library entry">View</button>
           <button class="ghost" onclick="window.creatorPage('${(t.creatorAddress ?? state.walletAddr).toLowerCase()}')">Public page</button>
         </div>
       </div>`).join("");

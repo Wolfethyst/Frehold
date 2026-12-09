@@ -1329,6 +1329,61 @@ async function creatorMeta(addr: string): Promise<{ name: string | null; tagline
 const isAuthorizedCreator = (addr: string, list: string[]) =>
   list.map((a) => a.toLowerCase()).includes(addr.toLowerCase());
 
+// ---- Creator self-view: open your own published work without buying it ----
+// The vault is the wrapping oracle (custodial content key — see vault.json);
+// creatorship is proven by a wallet signature over a day-windowed message,
+// mirroring buyGate. The key is wrapped FOR THE REQUESTING KEYPAIR on demand:
+// works on any machine (keypair derives from the wallet), needs no publish-time
+// change, no backfill for pre-existing titles, and mints nothing.
+app.post("/api/creator/view/:titleId", async (c) => {
+  const { publicKeyBase64, creatorAddress, sig, msg } = await c.req.json<{
+    publicKeyBase64: string; creatorAddress: string; sig: string; msg: string;
+  }>();
+  if (!/^0x[0-9a-f]{40}$/.test((creatorAddress ?? "").toLowerCase()))
+    return c.json({ error: "valid wallet address required" }, 422);
+  if (!sig || !msg)
+    return c.json({ error: "signature required — connect your wallet", needSign: true }, 401);
+  try {
+    const recovered = await recoverMessageAddress({ message: msg, signature: sig });
+    if (recovered.toLowerCase() !== creatorAddress.toLowerCase())
+      return c.json({ error: "signature does not match creator" }, 401);
+    // frehold-view:v1:<titleId>:<dayWindow> — ties the proof to this work + day
+    const parts = msg.split(":");
+    if (parts.length !== 4 || parts[0] !== "frehold-view" || parts[1] !== "v1"
+      || parts[2] !== c.req.param("titleId"))
+      return c.json({ error: "bad view message" }, 422);
+    const dayWin = Math.floor(Date.now() / 86_400_000);
+    const win = Number(parts[3]);
+    if (win !== dayWin && win !== dayWin - 1)
+      return c.json({ error: "stale signature" }, 410);
+  } catch { return c.json({ error: "bad signature" }, 401); }
+  const cat = await catalog();
+  const title = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
+  if (!title || !title.vaultPath) return c.json({ error: "no such title" }, 404);
+  if ((title.creatorAddress ?? "").toLowerCase() !== creatorAddress.toLowerCase())
+    return c.json({ error: "not your work" }, 403);
+  let vault: any;
+  try { vault = JSON.parse(await rf(resolvePath(DATA_ROOT, title.vaultPath), "utf8")); }
+  catch { return c.json({ error: "vault unavailable" }, 503); }
+  const wrapped = wrapContentKeyFor(b64(vault.contentKeyBase64), b64(publicKeyBase64));
+  // Envelope: same bytes the buyer endpoint serves (local mirror; Arweave is
+  // the permanent copy). Inlined — four lines, no helper needed.
+  let envJson: any;
+  try { envJson = JSON.parse(await rf(resolvePath(DATA_ROOT, title.envelopePath), "utf8")); }
+  catch { return c.json({ error: "envelope unavailable" }, 503); }
+  return c.json({
+    v: 1, titleId: title.id, title: vault.title,
+    mediaType: vault.mediaType ?? title.mediaType ?? "book",
+    license: vault.license,
+    wrappedContentKey: {
+      ephemeralPublicKey: bufToB64(wrapped.ephemeralPublicKey),
+      nonce: bufToB64(wrapped.nonce),
+      wrapped: bufToB64(wrapped.wrapped),
+    },
+    envelope: { nonce: envJson.nonce, salt: envJson.salt, ciphertext: envJson.ciphertext },
+  });
+});
+
 app.post("/api/creator/upload", async (c) => {
   const form = await c.req.formData();
   const file = form.get("file") as File | null;

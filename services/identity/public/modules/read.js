@@ -54,4 +54,51 @@ export async function read(idx) {
   } catch (e) { msg("Could not read: " + e.message); }
 }
 
+
+// ---- Creator self-view: open your own published work without buying it ----
+// Creatorship is proven by a wallet signature over frehold-view:v1:<id>:<day>;
+// the server wraps the content key for OUR keypair, and the same reader/player
+// used by buyers renders the result. Mints nothing; adds no library entry.
+export async function viewOwn(titleId) {
+  const el = document.getElementById("view-library");
+  try {
+    await ensureKeyPair();
+    const addr = await connectWallet();
+    msg("Opening your work — confirm the signature in your wallet (check the Tangem app if prompted)…", true);
+    const dayWin = Math.floor(Date.now() / 86_400_000);
+    const vmsg = `frehold-view:v1:${titleId}:${dayWin}`;
+    const sig = await requestWithTimeout(state.provider, "personal_sign", [vmsg, addr], 60000,
+      "confirmation");
+    msg("Fetching your copy…", true);
+    const r = await fetch(api("/api/creator/view/" + encodeURIComponent(titleId)), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        publicKeyBase64: btoa(String.fromCharCode(...state.keypair.publicKey)),
+        creatorAddress: addr, sig, msg: vmsg }),
+    });
+    const j = await r.json();
+    if (!r.ok) { msg("Could not open: " + (j.error ?? r.status)); return; }
+    const V = await verifier();
+    // Creator path: no buyer signature exists — decrypt directly with our
+    // keypair, then check the plaintext against the license's content hash.
+    const plaintext = await V.decryptContentKey(state.keypair.secret, {
+      ephemeralPublicKey: b64d(j.wrappedContentKey.ephemeralPublicKey),
+      nonce: b64d(j.wrappedContentKey.nonce),
+      wrapped: b64d(j.wrappedContentKey.wrapped) }, {
+      nonce: b64d(j.envelope.nonce), salt: b64d(j.envelope.salt),
+      ciphertext: b64d(j.envelope.ciphertext) });
+    if (!await V.verifyIntegrity(plaintext, j.license))
+      throw new Error("integrity check failed — envelope does not match this work");
+    msg("Verified. Opening…", true);
+    const receipt = { titleId: j.titleId, title: j.title, mediaType: j.mediaType, license: j.license };
+    if ((j.mediaType ?? "book") === "music" || j.mediaType === "video") {
+      await openMediaPlayer(el, receipt, plaintext);
+    } else {
+      await openReader(el, receipt, plaintext);
+    }
+    msg("");
+  } catch (e) { msg("Could not open: " + e.message); }
+}
+window.viewOwn = viewOwn;
+
 export const renderLibraryAsync = () => show("library");
