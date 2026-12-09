@@ -8,6 +8,7 @@ import { connectWallet, requestWithTimeout } from "./wallet.js";
 import { ensureKeyPair } from "./keys.js";
 import { show, saveReceipt, downloadReceipt } from "./views.js";
 import { gaslessPay, walletIsInvisible } from "./gasless.js";
+import { euConsentCheckbox, euSessionConsent, EU_CONSENT_VERSION } from "./helpers.js";
 import { ensureFunds } from "./funds.js";
 
 
@@ -123,6 +124,44 @@ async function pollIntent(intentId) {
 // ONE signature covering the whole cart → per-title /api/purchase calls
 // each carrying that same signature. Money never pools; the buyer's wallet
 // pays the creators directly and the signature proves intent to buy.
+
+// EU instant-supply consent gate. BLOCKING: resolves true only when the
+// buyer ticked the box (remembered for the session). Shown to EVERY buyer,
+// everywhere — geodetection is unreliable and one unwaived EU sale is worse
+// than one extra click.
+async function requireEuConsent() {
+  if (euSessionConsent()) return true;
+  const panel = document.getElementById("checkout-status") ?? document.body;
+  const holder = document.createElement("div");
+  holder.id = "eu-consent-holder";
+  holder.style.cssText = "margin-top:.8rem;max-width:34rem;margin-left:auto;margin-right:auto";
+  const { checkbox } = euConsentCheckbox(holder);
+  panel.appendChild(holder);
+  checkbox.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  const proceedBtn = document.createElement("button");
+  proceedBtn.textContent = "Continue to payment";
+  proceedBtn.disabled = true;
+  proceedBtn.style.cssText = "font:inherit;background:var(--accent);color:var(--paper);border:1px solid var(--accent);border-radius:8px;padding:.7rem 1.6rem;cursor:not-allowed;font-weight:600;opacity:.5;margin-top:.8rem";
+  holder.appendChild(proceedBtn);
+  return await new Promise((resolve) => {
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) {
+        proceedBtn.disabled = false;
+        proceedBtn.style.cursor = "pointer";
+        proceedBtn.style.opacity = "1";
+      } else {
+        proceedBtn.disabled = true;
+        proceedBtn.style.cursor = "not-allowed";
+        proceedBtn.style.opacity = ".5";
+      }
+    });
+    proceedBtn.addEventListener("click", () => {
+      holder.remove();
+      resolve(true);
+    });
+  });
+}
+
 export async function checkoutCart() {
   try {
     const ids = getCart();
@@ -148,10 +187,16 @@ export async function checkoutCart() {
       : "Setting up your secure library…");
     await ensureKeyPair();
 
+    // EU consent (blocking): instant-supply waiver before any payment.
+    checkoutStatus(extWalletBanner() + "One final confirmation before payment…");
+    const euOk = await requireEuConsent();
+    if (!euOk) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
+    window.__freholdEuConsent = { version: EU_CONSENT_VERSION, at: new Date().toISOString() };
+
     // 1. One intent covering all cart titles.
     const ir = await fetch(api("/api/payments/intent"), {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ titleIds: ids, buyerAddress: addr }),
+      body: JSON.stringify({ titleIds: ids, buyerAddress: addr, euConsent: window.__freholdEuConsent ?? null }),
     });
     if (!ir.ok) { msg("Checkout failed: " + (await ir.text())); return; }
     const intent = await ir.json();
@@ -238,10 +283,16 @@ export async function buyWithPayment(titleId) {
       : "Setting up your secure library…");
     await ensureKeyPair();
 
+    // EU consent (blocking): instant-supply waiver before any payment.
+    checkoutStatus(extWalletBanner() + "One final confirmation before payment…");
+    const euOk = await requireEuConsent();
+    if (!euOk) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
+    window.__freholdEuConsent = { version: EU_CONSENT_VERSION, at: new Date().toISOString() };
+
     // 1. Intent: server computes the split and returns pay-to addresses.
     const ir = await fetch(api("/api/payments/intent"), {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ titleId, buyerAddress: addr }),
+      body: JSON.stringify({ titleId, buyerAddress: addr, euConsent: window.__freholdEuConsent ?? null }),
     });
     if (!ir.ok) { msg("Checkout failed: " + (await ir.text())); return; }
     const intent = await ir.json();
@@ -334,9 +385,15 @@ export async function buyCollection(collectionId) {
       ? extWalletBanner() + "One more confirmation in your wallet sets up your library encryption. It cannot move funds."
       : "Setting up your secure library…");
     await ensureKeyPair();
+
+    // EU consent (blocking): instant-supply waiver before any payment.
+    checkoutStatus(extWalletBanner() + "One final confirmation before payment…");
+    const euOk = await requireEuConsent();
+    if (!euOk) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
+    window.__freholdEuConsent = { version: EU_CONSENT_VERSION, at: new Date().toISOString() };
     const ir = await fetch(api("/api/payments/intent"), {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ collectionId, buyerAddress: addr }),
+      body: JSON.stringify({ collectionId, buyerAddress: addr, euConsent: window.__freholdEuConsent ?? null }),
     });
     if (!ir.ok) { msg("Checkout failed: " + (await ir.text())); return; }
     const intent = await ir.json();

@@ -374,7 +374,7 @@ function feeDestination(): `0x${string}` | null {
 // payment instructions (who to pay, how much, on what chain). No funds move.
 app.post("/api/payments/intent", async (c) => {
   const body = await c.req.json<{ titleId?: string; titleIds?: string[];
-    buyerAddress: `0x${string}`; collectionId?: string }>();
+    buyerAddress: `0x${string}`; collectionId?: string; euConsent?: { version?: string } }>();
   const buyerAddress = body.buyerAddress;
   const cat = await catalog();
 
@@ -454,6 +454,11 @@ app.post("/api/payments/intent", async (c) => {
     totalUnits: (split.creator + split.fee).toString(),
     status: "pending", createdAt, expiresAt: createdAt + PAYMENT_INTENT_TTL_MS,
     txHash: null, paidUnits: null,
+    // EU withdrawal-right waiver evidence (CRD art. 16(m)): buyer expressly
+    // consented to instant supply BEFORE the sale; receipt carries proof.
+    euConsent: body.euConsent?.version
+      ? { version: body.euConsent.version, at: new Date().toISOString() }
+      : null,
   };
   p.intents.push(intent);
   await savePayments(p);

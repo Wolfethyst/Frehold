@@ -310,3 +310,31 @@ export function renderCartBadge() {
   el.textContent = n ? String(n) : "";
   el.style.display = n ? "" : "none";
 }
+
+// ---- EU digital-content consent (Consumer Rights Directive exception) ----
+// The 14-day EU withdrawal right doesn't apply only if the buyer EXPRESSLY
+// consented, BEFORE the sale, to instant supply. So: unchecked box blocks
+// payment; ticking it records consent + evidence text on the payment intent.
+export const EU_CONSENT_TEXT =
+  "Start my download immediately — I understand I'll get instant permanent " +
+  "access and waive my 14-day EU right of withdrawal for this purchase.";
+export const EU_CONSENT_VERSION = "eu-consent-v1-2026-12-09";
+let euConsentedThisSession = false;
+
+export function euSessionConsent() { return euConsentedThisSession; }
+
+// Renders into `container` a labelled checkbox. Returns { wrapper, checkbox }.
+export function euConsentCheckbox(container) {
+  const wrap = document.createElement("label");
+  wrap.style.cssText = "display:flex;gap:.7rem;align-items:flex-start;text-align:left;" +
+    "background:var(--surface-2,var(--paper));border:1px solid var(--border);" +
+    "border-radius:10px;padding:.8rem .9rem;cursor:pointer;font-size:.82rem;line-height:1.5";
+  wrap.innerHTML =
+    `<input type="checkbox" id="eu-consent-box" style="margin-top:.15rem;accent-color:var(--accent);width:1.05rem;height:1.05rem;flex:none">
+     <span>${EU_CONSENT_TEXT} <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--accent)">Details</a></span>`;
+  container.appendChild(wrap);
+  const box = wrap.querySelector("#eu-consent-box");
+  if (euConsentedThisSession) box.checked = true;
+  box.addEventListener("change", () => { euConsentedThisSession = box.checked; });
+  return { wrapper: wrap, checkbox: box };
+}
