@@ -72,9 +72,9 @@ export async function viewOwn(titleId) {
     if (sess) {
       sig = sess.sig; vmsg = sess.msg;
     } else {
-      msg("Confirm the signature in your wallet (check the Tangem app if prompted)…", true);
+      msg("One quick confirmation unlocks all your works for today (check the Tangem app if prompted)…", true);
       const dayWin = Math.floor(Date.now() / 86_400_000);
-      vmsg = `frehold-view:v1:${titleId}:${dayWin}`;
+      vmsg = `frehold-view:v1:all:${dayWin}`;
       sig = await requestWithTimeout(state.provider, "personal_sign", [vmsg, addr], 60000,
         "confirmation");
     }
