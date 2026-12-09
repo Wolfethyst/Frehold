@@ -2375,14 +2375,39 @@ app.post("/api/ops/feedback/status", async (c) => {
 
 app.post("/api/ops/delist", async (c) => {
   if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
-  const { titleId, reason } = await c.req.json<{ titleId: string; reason?: string }>();
+  const { titleId, reason, dmca } = await c.req.json<{
+    titleId: string; reason?: string; dmca?: {
+      complainantEmail?: string; noticeText?: string; counterDeadline?: string;
+    };
+  }>();
   const cat = await catalog();
   const t = cat.titles.find((x: any) => x.id === titleId);
   if (!t) return c.json({ error: "no such title" }, 404);
+  // DMCA mode: archive the notice as evidence + track repeat infringers.
+  // §512(c)(3) compliance: keep the notice, record when/why, track strikes.
+  if (dmca) {
+    const p = resolvePath(DATA_ROOT, "dmca-notices.json");
+    let db: any;
+    try { db = JSON.parse(await rf(p, "utf8")); } catch { db = { v: 1, notices: [], strikes: {} }; }
+    db.notices.push({
+      id: "dmca-" + Date.now().toString(36),
+      titleId,
+      complainantEmail: dmca.complainantEmail ?? null,
+      noticeText: dmca.noticeText ?? null,
+      receivedAt: new Date().toISOString(),
+      action: "delisted",
+      counterWindowEnds: dmca.counterDeadline
+        ?? new Date(Date.now() + 14 * 86400_000).toISOString(),
+    });
+    const creator = String(t.creatorAddress ?? "").toLowerCase();
+    db.strikes[creator] = (db.strikes[creator] ?? 0) + 1;
+    await wf(p, JSON.stringify(db, null, 2));
+  }
   if (!t.delisted) {
     t.delisted = true;
     t.delistedAt = new Date().toISOString();
     if (reason) t.delistReason = reason;
+    if (dmca) t.delistReason = "dmca";
     await saveCatalog(cat);
   }
   return c.json({ ok: true, titleId, delisted: true,
