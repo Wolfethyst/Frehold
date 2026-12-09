@@ -1,6 +1,7 @@
 // Reading: local ownership proof + decrypt. NO PHONE HOME, ever — verification
 // happens in the buyer's browser against the receipt's license record.
 import { msg, b64d, verifier, escapeHtml, api} from "./helpers.js?v={{BUILD_STAMP}}";
+import { acquireSession } from "./followsync.js?v={{BUILD_STAMP}}";
 import { state, sessionProofValid, saveSessionProof, SESSION_PROOF } from "./state.js?v={{BUILD_STAMP}}";
 import { connectWallet, requestWithTimeout } from "./wallet.js?v={{BUILD_STAMP}}";
 import { show } from "./views.js?v={{BUILD_STAMP}}";
@@ -64,11 +65,19 @@ export async function viewOwn(titleId) {
   try {
     await ensureKeyPair();
     const addr = await connectWallet();
-    msg("Opening your work — confirm the signature in your wallet (check the Tangem app if prompted)…", true);
-    const dayWin = Math.floor(Date.now() / 86_400_000);
-    const vmsg = `frehold-view:v1:${titleId}:${dayWin}`;
-    const sig = await requestWithTimeout(state.provider, "personal_sign", [vmsg, addr], 60000,
-      "confirmation");
+    // Signed in recently? The cached session proof covers creator actions —
+    // viewing your own work shouldn't demand a fresh signature every day.
+    let sig, vmsg;
+    const sess = await acquireSession(addr);
+    if (sess) {
+      sig = sess.sig; vmsg = sess.msg;
+    } else {
+      msg("Confirm the signature in your wallet (check the Tangem app if prompted)…", true);
+      const dayWin = Math.floor(Date.now() / 86_400_000);
+      vmsg = `frehold-view:v1:${titleId}:${dayWin}`;
+      sig = await requestWithTimeout(state.provider, "personal_sign", [vmsg, addr], 60000,
+        "confirmation");
+    }
     msg("Fetching your copy…", true);
     const r = await fetch(api("/api/creator/view/" + encodeURIComponent(titleId)), {
       method: "POST", headers: { "content-type": "application/json" },

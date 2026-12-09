@@ -294,7 +294,7 @@ export async function renderAccount() {
         <p>Want to move to your own wallet — a browser extension, Tangem, or anything else? Your purchases travel with you: they're tied to your Frehold keys, not this wallet. Connecting a new wallet here keeps your library and migrates your account.</p>
         <button class="ghost" id="btn-switch-wallet">Switch to another wallet…</button>
         <p class="hint" id="switch-result" style="display:none"></p>
-      </div>>
+      </div>
       <div class="statcard"><div class="statcard-head">Keys &amp; backup (this device)</div>
         <p>A backup file restores your whole library on any device. Just remember: anyone who has it can open everything you own, so keep it somewhere safe.</p>
         <div style="margin-top:.8rem;display:flex;gap:.7rem;flex-wrap:wrap">

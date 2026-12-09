@@ -1341,21 +1341,29 @@ app.post("/api/creator/view/:titleId", async (c) => {
   }>();
   if (!/^0x[0-9a-f]{40}$/.test((creatorAddress ?? "").toLowerCase()))
     return c.json({ error: "valid wallet address required" }, 422);
+  // TWO acceptable credentials, either suffices:
+  // 1) Creator session proof (frehold-session:v1:<addr>:<expiry>) — "signed in
+  //    recently" is enough, matching every other creator action. Preferred.
+  // 2) Fresh per-title day-signature (frehold-view:v1:<titleId>:<day>) — fallback
+  //    for a cold session; ties the proof to this specific work.
   if (!sig || !msg)
     return c.json({ error: "signature required — connect your wallet", needSign: true }, 401);
+  const sessionOk = await verifySessionProof(creatorAddress, sig, msg);
   try {
     const recovered = await recoverMessageAddress({ message: msg, signature: sig });
     if (recovered.toLowerCase() !== creatorAddress.toLowerCase())
       return c.json({ error: "signature does not match creator" }, 401);
-    // frehold-view:v1:<titleId>:<dayWindow> — ties the proof to this work + day
-    const parts = msg.split(":");
-    if (parts.length !== 4 || parts[0] !== "frehold-view" || parts[1] !== "v1"
-      || parts[2] !== c.req.param("titleId"))
-      return c.json({ error: "bad view message" }, 422);
-    const dayWin = Math.floor(Date.now() / 86_400_000);
-    const win = Number(parts[3]);
-    if (win !== dayWin && win !== dayWin - 1)
-      return c.json({ error: "stale signature" }, 410);
+    if (!sessionOk) {
+      // frehold-view:v1:<titleId>:<dayWindow> — ties the proof to this work + day
+      const parts = msg.split(":");
+      if (parts.length !== 4 || parts[0] !== "frehold-view" || parts[1] !== "v1"
+        || parts[2] !== c.req.param("titleId"))
+        return c.json({ error: "bad view message" }, 422);
+      const dayWin = Math.floor(Date.now() / 86_400_000);
+      const win = Number(parts[3]);
+      if (win !== dayWin && win !== dayWin - 1)
+        return c.json({ error: "stale signature" }, 410);
+    }
   } catch { return c.json({ error: "bad signature" }, 401); }
   const cat = await catalog();
   const title = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
