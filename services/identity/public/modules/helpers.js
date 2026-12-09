@@ -24,7 +24,11 @@ export const initial = (t) => (t.trim()[0] || "?").toUpperCase();
 export const b64e = (u8) => btoa(String.fromCharCode(...u8));
 export const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 export function escapeHtml(t) {
-  return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  // Audit 2026-12-09 (tightening): quotes now escaped too — titles land in
+  // alt="..." / title="..." attributes, and a crafted title with a quote
+  // could break out of the attribute context.
+  return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+    .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 }
 
 // Lazy module loaders (bundled locally — no CDN, self-contained)

@@ -789,7 +789,7 @@ it("rejects an unverified email at the escrow gate, then admits it after the cod
   // unverified -> 403 betaGate
   let r = await app.request("/api/wallet/escrow", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, blob: { x: 1 }, checkString: "probe" }),
+    body: JSON.stringify({ email, blob: { x: 1 }, checkString: "probe-probe-probe" }),
   });
   expect(r.status).toBe(403);
   expect((await r.json()).betaGate).toBe(true);
@@ -816,7 +816,7 @@ it("rejects an unverified email at the escrow gate, then admits it after the cod
   // verified -> escrow save passes
   r = await app.request("/api/wallet/escrow", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, blob: { x: 1 }, checkString: "probe" }),
+    body: JSON.stringify({ email, blob: { x: 1 }, checkString: "probe-probe-probe" }),
   });
   expect(r.status).toBe(200);
 });

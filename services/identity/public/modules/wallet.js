@@ -226,6 +226,10 @@ export async function emailDoorGo() {
   const email = document.getElementById("email-input").value.trim();
   const pin = document.getElementById("pin-input").value;
   if (!email || !pin) { hint.textContent = "Both email and PIN are needed."; return; }
+  // Audit 2026-12-09 (tightening): short PINs are offline-crackable against
+  // the escrow blob (10k guesses for 4 digits). Friendly client-side rule;
+  // the server independently refuses degenerate check strings.
+  if (pin.length < 8) { hint.textContent = "PIN needs at least 8 characters — a memorable phrase works great (it guards your whole account)."; return; }
   try {
     hint.textContent = "Checking…";
     let existing = null;

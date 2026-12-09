@@ -1299,6 +1299,12 @@ app.post("/api/wallet/escrow", async (c) => {
     return c.json({ error: "this email isn\u2019t beta-verified yet", betaGate: true }, 403);
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !blob || !checkString)
     return c.json({ error: "email, blob, checkString required" }, 400);
+  // Audit 2026-12-09 (tightening): 600k PBKDF2 is only real protection if the
+  // PIN isn't trivially guessable. The CLIENT enforces the friendly rule
+  // (>=8 chars) but the server refuses degenerate ones regardless — a 4-digit
+  // PIN is 10k offline guesses against a stolen blob.
+  if (String(checkString).length < 6)
+    return c.json({ error: "PIN too short — use at least 8 characters (a phrase is fine)" }, 422);
   const p = escrowPath(email);
   await mkdir(resolvePath(DATA_ROOT, "escrow"), { recursive: true });
   if (existsSync(p)) {
@@ -1312,12 +1318,35 @@ app.post("/api/wallet/escrow", async (c) => {
 });
 
 // Fetch the escrowed blob by email (ciphertext only — useless without PIN).
+// Audit 2026-12-09 (tightening): this route used to hand the sealed blob to
+// anyone who knew the email, unthrottled. Defense in depth for an offline-
+// crackable PIN blob: (1) only beta-verified emails resolve (others look
+// identical to "no wallet" — no existence oracle for non-users), (2) hard
+// IP rate limit (the KDF is the real defense; this removes the firehose),
+// (3) global per-email throttle (slows targeted attacks).
 app.get("/api/wallet/escrow/:email", async (c) => {
-  const p = escrowPath(decodeURIComponent(c.req.param("email")));
+  const email = decodeURIComponent(c.req.param("email"));
+  const ip = c.req.header("fly-client-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0]?.trim()
+    ?? c.req.header("cf-connecting-ip") ?? "unknown";
+  const now = Date.now();
+  const win = Math.floor(now / 60_000);
+  const ipKey = "escrow-ip-" + win + "-" + ip;
+  const emKey = "escrow-em-" + win + "-" + email.toLowerCase();
+  escrowCounts.set(ipKey, (escrowCounts.get(ipKey) ?? 0) + 1);
+  escrowCounts.set(emKey, (escrowCounts.get(emKey) ?? 0) + 1);
+  if ((escrowCounts.get(ipKey) ?? 0) > 8 || (escrowCounts.get(emKey) ?? 0) > 3)
+    return c.json({ error: "too many attempts — wait a minute" }, 429);
+  // Prune old windows occasionally (cheap; Map stays tiny).
+  if (escrowCounts.size > 5000) for (const k of [...escrowCounts.keys()])
+    if (k.startsWith("escrow-") && Number(k.split("-")[2]) < win - 2) escrowCounts.delete(k);
+  if (!(await betaEmailVerified(email)))
+    return c.json({ error: "no wallet for this email" }, 404); // uniform 404 — no oracle
+  const p = escrowPath(email);
   if (!existsSync(p)) return c.json({ error: "no wallet for this email" }, 404);
   const j = JSON.parse(await rf(p, "utf8"));
   return c.json({ ok: true, blob: j.blob, checkString: j.checkString });
 });
+const escrowCounts = new Map<string, number>();
 
 // ---- CREATOR DASHBOARD (Phase 1: operator-authorized creators) --------------
 // Creator publishes from the browser: uploads file, server encrypts, catalog
