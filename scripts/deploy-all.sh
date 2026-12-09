@@ -57,6 +57,10 @@ echo "═══ [2/5] Fly (image wait + deploy + byte verify) ═══"
   || FAIL "Fly deploy failed"
 
 echo "═══ [3/5] Arweave storefront (x402 upload + manifest + ArNS Set-Record) ═══"
+# NOTE: the storefront deploy covers frehold.ar.io. The OPS DASHBOARD is a
+# SEPARATE single-item deploy to the 'ops' ANT undername (ops_frehold.ar.io)
+# — a drift incident (2026-12-08) happened precisely because this was
+# forgotten. It deploys in lockstep below, and parity checks BOTH arns URLs.
 cd services/identity
 AR_OUT="$(timeout 240 env FREHOLD_DEPLOY_STOREFRONT=1 npx tsx --env-file=.env src/server.ts 2>&1)" \
   || FAIL "Arweave storefront run failed. Output tail: $(echo "$AR_OUT" | tail -5)"
@@ -75,18 +79,41 @@ for i in $(seq 1 12); do
 done
 [[ -n "$RESOLVED" ]] || FAIL "ArNS did not resolve to the new manifest within 4 minutes. Manifest $MANIFEST_TXID may still propagate — check https://frehold.ar.io/ manually before retrying."
 
-echo "═══ [5/5] Parity check: both surfaces must serve identical bytes ═══"
-# Fingerprint a content file that changes per deploy: index.html build stamp
+echo "═══ [3b/5] Ops dashboard undername (ops_frehold.ar.io) — the third surface ═══"
+OPS_OUT="$(cd services/identity && timeout 240 env FREHOLD_DEPLOY_OPS=1 npx tsx --env-file=.env src/server.ts 2>&1)" \
+  || FAIL "ops undername deploy failed. Tail: $(echo "$OPS_OUT" | tail -5)"
+OPS_TXID="$(echo "$OPS_OUT" | grep -oE 'OPS PAGE TXID: [A-Za-z0-9_-]+' | head -1 | cut -d' ' -f4)"
+[[ -n "$OPS_TXID" ]] || FAIL "no OPS PAGE TXID in deploy output. Tail: $(echo "$OPS_OUT" | tail -5)"
+echo "    ops page txid: $OPS_TXID"
+OPS_RESOLVED=""
+for i in $(seq 1 12); do
+  sleep 20
+  ORID="$(curl -sI --max-time 15 "https://ops_frehold.ar.io/ops.html" | grep -i 'x-arns-resolved-id' | head -1 | tr -d '\r' | awk '{print $2}')"
+  echo "    ops poll $i: resolved -> ${ORID:-none}"
+  if [[ "$ORID" == "$OPS_TXID" ]]; then OPS_RESOLVED="$ORID"; break; fi
+done
+[[ -n "$OPS_RESOLVED" ]] || FAIL "ops undername did not resolve to $OPS_TXID within 4 minutes."
+
+echo "═══ [5/5] Parity check: all THREE surfaces must match ═══"
+# index.html parity: Fly vs storefront undername
 FLY_FP="$(curl -s --max-time 15 "https://frehold.fly.dev/index.html" | md5sum | cut -d' ' -f1)"
 ARW_FP="$(curl -s --max-time 15 "https://frehold.ar.io/index.html?cb=$(date +%s)" | md5sum | cut -d' ' -f1)"
-echo "    Fly index.html  md5: $FLY_FP"
-echo "    Arweave index.html md5: $ARW_FP"
+echo "    Fly index.html       md5: $FLY_FP"
+echo "    Arweave index.html   md5: $ARW_FP"
 if [[ "$FLY_FP" != "$ARW_FP" ]]; then
-  FAIL "PARITY BROKEN: Fly and Arweave serve different index.html bytes. Diff and re-run."
+  FAIL "PARITY BROKEN: Fly and frehold.ar.io serve different index.html bytes. Diff and re-run."
+fi
+# ops.html parity: Fly copy vs the ops undername copy
+FLY_OPS="$(curl -s --max-time 15 "https://frehold.fly.dev/ops.html" | md5sum | cut -d' ' -f1)"
+OPS_FP="$(curl -s --max-time 15 "https://ops_frehold.ar.io/ops.html" | md5sum | cut -d' ' -f1)"
+echo "    Fly ops.html         md5: $FLY_OPS"
+echo "    ops_frehold ops.html md5: $OPS_FP"
+if [[ "$FLY_OPS" != "$OPS_FP" ]]; then
+  FAIL "PARITY BROKEN: Fly and ops_frehold.ar.io serve different ops.html bytes. Re-run the ops deploy (FREHOLD_DEPLOY_OPS=1)."
 fi
 
 echo ""
-echo "✅ DEPLOY COMPLETE — feature parity verified:"
-echo "   Fly:     https://frehold.fly.dev  (md5 $FLY_FP)"
-echo "   Arweave: https://frehold.ar.io   (manifest $MANIFEST_TXID)"
-echo "   Both surfaces serving identical storefront bytes."
+echo "✅ DEPLOY COMPLETE — feature parity verified across ALL THREE surfaces:"
+echo "   Fly:       https://frehold.fly.dev    (index md5 $FLY_FP, ops md5 $FLY_OPS)"
+echo "   Storefront: https://frehold.ar.io     (manifest $MANIFEST_TXID)"
+echo "   Ops:        https://ops_frehold.ar.io (txid $OPS_TXID)"
