@@ -76,7 +76,24 @@ CREATE TABLE titles (
   blurb           TEXT,
   price_units     INTEGER NOT NULL CHECK (price_units >= 0),  -- USDC 6 dec
   current_edition INTEGER NOT NULL DEFAULT 1 CHECK (current_edition >= 1),
+  -- round 10 (recon of live catalog shape): the purchase path reads these from
+  -- the catalog at runtime; the DB must own them or the route cutover would
+  -- keep catalog.json alive as a shadow ledger.
+  payout_address     TEXT NOT NULL CHECK (payout_address = lower(payout_address)),
+  resale_royalty_pct INTEGER NOT NULL DEFAULT 0
+                      CHECK (resale_royalty_pct BETWEEN 0 AND 100),
+  cover_url       TEXT,
+  tracks_json     TEXT,                     -- music: track list, JSON-encoded
+  arweave_tx      TEXT,
+                 -- base64url Arweave id — case-sensitive, deliberately NOT
+                 -- case-CHECKed (same exemption as editions.txid)
+  storage_mode    TEXT CHECK (storage_mode IN ('local','arweave')),
+  edition_note    TEXT,                     -- live: editionNote (changelog)
+  edition_published_at TEXT,               -- live: editionPublishedAt (ISO)
   delisted_at     INTEGER,                  -- NULL = live
+  delist_reason   TEXT,                      -- round 10: live catalog carries
+                                             -- delistReason ("dmca" etc.) —
+                                             -- the ops dashboard reads it
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL
 ) STRICT;
@@ -84,17 +101,21 @@ CREATE TABLE titles (
 CREATE TABLE editions (                     -- ciphertext itself stays on FS/Arweave
   title_id     TEXT NOT NULL REFERENCES titles(title_id),
   n            INTEGER NOT NULL,
-  txid         TEXT NOT NULL,
-               -- deliberately NO case CHECK here: Arweave txids are base64url
-               -- and CASE-SENSITIVE — lowercasing them would corrupt the
-               -- pointer to permanent storage (auditor round 9, confirming the
-               -- round-7 sweep was right to spare this column)
+  txid         TEXT,
+               -- nullable: local-storage editions carry no Arweave id.
+               -- deliberately NO case CHECK: Arweave txids are base64url and
+               -- CASE-SENSITIVE — lowercasing corrupts the pointer (round 9)
   sha256       TEXT NOT NULL
                  CHECK (sha256 = lower(sha256) AND length(sha256) = 64),
                -- round 9: hex sha256 only — lowercase, exactly 64 chars
-  bytes        INTEGER NOT NULL,
+  bytes        INTEGER,
+               -- round 10: nullable — vaults record no plaintext size; left
+               -- absent rather than approximated (don't store a guess)
   note         TEXT,
   published_at INTEGER NOT NULL,
+  envelope_path TEXT NOT NULL,               -- round 10: FS pointer the server
+  vault_path    TEXT NOT NULL,               -- actually serves from; the FS
+                                             -- copies remain canonical backups
   UNIQUE (title_id, n)
 ) STRICT;
 
@@ -174,6 +195,8 @@ CREATE TABLE deliveries (
 -- ── social & ops ─────────────────────────────────────────────────
 CREATE TABLE follows (
   follower    TEXT NOT NULL CHECK (follower = lower(follower)),
+  label       TEXT,                          -- round 10: follower's nickname
+                                             -- for the creator (live store)
              -- round 8: commit aaa7efc claimed this but it never landed — the
              -- narration-vs-artifact divergence the audits keep catching.
              -- Without it, 0xAbC... and 0xabc... follow the same creator twice.
@@ -183,26 +206,37 @@ CREATE TABLE follows (
 ) STRICT;
 
 CREATE TABLE dmca_notices (
-  id                INTEGER PRIMARY KEY,
+  id                TEXT PRIMARY KEY,        -- live ids: "dmca-" + base36 ts
   title_id          TEXT REFERENCES titles(title_id),
-  complainant       TEXT NOT NULL,
+  complainant_email TEXT,                    -- round 10: nullable — the live
+                                            -- store carries complainantEmail
+                                            -- and a notice can be text-only
   notice_text       TEXT NOT NULL,
-  received_at       INTEGER NOT NULL,
-  counter_deadline  INTEGER,
+  received_at       TEXT NOT NULL,            -- ISO strings in the live store
+  counter_deadline  TEXT,                     -- ISO strings ("counterWindowEnds")
   action            TEXT NOT NULL DEFAULT 'delisted'
                       CHECK (action IN ('delisted','restored'))
 ) STRICT;
 
 CREATE TABLE strikes (
   creator   TEXT NOT NULL REFERENCES profiles(address),
-  notice_id INTEGER NOT NULL REFERENCES dmca_notices(id),
-  struck_at INTEGER NOT NULL,
-  PRIMARY KEY (creator, notice_id)
+  count     INTEGER NOT NULL CHECK (count >= 1),  -- round 10: the live store
+                                            -- keeps a plain per-creator counter
+                                            -- (strikes: {creator: n}) with no
+                                            -- notice linkage; a notice-linked
+                                            -- table could not represent it.
+                                            -- Going forward the counter
+                                            -- increments per valid notice.
+  updated_at INTEGER NOT NULL
 ) STRICT;
 
 CREATE TABLE feedback (
-  id         INTEGER PRIMARY KEY,
-  body       TEXT NOT NULL,
+  id         TEXT PRIMARY KEY,               -- live ids: "fb-" + base36
+  kind       TEXT,
+  body       TEXT NOT NULL,                  -- live "text", <=2000 chars
+  from_addr  TEXT CHECK (from_addr IS NULL OR from_addr = lower(from_addr)),
+  status     TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','resolved','dismissed')),
+  key        TEXT,                           -- throttle grouping key
   created_at INTEGER NOT NULL
 ) STRICT;
 
