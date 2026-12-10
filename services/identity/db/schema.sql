@@ -74,8 +74,8 @@ CREATE TABLE titles (
   medium          TEXT NOT NULL,            -- free-form: medium set evolves
   name            TEXT NOT NULL,
   blurb           TEXT,
-  price_units     INTEGER NOT NULL,         -- USDC 6 decimals
-  current_edition INTEGER NOT NULL DEFAULT 1,
+  price_units     INTEGER NOT NULL CHECK (price_units >= 0),  -- USDC 6 dec
+  current_edition INTEGER NOT NULL DEFAULT 1 CHECK (current_edition >= 1),
   delisted_at     INTEGER,                  -- NULL = live
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL
@@ -96,32 +96,44 @@ CREATE TABLE editions (                     -- ciphertext itself stays on FS/Arw
 --    deliveries INSERT — both land or neither does) ────────────────
 CREATE TABLE intents (
   ref                  TEXT PRIMARY KEY,   -- paymentRef; PK = no replays, ever
-  buyer                TEXT NOT NULL,
+  buyer                TEXT NOT NULL CHECK (buyer = lower(buyer)),
+                                            -- round 7: mixed-case would fragment
+                                            -- the delivery library across variants
   chain_id             INTEGER NOT NULL,
   usdc                 TEXT NOT NULL,
   medium               TEXT NOT NULL CHECK (medium IN ('direct','card','gasless')),
   status               TEXT NOT NULL DEFAULT 'pending'
                          CHECK (status IN ('pending','paid','expired')),
-  txid                 TEXT UNIQUE,        -- round 5: one tx can unlock ONE cart
+  txid                 TEXT UNIQUE        -- round 5: one tx can unlock ONE cart
+                         CHECK (txid = lower(txid)),
+                       -- round 7: hex hashes arrive in either case; UNIQUE alone
+                       -- treats 0xAB... and 0xab... as different payments.
                        -- (SQLite UNIQUE permits multiple NULLs → pendings fine)
   paid_units           INTEGER,
   collection_id        TEXT,
   bundle_pct           INTEGER,
-  creator_payout       TEXT NOT NULL,       -- refund/split trail
-  fee_destination      TEXT NOT NULL,
-  fee_bps              INTEGER NOT NULL,
-  total_units          INTEGER NOT NULL,
+  creator_payout       TEXT NOT NULL CHECK (creator_payout = lower(creator_payout)),
+  fee_destination      TEXT NOT NULL CHECK (fee_destination = lower(fee_destination)),
+  fee_bps              INTEGER NOT NULL CHECK (fee_bps BETWEEN 0 AND 10000),
+  total_units          INTEGER NOT NULL CHECK (total_units > 0),
+                       -- round 7: sanity CHECKs catch a bad deploy before it
+                       -- reaches a payout, not after
+  price_usd_listed     INTEGER CHECK (price_usd_listed >= 0),
   eu_consent_version   TEXT,                -- CRD art. 16(m) waiver evidence
   eu_consent_at        INTEGER,
   created_at           INTEGER NOT NULL,
   expires_at           INTEGER NOT NULL,
-  paid_at              INTEGER
+  paid_at              INTEGER,
+                 -- round 7: a row cannot be "paid" with no payment behind it
+  CHECK (status <> 'paid' OR (txid IS NOT NULL AND paid_at IS NOT NULL
+                              AND paid_units > 0))
 ) STRICT;
 
 CREATE TABLE intent_titles (
   ref         TEXT NOT NULL REFERENCES intents(ref),
   title_id    TEXT NOT NULL REFERENCES titles(title_id),
-  price_units INTEGER NOT NULL,            -- SNAPSHOT: repricing must not
+  price_units INTEGER NOT NULL CHECK (price_units >= 0),
+                                           -- SNAPSHOT: repricing must not
                                            -- rewrite what a buyer actually paid
   PRIMARY KEY (ref, title_id)
 ) STRICT;
@@ -134,9 +146,14 @@ CREATE TABLE deliveries (
                                             -- when known, else NULL
   source     TEXT NOT NULL CHECK (source IN ('purchase','edition_claim')),
   title_id   TEXT NOT NULL REFERENCES titles(title_id),
-  buyer      TEXT NOT NULL,
-  edition    INTEGER NOT NULL DEFAULT 1,
+  buyer      TEXT NOT NULL CHECK (buyer = lower(buyer)),
+             -- round 7: THE BIG ONE — UNIQUE(title_id,buyer,edition) treats
+             -- 0xAbC... and 0xabc... as two buyers: double-claims and split
+             -- libraries. Case-folding at the storage layer closes it.
+  edition    INTEGER NOT NULL DEFAULT 1 CHECK (edition >= 1),
   wrapped_at INTEGER NOT NULL,
+  CHECK (source = 'edition_claim' OR ref IS NOT NULL),
+             -- round 7: a purchase row always points at its intent
   UNIQUE (title_id, buyer, edition)        -- free-claim of owned editions is
 ) STRICT;                                   -- idempotent, races are impossible
 

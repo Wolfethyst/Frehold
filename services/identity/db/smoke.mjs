@@ -31,7 +31,7 @@ const mustThrow = (label, fn) => {
   console.log("enforced:", label);
 };
 
-ins.intent.run("ref2", "0xdef", 137, "0xusdc", "card", "0xpay", "0xfee", 500, 0, Date.now(), Date.now() + 6e5);
+ins.intent.run("ref2", "0xdef", 137, "0xusdc", "card", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5);
 db.prepare("UPDATE intents SET txid=? WHERE ref=?").run("0xtx", "ref1");
 mustThrow("txid UNIQUE (one on-chain payment unlocks one cart)",
   () => db.prepare("UPDATE intents SET txid=? WHERE ref=?").run("0xtx", "ref2"));
@@ -46,7 +46,7 @@ mustThrow("profiles lowercase CHECK",
 mustThrow("intents.status CHECK",
   () => db.prepare("UPDATE intents SET status='paidd' WHERE ref='ref1'").run());
 mustThrow("intents.medium CHECK",
-  () => ins.intent.run("ref3", "0xgh", 137, "0xusdc", "paypal", "0xpay", "0xfee", 500, 0, Date.now(), Date.now() + 6e5));
+  () => ins.intent.run("ref3", "0xgh", 137, "0xusdc", "paypal", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5));
 
 // STRICT: numeric-looking text into INTEGER is converted per SQLite spec
 // (documented STRICT exception); NON-numeric text must be refused.
@@ -57,5 +57,31 @@ console.log("convert OK: numeric text -> INTEGER under STRICT");
 mustThrow("STRICT typing rejects non-numeric text in INTEGER",
   () => ins.title.run("t3", "0x91bfe5b4f37b0e4084b1911d192e0d94b8f43cd6", "book", "T3", "free?", Date.now(), Date.now()));
 
-console.log("ALL SCHEMA ASSERTIONS PASS");
+
+// ── round 7: case ties, state ties, money sanity ──────────────────
+mustThrow("round 7: intents.buyer mixed-case rejected",
+  () => ins.intent.run("refMC", "0xAbC", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5));
+mustThrow("round 7: deliveries.buyer mixed-case rejected (library split vector)",
+  () => ins.del.run(null, "edition_claim", "t1", "0xAbC", 9, Date.now()));
+mustThrow("round 7: txid mixed-case rejected",
+  () => { ins.intent.run("refMC2", "0xzzz", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5);
+          db.prepare("UPDATE intents SET txid=? WHERE ref=?").run("0xAbCdEf", "refMC2"); });
+mustThrow("round 7: 'paid' with no txid/paid_at/paid_units rejected",
+  () => { ins.intent.run("refMC3", "0xqqq", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5);
+          db.prepare("UPDATE intents SET status='paid' WHERE ref=?").run("refMC3"); });
+mustThrow("round 7: purchase delivery with NULL ref rejected",
+  () => ins.del.run(null, "purchase", "t1", "0xabc", 9, Date.now()));
+mustThrow("round 7: negative title price rejected",
+  () => ins.title.run("tNeg", "0x91bfe5b4f37b0e4084b1911d192e0d94b8f43cd6", "book", "Neg", -1, Date.now(), Date.now()));
+mustThrow("round 7: fee_bps out of range rejected",
+  () => ins.intent.run("refFee", "0xaaa", 137, "0xusdc", "direct", "0xpay", "0xfee", 20000, 100, Date.now(), Date.now() + 6e5));
+mustThrow("round 7: total_units <= 0 rejected",
+  () => ins.intent.run("refZero", "0xbbb", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 0, Date.now(), Date.now() + 6e5));
+// positive control: a fully-paid intent satisfies the tie
+ins.intent.run("refPaid", "0xccc", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5);
+db.prepare("UPDATE intents SET status=?, txid=?, paid_at=?, paid_units=? WHERE ref=?")
+  .run("paid", "0xtx2", Date.now(), 100, "refPaid");
+console.log("insert OK: fully-evidenced paid intent accepted");
+
+console.log("ALL SCHEMA ASSERTIONS PASS (rounds 1-7)");
 db.close();
