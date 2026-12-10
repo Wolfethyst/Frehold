@@ -1,0 +1,180 @@
+-- Frehold v5 data layer — better-sqlite3 (STRICT, WAL)
+-- Schema incorporating external audit round 5 in full:
+--   txid UNIQUE (one on-chain payment unlocks exactly one cart)
+--   deliveries.ref nullable + source split (purchase vs edition_claim)
+--   intent_titles.price_units snapshot (repricing must not rewrite history)
+--   per-connection pragmas (WAL persists; busy_timeout/foreign_keys do not)
+--   hashed beta codes (never stored plaintext)
+--   STRICT tables, lowercase-address CHECK, hot-path indexes
+-- Migration contract: db/migrate.mjs verifies counts + checksums against the
+-- JSON stores before flipping DB_MODE; JSON stays on disk read-only as fallback.
+
+-- BEHAVIORAL CONTRACTS (audit round 6):
+-- 1. LEGACY-vs-MODERN PIN ROTATION is decided SERVER-SIDE inside the rotation
+--    POST only (verifier NULL → email-code path; verifier present → check it).
+--    GET must never reveal whether an account has a verifier (account info
+--    leak). Same response shape for both paths.
+-- 2. The migration script imports starter titles from data/titles/, computes
+--    sha256 + bytes from the FS copies, asserts they match the editions rows
+--    it inserts, skips what's already there (safe to re-run), and leaves the
+--    FS copies in place as canonical backups.
+-- 3. accounts.library_keypair_hint was considered and DROPPED before creation:
+--    the buyer library keypair is already sealed inside the PIN-encrypted
+--    escrow blob; a standalone column would let anyone holding the DB recover
+--    libraries without the PIN. The blob is the only carrier. Do not re-add
+--    this column without re-opening that audit question.
+-- 4. Per-connection pragmas (busy_timeout, foreign_keys) set in db/open.ts on
+--    EVERY open; WAL persists in the file.
+
+PRAGMA journal_mode = WAL;  -- persists in the DB file; set once per file
+
+-- ── accounts & access ────────────────────────────────────────────
+CREATE TABLE accounts (
+  id                INTEGER PRIMARY KEY,
+  email             TEXT NOT NULL UNIQUE COLLATE NOCASE,  -- normalization on
+    -- write AND the constraint: NOCASE only folds ASCII, the app covers the
+    -- rest; the constraint catches whatever slips past the app.
+  blob              TEXT NOT NULL,          -- encrypted wallet (ciphertext only)
+  check_string      TEXT NOT NULL,
+  pin_verifier_hash TEXT,                   -- nullable: pre-round-4 rows
+  pin_salt          TEXT,
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE beta_emails (
+  email       TEXT PRIMARY KEY COLLATE NOCASE,
+  code_hash   TEXT,            -- scrypt(code, code_salt) — never the code
+  code_salt   TEXT,
+  code_ts     INTEGER,
+  tries       INTEGER NOT NULL DEFAULT 0,
+  verified_at INTEGER          -- NULL = still pending
+) STRICT;
+
+-- Fixed-window limiter. Cleanup: DELETE WHERE window_start + window_ms < now.
+CREATE TABLE rate_limits (
+  key          TEXT PRIMARY KEY,           -- 'ip:1.2.3.4' | 'em:user@x'
+  window_ms    INTEGER NOT NULL,
+  window_start INTEGER NOT NULL,
+  count        INTEGER NOT NULL
+) STRICT;
+
+-- ── creators & works ────────────────────────────────────────────
+CREATE TABLE profiles (
+  address    TEXT PRIMARY KEY CHECK (address = lower(address)),
+  pen_name   TEXT,
+  bio        TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE titles (
+  title_id        TEXT PRIMARY KEY,
+  creator         TEXT NOT NULL REFERENCES profiles(address),
+  medium          TEXT NOT NULL,            -- free-form: medium set evolves
+  name            TEXT NOT NULL,
+  blurb           TEXT,
+  price_units     INTEGER NOT NULL,         -- USDC 6 decimals
+  current_edition INTEGER NOT NULL DEFAULT 1,
+  delisted_at     INTEGER,                  -- NULL = live
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE editions (                     -- ciphertext itself stays on FS/Arweave
+  title_id     TEXT NOT NULL REFERENCES titles(title_id),
+  n            INTEGER NOT NULL,
+  txid         TEXT NOT NULL,
+  sha256       TEXT NOT NULL,
+  bytes        INTEGER NOT NULL,
+  note         TEXT,
+  published_at INTEGER NOT NULL,
+  UNIQUE (title_id, n)
+) STRICT;
+
+-- ── money path (atomic flip lives in ONE transaction: status=paid +
+--    deliveries INSERT — both land or neither does) ────────────────
+CREATE TABLE intents (
+  ref                  TEXT PRIMARY KEY,   -- paymentRef; PK = no replays, ever
+  buyer                TEXT NOT NULL,
+  chain_id             INTEGER NOT NULL,
+  usdc                 TEXT NOT NULL,
+  medium               TEXT NOT NULL CHECK (medium IN ('direct','card','gasless')),
+  status               TEXT NOT NULL DEFAULT 'pending'
+                         CHECK (status IN ('pending','paid','expired')),
+  txid                 TEXT UNIQUE,        -- round 5: one tx can unlock ONE cart
+                       -- (SQLite UNIQUE permits multiple NULLs → pendings fine)
+  paid_units           INTEGER,
+  collection_id        TEXT,
+  bundle_pct           INTEGER,
+  creator_payout       TEXT NOT NULL,       -- refund/split trail
+  fee_destination      TEXT NOT NULL,
+  fee_bps              INTEGER NOT NULL,
+  total_units          INTEGER NOT NULL,
+  eu_consent_version   TEXT,                -- CRD art. 16(m) waiver evidence
+  eu_consent_at        INTEGER,
+  created_at           INTEGER NOT NULL,
+  expires_at           INTEGER NOT NULL,
+  paid_at              INTEGER
+) STRICT;
+
+CREATE TABLE intent_titles (
+  ref         TEXT NOT NULL REFERENCES intents(ref),
+  title_id    TEXT NOT NULL REFERENCES titles(title_id),
+  price_units INTEGER NOT NULL,            -- SNAPSHOT: repricing must not
+                                           -- rewrite what a buyer actually paid
+  PRIMARY KEY (ref, title_id)
+) STRICT;
+
+-- THE single entitlement ledger. Client library-sync RESTORE reads from this;
+-- only the server ever writes it.
+CREATE TABLE deliveries (
+  ref        TEXT REFERENCES intents(ref), -- nullable: edition_claim rows
+                                            -- point at the ORIGINAL purchase
+                                            -- when known, else NULL
+  source     TEXT NOT NULL CHECK (source IN ('purchase','edition_claim')),
+  title_id   TEXT NOT NULL REFERENCES titles(title_id),
+  buyer      TEXT NOT NULL,
+  edition    INTEGER NOT NULL DEFAULT 1,
+  wrapped_at INTEGER NOT NULL,
+  UNIQUE (title_id, buyer, edition)        -- free-claim of owned editions is
+) STRICT;                                   -- idempotent, races are impossible
+
+-- ── social & ops ─────────────────────────────────────────────────
+CREATE TABLE follows (
+  follower    TEXT NOT NULL,
+  creator     TEXT NOT NULL REFERENCES profiles(address),
+  followed_at INTEGER NOT NULL,
+  PRIMARY KEY (follower, creator)
+) STRICT;
+
+CREATE TABLE dmca_notices (
+  id                INTEGER PRIMARY KEY,
+  title_id          TEXT REFERENCES titles(title_id),
+  complainant       TEXT NOT NULL,
+  notice_text       TEXT NOT NULL,
+  received_at       INTEGER NOT NULL,
+  counter_deadline  INTEGER,
+  action            TEXT NOT NULL DEFAULT 'delisted'
+                      CHECK (action IN ('delisted','restored'))
+) STRICT;
+
+CREATE TABLE strikes (
+  creator   TEXT NOT NULL REFERENCES profiles(address),
+  notice_id INTEGER NOT NULL REFERENCES dmca_notices(id),
+  struck_at INTEGER NOT NULL,
+  PRIMARY KEY (creator, notice_id)
+) STRICT;
+
+CREATE TABLE feedback (
+  id         INTEGER PRIMARY KEY,
+  body       TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+) STRICT;
+
+-- ── hot-path indexes (audit round 5) ─────────────────────────────
+CREATE INDEX idx_intents_buyer   ON intents(buyer);
+CREATE INDEX idx_intents_status   ON intents(status);   -- expiry sweeps
+CREATE INDEX idx_deliveries_buyer ON deliveries(buyer);
+CREATE INDEX idx_titles_creator   ON titles(creator);
+CREATE INDEX idx_follows_creator   ON follows(creator);
