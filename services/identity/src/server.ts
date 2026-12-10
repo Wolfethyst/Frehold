@@ -109,7 +109,7 @@ app.use("*", serveStatic({
 // catalog records the slot for later backfill — publishing never hard-fails.
 import { TurboFactory, ArweaveSigner, EthereumSigner, X402Funding } from "@ardrive/turbo-sdk";
 import { readFileSync, readdirSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, scryptSync, timingSafeEqual } from "node:crypto";
 // Cache-busting: every asset URL under /modules gets ?v=<stamp> where stamp
 // is a content hash of the public tree, computed once at boot (sync — cheap,
 // tiny tree). Browsers fetch fresh bytes whenever ANY module changes — no
@@ -1288,33 +1288,82 @@ function escrowPath(email: string) {
   return resolvePath(DATA_ROOT, "escrow", slug + ".json");
 }
 
-// Save a wallet blob for an email (create or rotate with current-pin proof).
+// Save a wallet blob for an email (create or rotate with pin-verifier proof).
+// AUDIT ROUND 4 (serious): rotation previously "proved" current-PIN knowledge
+// by echoing checkString - but GET hands checkString to anyone who knows the
+// email, so an attacker could fetch it and hijack the rotation, replacing the
+// victim's escrow with their own wallet. Proper scheme:
+//   - at save time the CLIENT derives pinVerifier = PBKDF2(pin, salt_v) and
+//     ALSO pinSalt/salt_v; the server stores SCRYPT(pinVerifier) as a HASH
+//     (never the verifier itself, never returned by GET)
+//   - rotation presents the pinVerifier; the server compares against its hash
+//   - stealing GET output (blob + checkString) is now useless for rotation:
+//     deriving pinVerifier requires the PIN, and it is never transmitted
+// Back-compat: legacy rows have no pinVerifierHash - first rotation after
+// this change proves identity via a beta email code instead, and rows gain
+// the verifier from then on.
 app.post("/api/wallet/escrow", async (c) => {
-  const { email, blob, checkString, currentCheckString } = await c.req.json<{
-    email: string; blob: unknown; checkString: string; currentCheckString?: string;
+  const { email, blob, checkString, pinVerifier, pinSalt, rotationCode } = await c.req.json<{
+    email: string; blob: unknown; checkString: string;
+    pinVerifier?: string; pinSalt?: string; rotationCode?: string;
   }>();
   if (!(await betaEmailVerified(email)))
-    return c.json({ error: "this email isn\u2019t beta-verified yet", betaGate: true }, 403);
-  if (!(await betaEmailVerified(email)))
-    return c.json({ error: "this email isn\u2019t beta-verified yet", betaGate: true }, 403);
+    return c.json({ error: "this email isn't beta-verified yet", betaGate: true }, 403);
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !blob || !checkString)
     return c.json({ error: "email, blob, checkString required" }, 400);
-  // Audit follow-up 2026-12-09: no server-side PIN-length check is possible —
-  // the server only ever sees ciphertext whose length is independent of PIN
-  // length. The real defenses are the client's 8+ rule (enforced at the email
-  // door, with a forced one-time re-seal migration for legacy short PINs) and
-  // the 600k-iteration PBKDF2. Kept honest: don't pretend this route checks it.
+  if (!pinVerifier || !pinSalt)
+    return c.json({ error: "pinVerifier + pinSalt required (PBKDF2(pin, pinSalt), 600k iter, SHA-256, 32B, base64)" }, 422);
   const p = escrowPath(email);
   await mkdir(resolvePath(DATA_ROOT, "escrow"), { recursive: true });
   if (existsSync(p)) {
     const existing = JSON.parse(await rf(p, "utf8"));
-    // rotation requires proving knowledge of the CURRENT pin
-    if ((existing.checkString ?? "") !== (currentCheckString ?? null))
-      return c.json({ error: "wallet exists for this email — provide current PIN check", exists: true }, 409);
+    if (existing.pinVerifierHash) {
+      // Modern rows: verifier must hash-match, timing-safe.
+      const h = scryptSync(String(pinVerifier), String(pinSalt) + email.toLowerCase(), 64)
+        .toString("base64");
+      if (!timingSafeEqualStr(h, existing.pinVerifierHash))
+        return c.json({ error: "wrong PIN for this wallet" }, 401);
+    } else {
+      // Legacy row (pre-verifier): one-time email-code proof. If no code yet,
+      // issue one (client flow re-POSTs with it) - an attacker who knows only
+      // the email cannot pass the beta email gate without the victim's inbox.
+      if (!rotationCode) {
+        // Issue a beta email code with the REAL machinery (shared betaDb).
+        const db = await betaDb();
+        const code = code6();
+        db.pending[email.toLowerCase().trim()] = { code, ts: Date.now(), tries: 0 };
+        await betaSave(db);
+        if (MAIL_TRANSPORT === "operator")
+          console.log(`[beta] rotation verification code for ${email}: ${code}`);
+        return c.json({ needRotationCode: true, exists: true }, 401);
+      }
+      {
+        const db = await betaDb();
+        const rec = db.pending[email.toLowerCase().trim()];
+        if (!rec) return c.json({ error: "no pending verification for this email" }, 404);
+        if (Date.now() - rec.ts > 30 * 60 * 1000) {
+          delete db.pending[email.toLowerCase().trim()];
+          await betaSave(db);
+          return c.json({ error: "code expired, request a new one" }, 410);
+        }
+        rec.tries++;
+        if (rec.code !== String(rotationCode).trim()) {
+          if (rec.tries >= 5) { delete db.pending[email.toLowerCase().trim()]; }
+          await betaSave(db);
+          return c.json({ error: "wrong or expired code" }, 401);
+        }
+        delete db.pending[email.toLowerCase().trim()];
+        await betaSave(db);
+      }
+    }
   }
-  await wf(p, JSON.stringify({ v: 1, email, blob, checkString }, null, 2));
+  // Store the verifier HASH (scrypt over verifier + salt + email) - never the
+  // verifier, never in GET responses.
+  const pinVerifierHash = scryptSync(String(pinVerifier), String(pinSalt) + email.toLowerCase(), 64)
+    .toString("base64");
+  await wf(p, JSON.stringify({ v: 2, email, blob, checkString, pinVerifierHash, pinSalt }, null, 2));
   return c.json({ ok: true });
-});
+}); // — v2 route ends here (old v1 fragment removed)
 
 // Fetch the escrowed blob by email (ciphertext only — useless without PIN).
 // Audit 2026-12-09 (tightening): this route used to hand the sealed blob to
@@ -2260,7 +2309,7 @@ const OPERATOR_WALLETS: string[] = (() => {
 function timingSafeEqualStr(a: string, b: string): boolean {
   const ab = Buffer.from(a), bb = Buffer.from(b);
   if (ab.length !== bb.length) return false;
-  return crypto.timingSafeEqual(ab, bb);
+  return timingSafeEqual(ab, bb);
 }
 // OPS AUTH: fail closed. The HMAC key comes from FREHOLD_OPS_SECRET ONLY;
 // if it is unset the entire ops surface refuses every request (and startup

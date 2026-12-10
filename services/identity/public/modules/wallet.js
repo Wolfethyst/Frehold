@@ -194,6 +194,37 @@ export async function restoreWallet() {
 // Client-side: generate (or restore) a signing key, PIN-encrypt it locally,
 // escrow ONLY the ciphertext with the identity service. Server never sees
 // the key or the PIN. Export available from the Account page (the rule).
+// Migration retry: server demanded a legacy email code — resend the same
+// re-seal payload now carrying rotationCode. Kept as a separate function so
+// emailDoorGo stays linear; the retry re-encrypts (new salts are FINE — the
+// verifier travels with the request, not the stored row).
+async function emailDoorGoRetryMigration(email, keyObj, newPin) {
+  const hint = document.getElementById("emailhint");
+  try {
+    hint.textContent = "Verifying code and re-sealing…";
+    const newBlob = await encryptWithPin(keyObj, newPin);
+    const newProbe = await encryptWithPin({ ok: true }, newPin);
+    const { pinVerifier, pinSalt } = await derivePinVerifier(newPin);
+    const rr = await fetch(api("/api/wallet/escrow"), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, blob: newBlob, checkString: JSON.stringify(newProbe),
+        pinVerifier, pinSalt, rotationCode: window.__rotationCode ?? undefined }),
+    });
+    if (!rr.ok) {
+      const j = await rr.json().catch(() => ({}));
+      hint.textContent = "Could not upgrade your PIN (" + (j.error ?? rr.status) + "). Sign-in continued; please try again later.";
+      window.__rotationCode = null;
+      return false;
+    }
+    window.__rotationCode = null;
+    hint.textContent = "PIN upgraded. Your wallet is re-sealed under the new PIN.";
+    return true;
+  } catch (e) {
+    hint.textContent = "Re-seal failed: " + e.message;
+    return false;
+  }
+}
+
 export function showEmailDoor() {
   document.getElementById("emailbox").style.display = "block";
   document.getElementById("email-input").focus();
@@ -205,6 +236,20 @@ async function deriveBlobKey(pin, salt) {
   return crypto.subtle.deriveKey(
     { name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
     base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+// Audit round 4: pinVerifier proves PIN knowledge to the server WITHOUT
+// transmitting the PIN — the server stores only scrypt(verifier) and compares
+// on rotation. Same PBKDF2 params as the blob key but a SEPARATE random salt,
+// so the verifier can never be cross-used as a decryption key (different
+// HKDF/PBKDF2 output domain by construction of distinct salts + usage).
+async function derivePinVerifier(pin) {
+  const pinSalt = b64e(crypto.getRandomValues(new Uint8Array(16)));
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin),
+    "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: b64d(pinSalt), iterations: 600000, hash: "SHA-256" },
+    base, 256);
+  return { pinVerifier: b64e(new Uint8Array(bits)), pinSalt };
 }
 async function encryptWithPin(obj, pin) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
@@ -255,14 +300,22 @@ export async function emailDoorGo() {
           if (newPin.length < 8) alert("Needs at least 8 characters. Try again — a phrase like 'correct horse battery' is easier than it sounds.");
         }
         hint.textContent = "Re-sealing your wallet with the new PIN…";
-        const oldProbe = await encryptWithPin({ ok: true }, pin);
         const newBlob = await encryptWithPin(keyObj, newPin);
         const newProbe = await encryptWithPin({ ok: true }, newPin);
+        const { pinVerifier, pinSalt } = await derivePinVerifier(newPin);
         const rr = await fetch(api("/api/wallet/escrow"), {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ email, blob: newBlob, checkString: JSON.stringify(newProbe),
-            currentCheckString: JSON.stringify(oldProbe) }),
+            pinVerifier, pinSalt, rotationCode: window.__rotationCode ?? undefined }),
         });
+        if (rr.status === 401) {
+          const j = await rr.json().catch(() => ({}));
+          if (j.needRotationCode) {
+            // Legacy row: prove mailbox ownership once, then re-POST with the code.
+            window.__rotationCode = prompt("One-time security check: enter the 6-digit code sent to " + email + ":") ?? "";
+            return emailDoorGoRetryMigration(email, keyObj, newPin);
+          }
+        }
         if (!rr.ok) {
           hint.textContent = "Could not upgrade your PIN (" + ((await rr.json().catch(() => ({}))).error ?? rr.status) + "). Sign-in continued; please try again later.";
         } else {
@@ -303,11 +356,12 @@ export async function emailDoorGo() {
       } catch (e) { /* locked/absent — restorable later via re-escrow */ }
       const keyObj = { privateKey, penName, ...(libraryKeypair ? { libraryKeypair } : {}) };
       const blob = await encryptWithPin(keyObj, pin);
-      // check string lets future rotations prove PIN knowledge without the server seeing the PIN
+      // probe retained for legacy compat; real rotation proof is the verifier
       const probe = await encryptWithPin({ ok: true }, pin);
+      const { pinVerifier, pinSalt } = await derivePinVerifier(pin);
       const resp = await fetch(api("/api/wallet/escrow"), {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, blob, checkString: JSON.stringify(probe) }),
+        body: JSON.stringify({ email, blob, checkString: JSON.stringify(probe), pinVerifier, pinSalt }),
       });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({}));
@@ -331,7 +385,7 @@ export async function emailDoorGo() {
           // Retry the escrow save, now that the email is verified.
           const resp2 = await fetch(api("/api/wallet/escrow"), {
             method: "POST", headers: { "content-type": "application/json" },
-            body: JSON.stringify({ email, blob, checkString: JSON.stringify(probe) }),
+            body: JSON.stringify({ email, blob, checkString: JSON.stringify(probe), pinVerifier, pinSalt }),
           });
           if (!resp2.ok) { hint.textContent = "Save failed: " + (await resp2.json()).error; return; }
         } else {

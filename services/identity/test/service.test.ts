@@ -789,9 +789,9 @@ it("rejects an unverified email at the escrow gate, then admits it after the cod
   // unverified -> 403 betaGate
   let r = await app.request("/api/wallet/escrow", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, blob: { x: 1 }, checkString: "probe-probe-probe" }),
+    body: JSON.stringify({ email, blob: { x: 1 }, checkString: "probe-probe-probe", pinVerifier: "test-verifier-32bytes-of-base64==", pinSalt: "test-salt" }),
   });
-  expect(r.status).toBe(403);
+  if (r.status === 500) console.log("500 BODY:", JSON.stringify(await r.json().catch(()=>"unreadable"))); expect(r.status).toBe(403);
   expect((await r.json()).betaGate).toBe(true);
   // request a code
   r = await app.request("/api/beta/request", {
@@ -816,8 +816,9 @@ it("rejects an unverified email at the escrow gate, then admits it after the cod
   // verified -> escrow save passes
   r = await app.request("/api/wallet/escrow", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, blob: { x: 1 }, checkString: "probe-probe-probe" }),
+    body: JSON.stringify({ email, blob: { x: 1 }, checkString: "probe-probe-probe", pinVerifier: "test-verifier-32bytes-of-base64==", pinSalt: "test-salt" }),
   });
+  if (r.status !== 200) console.log("ESCROW-500 DEBUG:", r.status, await r.text());
   expect(r.status).toBe(200);
 });
 
@@ -903,5 +904,61 @@ describe("creator self-view", () => {
     expect(json.wrappedContentKey.wrapped).toBeTruthy();
     expect(json.envelope.ciphertext).toBeTruthy();
     expect(json.license.contentHashSha256).toBe("a".repeat(64));
+  });
+});
+
+
+describe("escrow rotation (audit round 4)", () => {
+  const em = "rotator@example.com";
+  const verifierA = "verifier-A-base64-value";
+  const verifierB = "verifier-B-base64-value";
+
+  const postEscrow = (body: unknown) =>
+    app.request("/api/wallet/escrow", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(body) });
+
+  it("create: stores only a HASH of the pin verifier (GET never leaks it)", async () => {
+    // seed verified email
+    let db: any; 
+    const { readFileSync: rf2, writeFileSync: wf2 } = await import("node:fs");
+    try { db = JSON.parse(rf2(join(TEST_DATA, "beta.json"), "utf8")); }
+    catch { db = { v: 1, verified: [], pending: {}, requests: {} }; }
+    db.verified.push(em);
+    wf2(join(TEST_DATA, "beta.json"), JSON.stringify(db));
+    const r = await postEscrow({ email: em, blob: { a: 1 }, checkString: "cs1",
+      pinVerifier: verifierA, pinSalt: "salt1" });
+    expect(r.status).toBe(200);
+    const row = JSON.parse(rf2(join(TEST_DATA, "escrow", "rotator@example.com.json"), "utf8"));
+    expect(row.pinVerifierHash).toBeTruthy();
+    expect(JSON.stringify(row)).not.toContain(verifierA); // never stored raw
+    const g = await app.request("/api/wallet/escrow/" + em);
+    const gj: any = await g.json();
+    expect(g.status).toBe(200);
+    expect(JSON.stringify(gj)).not.toContain("pinVerifier"); // never served
+    expect(JSON.stringify(gj)).not.toContain("pinVerifierHash");
+  });
+
+  it("rotation: wrong verifier is rejected, right verifier rotates", async () => {
+    const bad = await postEscrow({ email: em, blob: { a: 2 }, checkString: "cs2",
+      pinVerifier: verifierB, pinSalt: "salt2" });
+    expect(bad.status).toBe(401); // wrong PIN verifier
+    const good = await postEscrow({ email: em, blob: { a: 3 }, checkString: "cs3",
+      pinVerifier: verifierA, pinSalt: "salt1" });
+    expect(good.status).toBe(200);
+  });
+
+  it("missing verifier fields are refused (no silent downgrades)", async () => {
+    const r = await postEscrow({ email: em, blob: { a: 9 }, checkString: "cs9" });
+    expect(r.status).toBe(422);
+  });
+
+  it("hijack attempt: fetched checkString alone cannot rotate", async () => {
+    // Attacker GETs the blob+checkString (public), then tries to rotate with them
+    const g = await app.request("/api/wallet/escrow/" + em);
+    const gj: any = await g.json();
+    const attack = await postEscrow({ email: em, blob: { evil: true }, checkString: "evil",
+      pinVerifier: gj.checkString, pinSalt: "guess" }); // checkString as "verifier"
+    expect(attack.status).toBe(401);
   });
 });
