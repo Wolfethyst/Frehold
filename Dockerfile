@@ -1,6 +1,6 @@
 # Build: bundle the identity service to a single CJS file (boots clean,
 # verified locally), then ship a slim runtime with only the external deps.
-FROM node:24-slim AS build
+FROM node:24.24.0-slim AS build
 WORKDIR /app
 COPY services/identity/package.json services/identity/package-lock.json ./
 RUN npm ci
@@ -14,7 +14,7 @@ RUN npx esbuild src/server.ts --bundle --platform=node --format=cjs \
     --define:import.meta.url=__filename_shim \
     --banner:js="var __filename_shim = 'file://' + __filename;"
 
-FROM node:24-slim
+FROM node:24.24.0-slim
 WORKDIR /app
 COPY services/identity/package.json services/identity/package-lock.json ./
 RUN npm ci --omit=dev

@@ -159,7 +159,10 @@ CREATE TABLE deliveries (
 
 -- ── social & ops ─────────────────────────────────────────────────
 CREATE TABLE follows (
-  follower    TEXT NOT NULL,
+  follower    TEXT NOT NULL CHECK (follower = lower(follower)),
+             -- round 8: commit aaa7efc claimed this but it never landed — the
+             -- narration-vs-artifact divergence the audits keep catching.
+             -- Without it, 0xAbC... and 0xabc... follow the same creator twice.
   creator     TEXT NOT NULL REFERENCES profiles(address),
   followed_at INTEGER NOT NULL,
   PRIMARY KEY (follower, creator)
