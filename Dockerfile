@@ -1,20 +1,20 @@
 # Build: bundle the identity service to a single CJS file (boots clean,
 # verified locally), then ship a slim runtime with only the external deps.
-FROM node:22-slim AS build
+FROM node:24-slim AS build
 WORKDIR /app
 COPY services/identity/package.json services/identity/package-lock.json ./
 RUN npm ci
 COPY services/identity/src ./src
 COPY services/identity/public ./public
 RUN npx esbuild src/server.ts --bundle --platform=node --format=cjs \
-    --target=node22 --outfile=dist/server.cjs \
+    --target=node24 --outfile=dist/server.cjs \
     --external:@ardrive/turbo-sdk --external:viem \
     --external:@walletconnect/sign-client --external:@walletconnect/modal \
     --external:@hono/node-server --external:@ar.io/sdk --external:@solana/kit --external:hono \
     --define:import.meta.url=__filename_shim \
     --banner:js="var __filename_shim = 'file://' + __filename;"
 
-FROM node:22-slim
+FROM node:24-slim
 WORKDIR /app
 COPY services/identity/package.json services/identity/package-lock.json ./
 RUN npm ci --omit=dev
