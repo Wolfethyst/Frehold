@@ -85,7 +85,13 @@ CREATE TABLE editions (                     -- ciphertext itself stays on FS/Arw
   title_id     TEXT NOT NULL REFERENCES titles(title_id),
   n            INTEGER NOT NULL,
   txid         TEXT NOT NULL,
-  sha256       TEXT NOT NULL,
+               -- deliberately NO case CHECK here: Arweave txids are base64url
+               -- and CASE-SENSITIVE — lowercasing them would corrupt the
+               -- pointer to permanent storage (auditor round 9, confirming the
+               -- round-7 sweep was right to spare this column)
+  sha256       TEXT NOT NULL
+                 CHECK (sha256 = lower(sha256) AND length(sha256) = 64),
+               -- round 9: hex sha256 only — lowercase, exactly 64 chars
   bytes        INTEGER NOT NULL,
   note         TEXT,
   published_at INTEGER NOT NULL,
@@ -126,7 +132,15 @@ CREATE TABLE intents (
   paid_at              INTEGER,
                  -- round 7: a row cannot be "paid" with no payment behind it
   CHECK (status <> 'paid' OR (txid IS NOT NULL AND paid_at IS NOT NULL
-                              AND paid_units > 0))
+                              AND paid_units >= total_units)),
+                 -- round 9: no partial payments — a 1-unit transfer must not
+                 -- mark a 10.5M-unit cart paid (auditor: "if partials aren't
+                 -- a thing, make it >= total_units"; they are not)
+  CHECK ((eu_consent_version IS NULL) = (eu_consent_at IS NULL)),
+                 -- round 9: waiver evidence is whole or absent, never half —
+                 -- a version with no timestamp (or vice versa) is unusable
+                 -- as CRD art. 16(m) proof
+  CHECK (expires_at > created_at)
 ) STRICT;
 
 CREATE TABLE intent_titles (
