@@ -1299,12 +1299,11 @@ app.post("/api/wallet/escrow", async (c) => {
     return c.json({ error: "this email isn\u2019t beta-verified yet", betaGate: true }, 403);
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !blob || !checkString)
     return c.json({ error: "email, blob, checkString required" }, 400);
-  // Audit 2026-12-09 (tightening): 600k PBKDF2 is only real protection if the
-  // PIN isn't trivially guessable. The CLIENT enforces the friendly rule
-  // (>=8 chars) but the server refuses degenerate ones regardless — a 4-digit
-  // PIN is 10k offline guesses against a stolen blob.
-  if (String(checkString).length < 6)
-    return c.json({ error: "PIN too short — use at least 8 characters (a phrase is fine)" }, 422);
+  // Audit follow-up 2026-12-09: no server-side PIN-length check is possible —
+  // the server only ever sees ciphertext whose length is independent of PIN
+  // length. The real defenses are the client's 8+ rule (enforced at the email
+  // door, with a forced one-time re-seal migration for legacy short PINs) and
+  // the 600k-iteration PBKDF2. Kept honest: don't pretend this route checks it.
   const p = escrowPath(email);
   await mkdir(resolvePath(DATA_ROOT, "escrow"), { recursive: true });
   if (existsSync(p)) {
@@ -1326,8 +1325,10 @@ app.post("/api/wallet/escrow", async (c) => {
 // (3) global per-email throttle (slows targeted attacks).
 app.get("/api/wallet/escrow/:email", async (c) => {
   const email = decodeURIComponent(c.req.param("email"));
-  const ip = c.req.header("fly-client-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0]?.trim()
-    ?? c.req.header("cf-connecting-ip") ?? "unknown";
+  // Audit follow-up: x-forwarded-for is client-controllable if a request
+  // ever bypasses Fly's edge; fly-client-ip is injected BY Fly and trusted.
+  // Unknown -> shared bucket "unknown" (still limited, just coarser).
+  const ip = c.req.header("fly-client-ip") ?? "unknown";
   const now = Date.now();
   const win = Math.floor(now / 60_000);
   const ipKey = "escrow-ip-" + win + "-" + ip;

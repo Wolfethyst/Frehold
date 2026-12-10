@@ -226,20 +226,49 @@ export async function emailDoorGo() {
   const email = document.getElementById("email-input").value.trim();
   const pin = document.getElementById("pin-input").value;
   if (!email || !pin) { hint.textContent = "Both email and PIN are needed."; return; }
-  // Audit 2026-12-09 (tightening): short PINs are offline-crackable against
-  // the escrow blob (10k guesses for 4 digits). Friendly client-side rule;
-  // the server independently refuses degenerate check strings.
-  if (pin.length < 8) { hint.textContent = "PIN needs at least 8 characters — a memorable phrase works great (it guards your whole account)."; return; }
   try {
     hint.textContent = "Checking…";
     let existing = null;
     const r = await fetch(api("/api/wallet/escrow/" + encodeURIComponent(email)));
     if (r.ok) existing = (await r.json()).blob;
+    // Audit follow-up 2026-12-09: the 8-char rule gates NEW accounts only.
+    // Short PINs remain offline-crackable against the escrow blob, but
+    // blocking existing users out of their own wallets would be worse —
+    // instead: a correct short PIN unlocks once, then forces a re-seal
+    // under a modern 8+ PIN before continuing (migration, not lockout).
+    if (!existing && pin.length < 8) {
+      hint.textContent = "PIN needs at least 8 characters — a memorable phrase works great (it guards your whole account).";
+      return;
+    }
     if (existing) {
       hint.textContent = "Signing you in…";
       let keyObj;
       try { keyObj = await decryptWithPin(existing, pin); }
       catch { hint.textContent = "Wrong PIN for this email."; return; }
+      // MIGRATION: legacy short PIN unlocked — require an 8+ replacement and
+      // re-seal the blob NOW (rotation payload proves old-PIN knowledge via
+      // the probe we just decrypted against).
+      if (pin.length < 8) {
+        let newPin = "";
+        while (newPin.length < 8) {
+          newPin = prompt("Your PIN is from before the new security rules. Choose a replacement — at least 8 characters; a memorable phrase works great:") ?? "";
+          if (newPin.length < 8) alert("Needs at least 8 characters. Try again — a phrase like 'correct horse battery' is easier than it sounds.");
+        }
+        hint.textContent = "Re-sealing your wallet with the new PIN…";
+        const oldProbe = await encryptWithPin({ ok: true }, pin);
+        const newBlob = await encryptWithPin(keyObj, newPin);
+        const newProbe = await encryptWithPin({ ok: true }, newPin);
+        const rr = await fetch(api("/api/wallet/escrow"), {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email, blob: newBlob, checkString: JSON.stringify(newProbe),
+            currentCheckString: JSON.stringify(oldProbe) }),
+        });
+        if (!rr.ok) {
+          hint.textContent = "Could not upgrade your PIN (" + ((await rr.json().catch(() => ({}))).error ?? rr.status) + "). Sign-in continued; please try again later.";
+        } else {
+          hint.textContent = "PIN upgraded. Your wallet is re-sealed under the new PIN.";
+        }
+      }
       // RESTORE LIBRARY KEYS: if the escrow carries the x25519 content
       // keypair, adopt it as this device's library keypair — but never
       // overwrite one that already exists here (two accounts on one
