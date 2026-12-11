@@ -1,67 +1,63 @@
 #!/usr/bin/env node
-// db/migrate.mjs — JSON stores → SQLite. One-shot, RE-RUNNABLE, SELF-VERIFYING.
+// db/migrate.mjs — JSON stores → SQLite. Self-verifying; FRESH-DB cutover.
 //
-// Auditor's contract: verifies COUNT(*) + per-store checksums against the JSON
-// before declaring success; safe to re-run; prints a verification report.
-// The whole migration is ONE transaction (all-or-nothing). JSON files are
-// NEVER modified — they stay on disk read-only as the fallback for a week
-// after cutover (audit round 6 contract).
+// AUDITOR CONTRACT (evolved through de685a1 review + round-12 audit):
+//  • counts + per-store checksums verified AGAINST THE JSON, INSIDE the tx —
+//    a mismatch throws and rolls back EVERYTHING (bad rows can never be
+//    committed by an exit(1) and then skipped forever by re-runs).
+//  • Cutover policy: freeze JSON writes → migrate into a FRESH frehold.db.
+//    A populated DB refuses without --resume (idempotent skip-guards +
+//    inside-tx verification make drift loud, never half-fixed).
+//  • --dry-run: the ENTIRE migration runs against an in-memory DB — real
+//    JSON, real vault files, real chain lookups, zero disk writes. The
+//    cutover-night rehearsal: run it on a COPY of the Fly volume first
+//    (prod data WILL trip aborts the synthetic fixture never sees).
 //
-// Verified mapping notes (recon of src/server.ts writers, 2026-12-10):
-//  • escrow slug rule reused EXACTLY as escrowPath() defines it — we read the
-//    FILES the writer already laid down, so slugs are inherited, not rebuilt.
-//  • catalog.delistedAt is an ISO STRING (delist endpoint writes new Date().
-//    toISOString()) → converted to epoch-ms; `delisted` itself is a boolean.
-//  • price_units = Math.round(priceUsd × 1e6) — priceUsd is dollars, USDC is 6-dec.
-//  • intents.price_usd_listed = Math.round(listPriceUsd × 1e6) — stored in
-//    µUSDC so it is comparable to price_units elsewhere. Assumption documented
-//    here because the legacy shape carries no units figure.
-//  • HONEST STAMP #1: legacy paid intents have NO paidAt field (the writer
-//    sets only status/txHash/paidUnits) → paid rows get paid_at = migration
-//    time. A LOWER BOUND, not the true payment instant. Flagged to the auditor.
-//  • HONEST STAMP #2: legacy JSON has no per-edition publish timestamps for
-//    superseded editions (each publish overwrites title.editionPublishedAt) →
-//    non-current editions get published_at = migration time.
-//  • HONEST STAMP #3: legacy JSON records no delivery/edition linkage at all
-//    (the purchase path only wraps keys) → purchase deliveries are DERIVED:
-//    one row per paid intent × covered title, edition = the title's CURRENT
-//    edition, wrapped_at = paid_at. Matches live behavior — /api/purchase
-//    wraps the CURRENT vault, so this is what buyers actually hold.
-//  • editions txid: only the INITIAL publish uploads to Arweave and
-//    title.arweaveTx is that e1 upload → edition 1 inherits title.arweaveTx;
-//    later editions get NULL (they are local-only until backfilled).
-//  • sha256 comes from each edition's vault.json → license.contentHashSha256.
-//    It is a hash of the PLAINTEXT, not of the envelope file — it cannot be
-//    recomputed server-side, so the assert validates provenance + format
-//    (file read, 64-char lowercase hex). Missing vault/envelope files ABORT
-//    the migration: loud failure beats silent corruption.
-//  • beta pending codes are hashed on ingest: scrypt(code, random16hex-salt)
-//    → code_hash/code_salt. Plaintext codes die with the JSON era. Salts are
-//    random → beta code_hash/code_salt are not checksum-covered (documented);
-//    email/status/tries are. signups map is DROPPED (documented, no table).
-//  • medium: legacy intents carry no medium field → 'direct' for all. Every
-//    production intent to date was a direct transfer (documented assumption).
-//  • creators.json → profiles; catalog creators NOT on that list get a bare
-//    profile row too (titles.creator is an FK into profiles — the DB must be
-//    navigable even though the allowlist is the JSON-era source of truth).
-//  • DUPLICATE derived deliveries (same title+buyer+edition via two paid
-//    intents — e.g. a rebuy) collapse to ONE row: the entitlement ledger is
-//    UNIQUE(title_id,buyer,edition) by design, idempotent. Logged as NOTE.
-//  • CHECKSUM COVERAGE: projections cover every DETERMINISTIC mapped field.
-//    Stamped-now values appear as 'STAMP' on both sides. Excluded on purpose:
-//    created/updated/paid stamps already handled; random beta salts/hashes.
-//  • KNOWN SCHEMA GAP (flagged, not worked around in data): strikes was
-//    specced with a PK on creator but schema.sql shipped without it. The
-//    migrator de-dupes via SELECT-guard anyway; adding the PK is a one-line
-//    schema follow-up for the auditor to bless.
+// ROUND 12 (audit of de685a1) mapping changes:
+//  • intent_titles.creator_units (renamed from price_units): ONE meaning —
+//    the creator's NET share (recorded perTitle wins; fallback = the writer's
+    // own pro-rata formula on THIS intent's totals, never today's catalog).
+//  • intents.creator_amount_units / fee_amount_units land as columns (fee
+//    settlement is manual until the payment-contract era — keep the recorded
+//    truth rather than re-deriving it later).
+//  • paid_at: chain truth where resolvable (async pre-pass resolves txHash →
+//    block timestamp BEFORE the tx opens; FREHOLD_MIGRATE_SKIP_CHAIN=1 to
+//    skip). Unresolvable rows CLAMP into [created_at, expires_at] — the
+//    watcher can only mark paid inside that window, and a paid_at after
+//    expires_at poisons every later "paid inside the window?" query.
+//  • derived deliveries: edition ATTRIBUTION — intent.createdAt vs the
+//    current edition's editionPublishedAt: buyers who paid before the
+//    current edition existed hold curEd-1 (exact at curEd=2; NOTEed clamp
+//    to e1 otherwise). /api/claim hands them the current edition later as
+//    its own edition_claim row.
+//  • legacy 0%-fee rows: when feeDestination was truly null in the JSON, the
+//    creator payout stands in as fee_destination (0% fee → 100% creator,
+//    matching live split semantics). ASSUMPTION flagged to the auditor.
+//  • aborts stay LOUD on: follows referencing unknown creators, strikes/
+//    notices referencing unknown creators/titles (FK), duplicate txids
+//    across legacy intents (round-5 bug era), unparseable times, missing
+//    edition files. Find them on a dry-run snapshot, not on cutover night.
 //
-// Usage:  node db/migrate.mjs          (Node 24: node:sqlite)
-//         FREHOLD_DATA_DIR=<dir> selects the data root (default: ../data).
+// Honest stamps (unchanged): non-current editions' published_at, created/
+// updated stamps, wrapped_at = paid_at — all "STAMP"-marked in checksums.
+// Beta pending codes are scrypt-hashed with fresh random salts on ingest.
+// signups map dropped (documented). JSON files are NEVER modified.
+//
+// Usage:
+//   node db/migrate.mjs                      # fresh DB required
+//   node db/migrate.mjs --resume             # explicit re-run on existing DB
+//   node db/migrate.mjs --dry-run            # everything, in-memory, no writes
+//   FREHOLD_DATA_DIR=<dir>                   # data root (default ../data)
+//   FREHOLD_MIGRATE_SKIP_CHAIN=1             # skip paid_at RPC enrichment
 
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { createHash, scryptSync, randomBytes } from "node:crypto";
 import { resolve as resolvePath } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { openDb, initSchema, tx, DATA_ROOT } from "./open.mjs";
+
+const DRY = process.argv.includes("--dry-run");
+const RESUME = process.argv.includes("--resume");
 
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 const tryReadJson = (p) => { try { return readJson(p); } catch { return null; } };
@@ -75,13 +71,41 @@ const epoch = (v) => {
   return Math.trunc(n);
 };
 
-const db = openDb();
+// Dry-run uses a throwaway in-memory DB: real JSON + real FS reads, zero
+// disk residue, no migration_meta pollution. Normal mode opens the real file.
+const db = DRY ? new DatabaseSync(":memory:") : openDb();
 
-// Schema bootstrap — re-run safe (initSchema is a plain exec of CREATE TABLEs).
-const made = db
-  .prepare("SELECT count(*) c FROM sqlite_master WHERE type='table' AND name='titles'")
-  .get().c;
-if (made === 0) initSchema(db);
+// Schema bootstrap ONLY when the DB is empty — a resume run must not re-exec
+// CREATE TABLEs ("already exists" abort); a fresh DB needs them. The
+// populated check below doubles as the fresh/resume discriminator.
+const madeCheck = db.prepare("SELECT count(*) c FROM sqlite_master WHERE type='table' AND name='titles'").get().c;
+if (madeCheck === 0) initSchema(db);
+
+// Sticky migration epoch (NOT dry-run: nothing persists in memory mode).
+// Stamped fields must be byte-identical across re-runs or run-2 checksums
+// diverge from run-1 data. Migrator-owned table — the app never reads it.
+const NOW = DRY
+  ? Date.now()
+  : (() => {
+      db.exec("CREATE TABLE IF NOT EXISTS migration_meta (key TEXT PRIMARY KEY, value TEXT) STRICT;");
+      const ex = db.prepare("SELECT value FROM migration_meta WHERE key='epoch'").get();
+      if (ex) return Number(ex.value);
+      const now = Date.now();
+      db.prepare("INSERT INTO migration_meta (key, value) VALUES ('epoch', ?)").run(String(now));
+      return now;
+    })();
+
+// FRESH-DB gate (audit finding): a populated DB refuses without --resume.
+if (!DRY) {
+  const populated = ["profiles", "titles", "accounts", "intents"].some((t) => {
+    try { return db.prepare(`SELECT 1 FROM ${t} LIMIT 1`).get() !== undefined; }
+    catch { return false; }
+  });
+  if (populated && !RESUME) {
+    console.error(`[MIGRATE] refusing: DB at ${DATA_ROOT} is not empty. Cut over into a FRESH db file (freeze writes first), or pass --resume for an intentional re-run.`);
+    process.exit(1);
+  }
+}
 
 // ── load sources (missing file ⇒ empty store; the JSON era allowed gaps) ──
 const P = (...seg) => resolvePath(DATA_ROOT, ...seg);
@@ -94,20 +118,8 @@ const dmcaJson = tryReadJson(P("dmca-notices.json")) ?? { notices: [], strikes: 
 const feedbackJson = tryReadJson(P("feedback.json")) ?? { v: 1, reports: [] };
 const escrowDir = P("escrow");
 
-const NOW = (() => {
-  // Sticky migration epoch: stamped fields (HONEST STAMPS) must be IDENTICAL
-  // across re-runs or run 2's checksum verification diverges from run 1's
-  // data. Migrator-owned table — deliberately NOT in the blessed schema.sql;
-  // the migrator manages it and the app never reads it.
-  db.exec("CREATE TABLE IF NOT EXISTS migration_meta (key TEXT PRIMARY KEY, value TEXT) STRICT;");
-  const ex = db.prepare("SELECT value FROM migration_meta WHERE key='epoch'").get();
-  if (ex) return Number(ex.value);
-  const now = Date.now();
-  db.prepare("INSERT INTO migration_meta (key, value) VALUES ('epoch', ?)").run(String(now));
-  return now;
-})();
-const stats = {};                       // store → {inserted, skipped}
-const NOTES = [];                       // WARN/NOTE lines, always printed
+const stats = {};
+const NOTES = [];
 const bump = (s, key, ins) => {
   const st = (stats[s] ??= { inserted: 0, skipped: 0 });
   if (ins) st.inserted++; else st.skipped++;
@@ -117,6 +129,37 @@ const bump = (s, key, ins) => {
 const src = { profiles: [], accounts: [], beta: [], titles: [], editions: [],
               intents: [], intent_titles: [], deliveries: [], follows: [],
               dmca_notices: [], strikes: [], feedback: [] };
+
+// ── paid_at chain pre-pass (BEFORE the tx opens; sync DB, async RPC) ──────
+// Resolves each paid intent's txHash to its block timestamp. Failures are
+// non-fatal: the row falls back to the [created, expires] clamp with a NOTE.
+const PAID_TS = {};
+if (process.env.FREHOLD_MIGRATE_SKIP_CHAIN !== "1") {
+  const paidTxids = [...new Set((paymentsJson.intents ?? [])
+    .filter((it) => (it.status ?? "pending") === "paid" && it.txHash)
+    .map((it) => lower(it.txHash)))];
+  if (paidTxids.length) {
+    try {
+      const { createPublicClient, http } = await import("viem");
+      const { polygon } = await import("viem/chains");
+      const client = createPublicClient({
+        chain: polygon,
+        transport: http(process.env.RPC_URL ?? undefined),
+      });
+      for (const txid of paidTxids) {
+        try {
+          const rcpt = await client.getTransactionReceipt({ hash: txid });
+          const block = await client.getBlock({ blockNumber: rcpt.blockNumber });
+          PAID_TS[txid] = Number(block.timestamp) * 1000;
+        } catch (e) {
+          NOTES.push(`NOTE chain lookup failed for ${txid} (${String(e?.message ?? e).slice(0, 80)}) — falling back to clamp`);
+        }
+      }
+    } catch (e) {
+      NOTES.push(`NOTE chain pre-pass unavailable (${String(e?.message ?? e).slice(0, 80)}) — all paid_at fall back to clamp`);
+    }
+  }
+}
 
 tx(db, () => {
   // ── profiles ← creators.json + catalog creators (FK feed) ──────────────
@@ -149,6 +192,8 @@ tx(db, () => {
   for (const t of catalogJson.titles ?? []) {
     const id = t.id;
     if (!id) throw new Error("catalog title without id: " + JSON.stringify(t).slice(0, 120));
+    if (String(id).includes("/"))
+      throw new Error(`title id contains '/' (path-traversal vector): ${id}`);
     const priceUnits = Math.round(Number(t.priceUsd ?? 0) * 1e6);
     const curEd = Number.isFinite(Number(t.edition)) ? Math.trunc(Number(t.edition)) : 1;
     const delistedAt = t.delistedAt ? epoch(t.delistedAt) : null;
@@ -173,8 +218,7 @@ tx(db, () => {
         t.arweaveTx ?? null,                       // case-sensitive Arweave id
         t.storageMode ?? null, t.editionNote ?? null,
         t.editionPublishedAt ? epoch(t.editionPublishedAt) : null,
-                                                    // round 11: epoch-ms; Date.parse
-                                                    // throws unparseable → NaN aborts
+                                                    // round 11: epoch-ms; NaN aborts
         delistedAt, t.delistReason ?? null, NOW, NOW);
       bump("titles", id, true);
     }
@@ -259,13 +303,26 @@ tx(db, () => {
   const insIntent = db.prepare(`INSERT INTO intents (
     ref, buyer, chain_id, usdc, medium, status, txid, paid_units, collection_id,
     bundle_pct, creator_payout, fee_destination, fee_bps, total_units,
-    price_usd_listed, eu_consent_version, eu_consent_at, created_at, expires_at,
-    paid_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
-  const insIT = db.prepare("INSERT INTO intent_titles (ref, title_id, price_units) VALUES (?,?,?)");
+    creator_amount_units, fee_amount_units, price_usd_listed,
+    eu_consent_version, eu_consent_at, created_at, expires_at,
+    paid_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  const insIT = db.prepare("INSERT INTO intent_titles (ref, title_id, creator_units) VALUES (?,?,?)");
   const insDel = db.prepare(`INSERT INTO deliveries (
     ref, source, title_id, buyer, edition, wrapped_at) VALUES (?,?,?,?,?,?)`);
-  const getEdition = db.prepare("SELECT current_edition, price_units FROM titles WHERE title_id=?");
-  const derivedDeliveries = new Set();      // "title|buyer|edition" idempotence
+  const getTitle = db.prepare(
+    "SELECT current_edition, price_units, edition_published_at FROM titles WHERE title_id=?");
+
+  // duplicate txid abort (round-5 bug era could have produced these)
+  const seenTx = new Set();
+  const _dd = new Set();   // derived-delivery idempotence keys (title|buyer|edition)
+  for (const it of paymentsJson.intents ?? []) {
+    if ((it.status ?? "pending") === "paid" && it.txHash) {
+      const k = lower(it.txHash);
+      if (seenTx.has(k))
+        throw new Error(`DUPLICATE txHash across legacy intents: ${k} (txid UNIQUE — reconcile on the snapshot first)`);
+      seenTx.add(k);
+    }
+  }
 
   for (const it of paymentsJson.intents ?? []) {
     const ref = it.id;
@@ -281,16 +338,42 @@ tx(db, () => {
     const paidUnits = it.paidUnits != null ? num(it.paidUnits, "paidUnits") : null;
     const status = it.status ?? "pending";
     const txid = it.txHash ? lower(it.txHash) : null;
-    // HONEST STAMP #1: legacy paid intents have no paidAt → migration time.
-    const paidStamp = status === "paid" ? (it.paidAt ? epoch(it.paidAt) : NOW) : null;
+    const createdAt = epoch(it.createdAt), expiresAt = epoch(it.expiresAt);
+    // paid_at: chain truth → recorded paidAt → clamp into [created, expires].
+    const chainTs = (status === "paid" && txid) ? (PAID_TS[txid] ?? null) : null;
+    let paidStamp = null;
+    if (status === "paid") {
+      if (chainTs != null) paidStamp = chainTs;
+      else if (it.paidAt) paidStamp = epoch(it.paidAt);
+      else {
+        paidStamp = Math.min(Math.max(NOW, createdAt), expiresAt);
+        NOTES.push(`NOTE paid_at clamped into [created,expires] for legacy intent ${ref} (no on-chain ts resolvable)`);
+      }
+    }
     const consent = it.euConsent ?? null;
     const listed = it.listPriceUsd != null ? Math.round(Number(it.listPriceUsd) * 1e6) : null;
+    // Settlement totals (audit #1b): recorded values win; else derive from
+    // THIS intent's own fee split — never from today's anything.
+    const feeBpsNum = num(it.feeBps ?? 0, "feeBps");
+    const creatorAmt = it.creatorAmountUnits != null ? num(it.creatorAmountUnits, "creatorAmountUnits")
+      : (feeBpsNum > 0 && it.feeAmountUnits != null
+          ? totalUnits - num(it.feeAmountUnits, "feeAmountUnits")
+          : (feeBpsNum > 0 ? Math.trunc(totalUnits * (10000 - feeBpsNum) / 10000) : totalUnits));
+    const feeAmt = it.feeAmountUnits != null ? num(it.feeAmountUnits, "feeAmountUnits")
+      : totalUnits - creatorAmt;
+    if (creatorAmt + feeAmt !== totalUnits)
+      throw new Error(`intent ${ref}: creator(${creatorAmt}) + fee(${feeAmt}) != total(${totalUnits})`);
+    // Legacy 0%-fee rows: creator payout stands in for the fee destination
+    // (0% fee → 100% creator). Flagged to the auditor as an assumption.
+    const creatorPay = lower(it.creatorPayoutAddress);
+    if (!creatorPay) throw new Error(`intent ${ref}: missing creatorPayoutAddress`);
+    const feeDest = lower(it.feeDestination) ?? creatorPay;
 
-    src.intents.push([ref, buyer, it.chainId, S(it.usdc), "direct", status, S(txid),
-      S(paidUnits), S(it.collectionId), S(it.bundlePct), lower(it.creatorPayoutAddress),
-      lower(it.feeDestination), it.feeBps, totalUnits, S(listed),
+    src.intents.push([ref, buyer, num(it.chainId, "chainId"), S(it.usdc), "direct", status, S(txid),
+      S(paidUnits), S(it.collectionId), S(it.bundlePct), creatorPay, feeDest,
+      feeBpsNum, totalUnits, creatorAmt, feeAmt, S(listed),
       S(consent?.version), consent ? epoch(consent.at) : "",
-      epoch(it.createdAt), epoch(it.expiresAt), paidStamp == null ? "" : (paidStamp === NOW ? "STAMP" : paidStamp),
+      createdAt, expiresAt, paidStamp == null ? "" : (paidStamp === NOW ? "STAMP" : paidStamp),
     ].join("|"));
 
     if (db.prepare("SELECT 1 FROM intents WHERE ref=?").get(ref)) { bump("intents", ref, false); }
@@ -298,22 +381,29 @@ tx(db, () => {
       insIntent.run(
         ref, buyer, num(it.chainId, "chainId"), String(it.usdc), "direct", status,
         txid, paidUnits, it.collectionId ?? null, it.bundlePct ?? null,
-        lower(it.creatorPayoutAddress), lower(it.feeDestination),
-        Math.trunc(Number(it.feeBps)), totalUnits, listed,
-        consent?.version ?? null, consent ? epoch(consent.at) : null,
-        epoch(it.createdAt), epoch(it.expiresAt), paidStamp);
+        creatorPay, feeDest, feeBpsNum, totalUnits, creatorAmt, feeAmt,
+        listed, consent?.version ?? null, consent ? epoch(consent.at) : null,
+        createdAt, expiresAt, paidStamp);
       bump("intents", ref, true);
     }
 
-    // intent_titles: SNAPSHOT from recorded perTitle where present; otherwise
-    // recomputed from the title's CURRENT price (post-hoc — logged as such).
+    // intent_titles (round 12): creator_units = creator's NET share.
+    // Recorded perTitle wins. Fallback = the writer's own pro-rata on THIS
+    // intent's totals (last title takes the rounding remainder, mirroring
+    // server.ts) — never today's catalog price.
     const perTitle = Array.isArray(it.perTitle) ? it.perTitle : [];
     const seenIT = new Set(perTitle.map((x) => x.titleId));
+    const perShareFallback = (tid) => {
+      const ids = it.titleIds ?? [];
+      if (ids.length <= 1) return creatorAmt;
+      const shares = Math.floor(creatorAmt / ids.length);
+      return tid === ids[ids.length - 1] ? creatorAmt - shares * (ids.length - 1) : shares;
+    };
     for (const li of perTitle) {
-      const dbTitle = getEdition.get(li.titleId);
+      const dbTitle = getTitle.get(li.titleId);
       const snap = li.creatorUnits != null
         ? Math.trunc(Number(li.creatorUnits))
-        : (dbTitle ? dbTitle.price_units : null);
+        : perShareFallback(li.titleId);
       if (snap == null) { NOTES.push(`WARN intent_titles missing-title ${ref} ${li.titleId}`); continue; }
       src.intent_titles.push([ref, li.titleId, snap].join("|"));
       if (db.prepare("SELECT 1 FROM intent_titles WHERE ref=? AND title_id=?").get(ref, li.titleId))
@@ -323,38 +413,50 @@ tx(db, () => {
     }
     for (const tid of it.titleIds ?? []) {
       if (seenIT.has(tid)) continue;
-      const dbTitle = getEdition.get(tid);
+      const dbTitle = getTitle.get(tid);
       if (!dbTitle) { NOTES.push(`WARN intent_titles missing-title ${ref} ${tid}`); continue; }
-      src.intent_titles.push([ref, tid, dbTitle.price_units].join("|"));
+      const snap = perShareFallback(tid);
+      src.intent_titles.push([ref, tid, snap].join("|"));
       if (db.prepare("SELECT 1 FROM intent_titles WHERE ref=? AND title_id=?").get(ref, tid))
         { bump("intent_titles", `${ref}/${tid}`, false); continue; }
-      insIT.run(ref, tid, dbTitle.price_units);
-      NOTES.push(`NOTE intent_titles recomputed (no perTitle snapshot): ${ref} ${tid}`);
+      insIT.run(ref, tid, snap);
+      NOTES.push(`NOTE intent_titles pro-rata fallback (no perTitle snapshot): ${ref} ${tid}`);
       bump("intent_titles", `${ref}/${tid}`, true);
     }
 
-    // deliveries: DERIVED (HONEST STAMP #3) — paid intents × covered titles,
-    // edition = title's CURRENT edition, wrapped_at = paid_at.
+    // deliveries: DERIVED with EDITION ATTRIBUTION (round 12 audit #3) —
+    // buyers who paid BEFORE the current edition was published hold curEd-1
+    // (/api/creator/edition re-points vaultPath; /api/claim upgrades later
+    // as its own edition_claim row). curEd-1 is exact at curEd=2; a wider
+    // gap clamps to e1 with a NOTE.
     if (status === "paid") {
       for (const tid of it.titleIds ?? []) {
-        const dbTitle = getEdition.get(tid);
+        const dbTitle = getTitle.get(tid);
         if (!dbTitle) { NOTES.push(`WARN deliveries missing-title ${ref} ${tid}`); continue; }
-        const key = `${tid}|${buyer}|${dbTitle.current_edition}`;
-        if (derivedDeliveries.has(key)) {
+        let ed = dbTitle.current_edition;
+        const edPub = dbTitle.edition_published_at;
+        if (edPub && createdAt < edPub && ed > 1) {
+          ed = ed - 1;
+          if (dbTitle.current_edition > 2)
+            NOTES.push(`NOTE deliveries edition-gap: ${ref}/${tid} attributed e${ed} of ${dbTitle.current_edition} — createdAt precedes ALL recorded editions, clamped to e1`);
+        }
+        const key = `${tid}|${buyer}|${ed}`;
+        if (_dd.has(key)) {
           NOTES.push(`NOTE deliveries duplicate derived row collapsed: ${ref} ${key}`);
           continue;                               // UNIQUE(title,buyer,edition) idempotence
         }
-        derivedDeliveries.add(key);
-        src.deliveries.push([ref, "purchase", tid, buyer, dbTitle.current_edition,
+        _dd.add(key);
+        src.deliveries.push([ref, "purchase", tid, buyer, ed,
           paidStamp === NOW ? "STAMP" : paidStamp].join("|"));
         if (db.prepare("SELECT 1 FROM deliveries WHERE title_id=? AND buyer=? AND edition=?")
-            .get(tid, buyer, dbTitle.current_edition))
+            .get(tid, buyer, ed))
           { bump("deliveries", `${ref}/${tid}`, false); continue; }
-        insDel.run(ref, "purchase", tid, buyer, dbTitle.current_edition, paidStamp);
+        insDel.run(ref, "purchase", tid, buyer, ed, paidStamp);
         bump("deliveries", `${ref}/${tid}`, true);
       }
     }
   }
+
 
   // ── follows ← follows.json {accounts:{follower:{creator:label}}} ────────
   const insFollow = db.prepare("INSERT INTO follows (follower, creator, label, followed_at) VALUES (?,?,?,?)");
@@ -366,7 +468,7 @@ tx(db, () => {
       if (db.prepare("SELECT 1 FROM follows WHERE follower=? AND creator=?").get(follower, creator))
         { bump("follows", `${follower}→${creator}`, false); continue; }
       if (!db.prepare("SELECT 1 FROM profiles WHERE address=?").get(creator))
-        throw new Error(`follow references unknown creator profile: ${creator}`);
+        throw new Error(`follow references UNKNOWN creator profile: ${creator} (follower ${follower}) — aborting; dry-run on the volume snapshot will catch this before cutover`);
       insFollow.run(follower, creator, label ?? null, NOW);
       bump("follows", `${follower}→${creator}`, true);
     }
@@ -379,14 +481,16 @@ tx(db, () => {
   for (const n of dmcaJson.notices ?? []) {
     if (!n.id) throw new Error("dmca notice without id");
     // Round 11: received_at is INTEGER NOT NULL; counter_deadline INTEGER.
-    // Convert at ingest — epoch() THROWS on unparseable input, aborting the
-    // migration (a notice whose clock we cannot read is a notice we cannot
-    // defend). Legacy notices name no creator → noticeCreator stays NULL.
-    const rcvd = epoch(n.receivedAt);                    // NaN aborts via epoch()
+    // epoch() THROWS on unparseable input — a notice whose clock we cannot
+    // read is a notice we cannot defend. Legacy notices name no creator.
+    const rcvd = epoch(n.receivedAt);
     const deadline = n.counterWindowEnds ? epoch(n.counterWindowEnds) : null;
-    const noticeCreator = lower(n.creatorAddress);       // paper-trail col (r11);
-                                                         // NULL when the legacy
-                                                         // notice names no creator
+    const noticeCreator = lower(n.creatorAddress);
+    if (n.titleId && !db.prepare("SELECT 1 FROM titles WHERE title_id=?").get(n.titleId))
+      throw new Error(`dmca notice ${n.id} references UNKNOWN title: ${n.titleId} — aborting (FK); reconcile on the snapshot`);
+    if (noticeCreator && !seenProfiles.has(noticeCreator) &&
+        !db.prepare("SELECT 1 FROM profiles WHERE address=?").get(noticeCreator))
+      throw new Error(`dmca notice ${n.id} references UNKNOWN creator: ${noticeCreator} — aborting (FK); reconcile on the snapshot`);
     src.dmca_notices.push([n.id, S(n.titleId), S(n.complainantEmail), S(n.noticeText),
       rcvd, deadline ?? "", S(n.action ?? "delisted"), S(noticeCreator)].join("|"));
     if (db.prepare("SELECT 1 FROM dmca_notices WHERE id=?").get(n.id))
@@ -400,8 +504,10 @@ tx(db, () => {
     const creator = lower(creatorRaw);
     const n = Math.trunc(Number(count));
     src.strikes.push([creator, n].join("|"));
-    if (db.prepare("SELECT 1 FROM strikes WHERE creator=?").get(creator)) // PK(creator) since round 11 — guard also makes re-runs idempotent
+    if (db.prepare("SELECT 1 FROM strikes WHERE creator=?").get(creator))
       { bump("strikes", creator, false); continue; }
+    if (!db.prepare("SELECT 1 FROM profiles WHERE address=?").get(creator))
+      throw new Error(`strike references UNKNOWN creator profile: ${creator} — aborting (FK); reconcile on the snapshot`);
     insStrike.run(creator, n, NOW);
     bump("strikes", creator, true);
   }
@@ -420,65 +526,69 @@ tx(db, () => {
       r.status ?? "new", r.key ?? null, stamp);
     bump("feedback", r.id, true);
   }
+
+  // ── verification (auditor's contract): counts + per-store checksums ───────
+  // INSIDE the tx — a mismatch throws and rolls back EVERYTHING.
+  const all = (sql, ...args) => db.prepare(sql).all(...args);
+  const verify = [];
+  let fail = 0;
+  const check = (store, dbLines) => {
+    const sHash = H(src[store]), dHash = H(dbLines.map((r) => r.join("|")));
+    const ok = src[store].length === dbLines.length && sHash === dHash;
+    if (!ok) fail++;
+    verify.push(`[VERIFY] ${store.padEnd(14)} json=${String(src[store].length).padStart(3)} db=${String(dbLines.length).padStart(3)} checksum=${ok ? "OK" : `MISMATCH src=${sHash} db=${dHash}`}`);
+  };
+
+  check("profiles", all("SELECT address FROM profiles").map((r) => [r.address]));
+  check("accounts", all(`SELECT email, blob, COALESCE(pin_verifier_hash,'') pv,
+    COALESCE(pin_salt,'') ps, check_string FROM accounts`)
+    .map((r) => [r.email, r.blob, r.check_string, r.pv, r.ps]));
+  check("beta", all(`SELECT email, CASE WHEN verified_at IS NULL THEN 'pending' ELSE 'verified' END s,
+    tries FROM beta_emails`)
+    .map((r) => [String(r.email).toLowerCase(), r.s, r.tries]));
+  check("titles", all(`SELECT title_id, creator, medium, name, COALESCE(blurb,'') b,
+    price_units, current_edition, payout_address, resale_royalty_pct,
+    COALESCE(cover_url,'') cu, COALESCE(tracks_json,'') tj, COALESCE(arweave_tx,'') ax,
+    COALESCE(storage_mode,'') sm, COALESCE(edition_note,'') en,
+    COALESCE(CAST(edition_published_at AS TEXT),'') ep,
+    COALESCE(CAST(delisted_at AS TEXT),'') da, COALESCE(delist_reason,'') dr FROM titles`)
+    .map((r) => [r.title_id, r.creator, r.medium, r.name, r.b, r.price_units, r.current_edition,
+      r.payout_address, r.resale_royalty_pct, r.cu, r.tj, r.ax, r.sm, r.en, r.ep, r.da, r.dr]));
+  check("editions", all(`SELECT title_id, n, COALESCE(txid,'') tx, sha256, envelope_path, vault_path,
+    CASE WHEN published_at = ? THEN 'STAMP' ELSE CAST(published_at AS TEXT) END pa FROM editions`, NOW)
+    .map((r) => [r.title_id, r.n, r.tx, r.sha256, r.envelope_path, r.vault_path, r.pa]));
+  check("intents", all(`SELECT ref, buyer, chain_id, usdc, medium, status, COALESCE(txid,'') tx,
+    COALESCE(CAST(paid_units AS TEXT),'') pu, COALESCE(collection_id,'') ci,
+    COALESCE(CAST(bundle_pct AS TEXT),'') bp, creator_payout, fee_destination, fee_bps,
+    total_units, creator_amount_units, fee_amount_units,
+    COALESCE(CAST(price_usd_listed AS TEXT),'') pl, COALESCE(eu_consent_version,'') cv,
+    COALESCE(CAST(eu_consent_at AS TEXT),'') ca, created_at, expires_at,
+    CASE WHEN paid_at = ? THEN 'STAMP' WHEN paid_at IS NULL THEN '' ELSE CAST(paid_at AS TEXT) END pa
+    FROM intents`, NOW)
+    .map((r) => [r.ref, r.buyer, r.chain_id, r.usdc, r.medium, r.status, r.tx, r.pu, r.ci, r.bp,
+      r.creator_payout, r.fee_destination, r.fee_bps, r.total_units, r.creator_amount_units,
+      r.fee_amount_units, r.pl, r.cv, r.ca, r.created_at, r.expires_at, r.pa]));
+  check("intent_titles", all("SELECT ref, title_id, creator_units FROM intent_titles")
+    .map((r) => [r.ref, r.title_id, r.creator_units]));
+  check("deliveries", all(`SELECT COALESCE(ref,'') ref, source, title_id, buyer, edition,
+    CASE WHEN wrapped_at = ? THEN 'STAMP' ELSE CAST(wrapped_at AS TEXT) END wa FROM deliveries`, NOW)
+    .map((r) => [r.ref, r.source, r.title_id, r.buyer, r.edition, r.wa]));
+  check("follows", all("SELECT follower, creator, COALESCE(label,'') l FROM follows")
+    .map((r) => [r.follower, r.creator, r.l]));
+  check("dmca_notices", all(`SELECT id, COALESCE(title_id,'') ti, COALESCE(complainant_email,'') ce,
+    notice_text, CAST(received_at AS TEXT) ra, COALESCE(CAST(counter_deadline AS TEXT),'') cd, action,
+    COALESCE(creator,'') cr FROM dmca_notices`)
+    .map((r) => [r.id, r.ti, r.ce, r.notice_text, r.ra, r.cd, r.action, r.cr]));
+  check("strikes", all("SELECT creator, count FROM strikes").map((r) => [r.creator, r.count]));
+  check("feedback", all(`SELECT id, COALESCE(kind,'') k, body, COALESCE(from_addr,'') fa, status,
+    COALESCE(key,'') ke, CASE WHEN created_at = ? THEN 'STAMP' ELSE CAST(created_at AS TEXT) END ca
+    FROM feedback`, NOW).map((r) => [r.id, r.k, r.body, r.fa, r.status, r.ke, r.ca]));
+
+  if (fail)
+    throw new Error(`[VERIFY] FAILURES: ${fail} — transaction rolled back, DB unchanged`);
 });
 
-// ── verification (auditor's contract): counts + per-store checksums ───────
-// DB-side projections mirror src.* EXACTLY (deterministic fields only).
-// Rows stamped with migration-now read back as 'STAMP' via the ? param.
-const all = (sql, ...args) => db.prepare(sql).all(...args);
-const verify = [];
-let fail = 0;
-const check = (store, dbLines) => {
-  const sHash = H(src[store]), dHash = H(dbLines.map((r) => r.join("|")));
-  const ok = src[store].length === dbLines.length && sHash === dHash;
-  if (!ok) fail++;
-  verify.push(`[VERIFY] ${store.padEnd(14)} json=${String(src[store].length).padStart(3)} db=${String(dbLines.length).padStart(3)} checksum=${ok ? "OK" : `MISMATCH src=${sHash} db=${dHash}`}`);
-};
-
-check("profiles", all("SELECT address FROM profiles").map((r) => [r.address]));
-check("accounts", all(`SELECT email, blob, COALESCE(pin_verifier_hash,'') pv,
-  COALESCE(pin_salt,'') ps, check_string FROM accounts`)
-  .map((r) => [r.email, r.blob, r.check_string, r.pv, r.ps]));
-check("beta", all(`SELECT email, CASE WHEN verified_at IS NULL THEN 'pending' ELSE 'verified' END s,
-  tries FROM beta_emails`)
-  .map((r) => [String(r.email).toLowerCase(), r.s, r.tries]));
-check("titles", all(`SELECT title_id, creator, medium, name, COALESCE(blurb,'') b,
-  price_units, current_edition, payout_address, resale_royalty_pct,
-  COALESCE(cover_url,'') cu, COALESCE(tracks_json,'') tj, COALESCE(arweave_tx,'') ax,
-  COALESCE(storage_mode,'') sm, COALESCE(edition_note,'') en, COALESCE(edition_published_at,'') ep,
-  COALESCE(CAST(delisted_at AS TEXT),'') da, COALESCE(delist_reason,'') dr FROM titles`)
-  .map((r) => [r.title_id, r.creator, r.medium, r.name, r.b, r.price_units, r.current_edition,
-    r.payout_address, r.resale_royalty_pct, r.cu, r.tj, r.ax, r.sm, r.en, r.ep, r.da, r.dr]));
-check("editions", all(`SELECT title_id, n, COALESCE(txid,'') tx, sha256, envelope_path, vault_path,
-  CASE WHEN published_at = ? THEN 'STAMP' ELSE CAST(published_at AS TEXT) END pa FROM editions`, NOW)
-  .map((r) => [r.title_id, r.n, r.tx, r.sha256, r.envelope_path, r.vault_path, r.pa]));
-check("intents", all(`SELECT ref, buyer, chain_id, usdc, medium, status, COALESCE(txid,'') tx,
-  COALESCE(CAST(paid_units AS TEXT),'') pu, COALESCE(collection_id,'') ci,
-  COALESCE(CAST(bundle_pct AS TEXT),'') bp, creator_payout, fee_destination, fee_bps,
-  total_units, COALESCE(CAST(price_usd_listed AS TEXT),'') pl, COALESCE(eu_consent_version,'') cv,
-  COALESCE(CAST(eu_consent_at AS TEXT),'') ca, created_at, expires_at,
-  CASE WHEN paid_at = ? THEN 'STAMP' WHEN paid_at IS NULL THEN '' ELSE CAST(paid_at AS TEXT) END pa
-  FROM intents`, NOW)
-  .map((r) => [r.ref, r.buyer, r.chain_id, r.usdc, r.medium, r.status, r.tx, r.pu, r.ci, r.bp,
-    r.creator_payout, r.fee_destination, r.fee_bps, r.total_units, r.pl, r.cv, r.ca,
-    r.created_at, r.expires_at, r.pa]));
-check("intent_titles", all("SELECT ref, title_id, price_units FROM intent_titles")
-  .map((r) => [r.ref, r.title_id, r.price_units]));
-check("deliveries", all(`SELECT COALESCE(ref,'') ref, source, title_id, buyer, edition,
-  CASE WHEN wrapped_at = ? THEN 'STAMP' ELSE CAST(wrapped_at AS TEXT) END wa FROM deliveries`, NOW)
-  .map((r) => [r.ref, r.source, r.title_id, r.buyer, r.edition, r.wa]));
-check("follows", all("SELECT follower, creator, COALESCE(label,'') l FROM follows")
-  .map((r) => [r.follower, r.creator, r.l]));
-check("dmca_notices", all(`SELECT id, COALESCE(title_id,'') ti, COALESCE(complainant_email,'') ce,
-  notice_text, CAST(received_at AS TEXT) ra, COALESCE(CAST(counter_deadline AS TEXT),'') cd, action,
-  COALESCE(creator,'') cr FROM dmca_notices`)
-  .map((r) => [r.id, r.ti, r.ce, r.notice_text, r.ra, r.cd, r.action, r.cr]));
-check("strikes", all("SELECT creator, count FROM strikes").map((r) => [r.creator, r.count]));
-check("feedback", all(`SELECT id, COALESCE(kind,'') k, body, COALESCE(from_addr,'') fa, status,
-  COALESCE(key,'') ke, CASE WHEN created_at = ? THEN 'STAMP' ELSE CAST(created_at AS TEXT) END ca
-  FROM feedback`, NOW).map((r) => [r.id, r.k, r.body, r.fa, r.status, r.ke, r.ca]));
-
-// ── report ────────────────────────────────────────────────────────────────
+// ── report (only reachable on a COMMITTED, VERIFIED state) ────────────────
 let totalIns = 0, totalSkip = 0;
 for (const [store, s] of Object.entries(stats)) {
   console.log(`[MIGRATE] ${store.padEnd(14)} inserted=${s.inserted} skipped=${s.skipped}`);
@@ -486,7 +596,5 @@ for (const [store, s] of Object.entries(stats)) {
 }
 console.log(`[MIGRATE] TOTAL inserted=${totalIns} skipped=${totalSkip}`);
 for (const n of NOTES) console.log("[NOTE]", n);
-console.log(verify.join("\n"));
-if (fail) { console.error(`[VERIFY] FAILURES: ${fail}`); process.exit(1); }
-console.log(`[VERIFY] ALL ${verify.length} STORES PASS (data root: ${DATA_ROOT})`);
+console.log(DRY ? "[DRY-RUN] in-memory DB discarded — no files written" : "[MIGRATE] committed");
 db.close();

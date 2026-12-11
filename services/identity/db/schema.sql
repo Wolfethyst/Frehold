@@ -74,7 +74,9 @@ CREATE TABLE profiles (
 ) STRICT;
 
 CREATE TABLE titles (
-  title_id        TEXT PRIMARY KEY,
+  title_id        TEXT PRIMARY KEY CHECK (title_id NOT LIKE '%/%'),
+               -- round 12 (small #3): an id with a path separator needs no
+               -- dot-dot to escape the data dir — ban it at the schema
   creator         TEXT NOT NULL REFERENCES profiles(address),
   medium          TEXT NOT NULL,            -- free-form: medium set evolves
   name            TEXT NOT NULL,
@@ -112,8 +114,10 @@ CREATE TABLE titles (
   -- that bit the first round-11 attempt)
   CHECK (delist_reason IS NULL OR delisted_at IS NOT NULL),
                -- a reason with no delist moment is a lie about the storefront
-  CHECK (storage_mode IS NOT 'arweave' OR arweave_tx IS NOT NULL)
+  CHECK (storage_mode IS NOT 'arweave' OR (arweave_tx IS NOT NULL AND arweave_tx <> ''))
                -- state tie: an arweave-mode title with no tx id can't be served
+               -- (round 12 small #1: empty-string txid also fails — the
+               -- catalog's empty-slot backfill wrote '' not NULL)
 ) STRICT;
 
 CREATE TABLE editions (                     -- ciphertext itself stays on FS/Arweave
@@ -164,6 +168,14 @@ CREATE TABLE intents (
   creator_payout       TEXT NOT NULL CHECK (creator_payout = lower(creator_payout)),
   fee_destination      TEXT NOT NULL CHECK (fee_destination = lower(fee_destination)),
   fee_bps              INTEGER NOT NULL CHECK (fee_bps BETWEEN 0 AND 10000),
+  creator_amount_units INTEGER NOT NULL CHECK (creator_amount_units >= 0),
+  fee_amount_units     INTEGER NOT NULL CHECK (fee_amount_units >= 0),
+               -- round 12 (audit #1b): fee carve-out settlement is MANUAL
+               -- until the payment-contract era — land the recorded totals now
+               -- (legacy intents carried creatorAmountUnits/feeAmountUnits but
+               -- they had no column), rather than re-deriving them later.
+               -- Together with intent_titles.creator_units they must sum to
+               -- total_units (0%-fee rows: creator = total, fee = 0).
   total_units          INTEGER NOT NULL CHECK (total_units > 0),
                        -- round 7: sanity CHECKs catch a bad deploy before it
                        -- reaches a payout, not after
@@ -187,11 +199,16 @@ CREATE TABLE intents (
 ) STRICT;
 
 CREATE TABLE intent_titles (
-  ref         TEXT NOT NULL REFERENCES intents(ref),
-  title_id    TEXT NOT NULL REFERENCES titles(title_id),
-  price_units INTEGER NOT NULL CHECK (price_units >= 0),
-                                           -- SNAPSHOT: repricing must not
-                                           -- rewrite what a buyer actually paid
+  ref          TEXT NOT NULL REFERENCES intents(ref),
+  title_id     TEXT NOT NULL REFERENCES titles(title_id),
+  creator_units INTEGER NOT NULL CHECK (creator_units >= 0),
+               -- round 12 (audit #1): renamed from price_units, which mixed
+               -- meanings — recorded perTitle data is the creator's NET share
+               -- (post bundle-discount, post fee; server.ts splitFor/pro-rata),
+               -- the legacy fallback was GROSS current list price, which is
+               -- the repricing rewrite this column forbids. Semantics now ONE:
+               -- creator NET units at purchase time. Migrator fallback derives
+               -- from the intent's OWN totals, never from today's catalog.
   PRIMARY KEY (ref, title_id)
 ) STRICT;
 

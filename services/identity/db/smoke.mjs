@@ -12,13 +12,13 @@ db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
 const ins = {
   profile: db.prepare("INSERT INTO profiles (address, pen_name, created_at, updated_at) VALUES (?,?,?,?)"),
   title: db.prepare("INSERT INTO titles (title_id, creator, medium, name, price_units, payout_address, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)"),
-  intent: db.prepare("INSERT INTO intents (ref, buyer, chain_id, usdc, medium, creator_payout, fee_destination, fee_bps, total_units, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)"),
-  it: db.prepare("INSERT INTO intent_titles (ref, title_id, price_units) VALUES (?,?,?)"),
+  intent: db.prepare("INSERT INTO intents (ref, buyer, chain_id, usdc, medium, creator_payout, fee_destination, fee_bps, total_units, creator_amount_units, fee_amount_units, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"),
+  it: db.prepare("INSERT INTO intent_titles (ref, title_id, creator_units) VALUES (?,?,?)"),
   del: db.prepare("INSERT INTO deliveries (ref, source, title_id, buyer, edition, wrapped_at) VALUES (?,?,?,?,?,?)"),
 };
 ins.profile.run("0x91bfe5b4f37b0e4084b1911d192e0d94b8f43cd6", "Caiden", Date.now(), Date.now());
 ins.title.run("t1", "0x91bfe5b4f37b0e4084b1911d192e0d94b8f43cd6", "book", "Test", 10000000, "0xpay", Date.now(), Date.now());
-ins.intent.run("ref1", "0xabc", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 10500000, Date.now(), Date.now() + 6e5);
+ins.intent.run("ref1", "0xabc", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 10500000, 9975000, 525000, Date.now(), Date.now() + 6e5);
 ins.it.run("ref1", "t1", 10000000);
 ins.del.run("ref1", "purchase", "t1", "0xabc", 1, Date.now());
 
@@ -32,7 +32,7 @@ const mustThrow = (label, expect, fn) => {
   console.error("CONSTRAINT NOT ENFORCED:", label); process.exit(1);
 };
 
-ins.intent.run("ref2", "0xdef", 137, "0xusdc", "card", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5);
+ins.intent.run("ref2", "0xdef", 137, "0xusdc", "card", "0xpay", "0xfee", 500, 100, 95, 5, Date.now(), Date.now() + 6e5);
 db.prepare("UPDATE intents SET txid=? WHERE ref=?").run("0xtx", "ref1");
 mustThrow("txid UNIQUE (one on-chain payment unlocks one cart)", /UNIQUE constraint failed/,
   () => db.prepare("UPDATE intents SET txid=? WHERE ref=?").run("0xtx", "ref2"));
@@ -46,7 +46,7 @@ mustThrow("profiles lowercase CHECK", /CHECK constraint failed: address = lower\
   () => ins.profile.run("0xABCDEF", "X", Date.now(), Date.now()));
 mustThrow("intents.status CHECK", /CHECK constraint failed: status IN \('pending','paid','expired'\)/,
   () => db.prepare("UPDATE intents SET status='paidd' WHERE ref='ref1'").run());
-ins.intent.run("ref3", "0xgh", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5);
+ins.intent.run("ref3", "0xgh", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, 95, 5, Date.now(), Date.now() + 6e5);
 mustThrow("intents.medium CHECK", /CHECK constraint failed: medium IN \('direct','card','gasless'\)/,
   () => db.prepare("UPDATE intents SET medium='paypal' WHERE ref='ref3'").run());
 
@@ -61,13 +61,13 @@ mustThrow("STRICT typing rejects non-numeric text in INTEGER", /cannot store .* 
 
 
 // ── round 7: case ties, state ties, money sanity ──────────────────
-ins.intent.run("refMC", "0xabc", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5);
-ins.intent.run("refMC2", "0xzzz", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5);
-ins.intent.run("refMC3", "0xqqq", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5);
-ins.intent.run("refFee", "0xaaa", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5);
-ins.intent.run("refZero", "0xbbb", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5);
+ins.intent.run("refMC", "0xabc", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, 95, 5, Date.now(), Date.now() + 6e5);
+ins.intent.run("refMC2", "0xzzz", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, 95, 5, Date.now(), Date.now() + 6e5);
+ins.intent.run("refMC3", "0xqqq", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, 95, 5, Date.now(), Date.now() + 6e5);
+ins.intent.run("refFee", "0xaaa", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, 95, 5, Date.now(), Date.now() + 6e5);
+ins.intent.run("refZero", "0xbbb", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, 95, 5, Date.now(), Date.now() + 6e5);
 mustThrow("round 7: intents.buyer mixed-case rejected", /CHECK constraint failed: buyer = lower\(buyer\)/,
-  () => ins.intent.run("refMCx", "0xAbC", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5));
+  () => ins.intent.run("refMCx", "0xAbC", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, 95, 5, Date.now(), Date.now() + 6e5));
 mustThrow("round 7: deliveries.buyer mixed-case rejected (library split vector)", /CHECK constraint failed: buyer = lower\(buyer\)/,
   () => ins.del.run(null, "edition_claim", "t1", "0xAbC", 9, Date.now()));
 mustThrow("round 7: txid mixed-case rejected", /CHECK constraint failed: txid = lower\(txid\)/,
@@ -109,7 +109,7 @@ mustThrow("round 8: follows.follower mixed-case rejected", /CHECK constraint fai
   () => db.prepare("INSERT INTO follows (follower, creator, followed_at) VALUES (?,?,?)")
     .run("0xAbC", "0x91bfe5b4f37b0e4084b1911d192e0d94b8f43cd6", Date.now()));
 // positive control: a fully-paid intent satisfies the tie
-ins.intent.run("refPaid", "0xccc", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, Date.now(), Date.now() + 6e5);
+ins.intent.run("refPaid", "0xccc", 137, "0xusdc", "direct", "0xpay", "0xfee", 500, 100, 95, 5, Date.now(), Date.now() + 6e5);
 db.prepare("UPDATE intents SET status=?, txid=?, paid_at=?, paid_units=? WHERE ref=?")
   .run("paid", "0xtx2", Date.now(), 100, "refPaid");
 console.log("insert OK: fully-evidenced paid intent accepted");

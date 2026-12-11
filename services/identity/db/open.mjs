@@ -22,18 +22,28 @@ export function initSchema(db) {
 }
 
 export const tx = (db, fn) => {
+  // Round 11 polish (external audit of de685a1): refuse BEFORE BEGIN — an
+  // async fn has already executed past its first await in autocommit by the
+  // time any thenable is inspectable, so the old post-hoc guard saw a
+  // partially-autocommitted write set, ROLLBACK'd (masking the real error in
+  // "no transaction is active"), and the row after the await stayed written.
+  if (fn.constructor.name === "AsyncFunction") {
+    throw new TypeError("tx() fn must be sync — an async fn runs past its first await in autocommit before any guard can fire");
+  }
   db.exec("BEGIN");
   try {
     const out = fn();
-    // Round 11 guard (external audit): node:sqlite is synchronous, so an
-    // async fn here would COMMIT before its awaits finish — half a
-    // transaction, silently. Reject the shape outright.
+    // Kept for sync fns that RETURN a promise: a thenable means we cannot
+    // know when the writes settle — refuse rather than half-commit.
     if (out && typeof out.then === "function") {
-      db.exec("ROLLBACK");
-      throw new TypeError("tx() fn must be sync — a promise would COMMIT before the awaits finish");
+      if (db.isTransaction) db.exec("ROLLBACK");
+      throw new TypeError("tx() fn must be sync — returning a promise defers the writes past COMMIT");
     }
     db.exec("COMMIT");
     return out;
   }
-  catch (e) { db.exec("ROLLBACK"); throw e; }
+  catch (e) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw e;
+  }
 };
