@@ -199,16 +199,30 @@ export function openTopUpModal(opts = {}) {
     const note = body.querySelector("#tu-card-note");
     if (note) note.textContent = "Asking Coinbase Onramp for a secure checkout link…";
     btn.disabled = true; // prevent double-click storm while awaiting
+    // POPUP-BLOCKER FIX (CDP review blocker): open the tab SYNCHRONOUSLY in
+    // the user-gesture call stack — after the wallet signature + network
+    // round-trips below, browsers no longer treat window.open as a direct
+    // user gesture and silently discard the popup (the "Opening Coinbase…"
+    // message showed but pay.coinbase.com never loaded). Placeholder tab
+    // shows a local loading page, then navigates to the real session URL.
+    const stub = `<!doctype html><meta charset="utf-8"><title>Opening Coinbase…</title>
+      <body style="font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0b0a12;color:#eee">
+      <div style="text-align:center"><div style="font-size:1.2rem;margin-bottom:.5rem">Opening Coinbase…</div>
+      <div style="color:#999;font-size:.85rem">Creating your secure checkout session.</div></div></body>`;
+    const tab = window.open("", "_blank");
+    if (tab) tab.document.write(stub);
     const res = await requestOnrampSession(addr, opts.needUsd);
     btn.disabled = false;
     const errEl = body.querySelector("#tu-card-note");
     if (res.error) {
+      if (tab) tab.close(); // nothing to show — give the tab back
       if (errEl) { errEl.textContent = res.error; errEl.style.color = "#b00"; }
       console.warn("[onramp]", res.error);
       return;
     }
     if (errEl) errEl.textContent = "Opening Coinbase — complete your card payment there; funds land in your balance automatically.";
-    window.open(res.url, "_blank", "noopener");
+    if (tab) tab.location.href = res.url;
+    else window.open(res.url, "_blank", "noopener"); // fallback: some browsers/policies
   });
   fetchUsdcBalance(addr).then(render).catch(() => {});
 
