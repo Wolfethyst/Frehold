@@ -157,7 +157,8 @@ tx(db, () => {
       id, lower(t.creatorAddress), t.mediaType, t.title, S(t.blurb), priceUnits, curEd,
       lower(t.payoutAddress ?? t.creatorAddress), Math.max(0, Math.min(100, Number(t.resaleRoyaltyPct ?? 0))),
       S(t.coverUrl), t.tracks ? JSON.stringify(t.tracks) : "", S(t.arweaveTx),
-      S(t.storageMode), S(t.editionNote), S(t.editionPublishedAt),
+      S(t.storageMode), S(t.editionNote),
+      t.editionPublishedAt ? epoch(t.editionPublishedAt) : "",
       delistedAt ?? "", S(t.delistReason),
     ].join("|"));
 
@@ -171,7 +172,9 @@ tx(db, () => {
         t.coverUrl ?? null, t.tracks ? JSON.stringify(t.tracks) : null,
         t.arweaveTx ?? null,                       // case-sensitive Arweave id
         t.storageMode ?? null, t.editionNote ?? null,
-        t.editionPublishedAt ?? null,              // ISO string, kept as-is
+        t.editionPublishedAt ? epoch(t.editionPublishedAt) : null,
+                                                    // round 11: epoch-ms; Date.parse
+                                                    // throws unparseable → NaN aborts
         delistedAt, t.delistReason ?? null, NOW, NOW);
       bump("titles", id, true);
     }
@@ -371,16 +374,25 @@ tx(db, () => {
 
   // ── dmca_notices + strikes ← dmca-notices.json ─────────────────────────
   const insNotice = db.prepare(`INSERT INTO dmca_notices (
-    id, title_id, complainant_email, notice_text, received_at, counter_deadline, action)
-    VALUES (?,?,?,?,?,?,?)`);
+    id, title_id, complainant_email, notice_text, received_at, counter_deadline, action, creator)
+    VALUES (?,?,?,?,?,?,?,?)`);
   for (const n of dmcaJson.notices ?? []) {
     if (!n.id) throw new Error("dmca notice without id");
+    // Round 11: received_at is INTEGER NOT NULL; counter_deadline INTEGER.
+    // Convert at ingest — epoch() THROWS on unparseable input, aborting the
+    // migration (a notice whose clock we cannot read is a notice we cannot
+    // defend). Legacy notices name no creator → noticeCreator stays NULL.
+    const rcvd = epoch(n.receivedAt);                    // NaN aborts via epoch()
+    const deadline = n.counterWindowEnds ? epoch(n.counterWindowEnds) : null;
+    const noticeCreator = lower(n.creatorAddress);       // paper-trail col (r11);
+                                                         // NULL when the legacy
+                                                         // notice names no creator
     src.dmca_notices.push([n.id, S(n.titleId), S(n.complainantEmail), S(n.noticeText),
-      S(n.receivedAt), S(n.counterWindowEnds), S(n.action ?? "delisted")].join("|"));
+      rcvd, deadline ?? "", S(n.action ?? "delisted"), S(noticeCreator)].join("|"));
     if (db.prepare("SELECT 1 FROM dmca_notices WHERE id=?").get(n.id))
       { bump("dmca_notices", n.id, false); continue; }
     insNotice.run(n.id, n.titleId ?? null, n.complainantEmail ?? null, String(n.noticeText),
-      String(n.receivedAt), n.counterWindowEnds ?? null, n.action ?? "delisted");
+      rcvd, deadline, n.action ?? "delisted", noticeCreator);
     bump("dmca_notices", n.id, true);
   }
   const insStrike = db.prepare("INSERT INTO strikes (creator, count, updated_at) VALUES (?,?,?)");
@@ -388,7 +400,7 @@ tx(db, () => {
     const creator = lower(creatorRaw);
     const n = Math.trunc(Number(count));
     src.strikes.push([creator, n].join("|"));
-    if (db.prepare("SELECT 1 FROM strikes WHERE creator=?").get(creator)) // no PK in schema — SELECT-guard
+    if (db.prepare("SELECT 1 FROM strikes WHERE creator=?").get(creator)) // PK(creator) since round 11 — guard also makes re-runs idempotent
       { bump("strikes", creator, false); continue; }
     insStrike.run(creator, n, NOW);
     bump("strikes", creator, true);
@@ -458,8 +470,9 @@ check("deliveries", all(`SELECT COALESCE(ref,'') ref, source, title_id, buyer, e
 check("follows", all("SELECT follower, creator, COALESCE(label,'') l FROM follows")
   .map((r) => [r.follower, r.creator, r.l]));
 check("dmca_notices", all(`SELECT id, COALESCE(title_id,'') ti, COALESCE(complainant_email,'') ce,
-  notice_text, received_at, COALESCE(counter_deadline,'') cd, action FROM dmca_notices`)
-  .map((r) => [r.id, r.ti, r.ce, r.notice_text, r.received_at, r.cd, r.action]));
+  notice_text, CAST(received_at AS TEXT) ra, COALESCE(CAST(counter_deadline AS TEXT),'') cd, action,
+  COALESCE(creator,'') cr FROM dmca_notices`)
+  .map((r) => [r.id, r.ti, r.ce, r.notice_text, r.ra, r.cd, r.action, r.cr]));
 check("strikes", all("SELECT creator, count FROM strikes").map((r) => [r.creator, r.count]));
 check("feedback", all(`SELECT id, COALESCE(kind,'') k, body, COALESCE(from_addr,'') fa, status,
   COALESCE(key,'') ke, CASE WHEN created_at = ? THEN 'STAMP' ELSE CAST(created_at AS TEXT) END ca

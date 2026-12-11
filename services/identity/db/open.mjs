@@ -23,6 +23,17 @@ export function initSchema(db) {
 
 export const tx = (db, fn) => {
   db.exec("BEGIN");
-  try { const out = fn(); db.exec("COMMIT"); return out; }
+  try {
+    const out = fn();
+    // Round 11 guard (external audit): node:sqlite is synchronous, so an
+    // async fn here would COMMIT before its awaits finish — half a
+    // transaction, silently. Reject the shape outright.
+    if (out && typeof out.then === "function") {
+      db.exec("ROLLBACK");
+      throw new TypeError("tx() fn must be sync — a promise would COMMIT before the awaits finish");
+    }
+    db.exec("COMMIT");
+    return out;
+  }
   catch (e) { db.exec("ROLLBACK"); throw e; }
 };

@@ -6,6 +6,11 @@
 --   per-connection pragmas (WAL persists; busy_timeout/foreign_keys do not)
 --   hashed beta codes (never stored plaintext)
 --   STRICT tables, lowercase-address CHECK, hot-path indexes
+-- Round 11 (external audit of e6001b1): ONE time format — epoch-ms INTEGER
+--   everywhere (edition_published_at + dmca times converted at ingest by
+--   migrate, NaN aborts); dmca_notices.creator paper-trail column (strikes
+--   derive from notice ROWS going forward); path-traversal guards on the
+--   editions FS pointers; titles state ties; json_valid on tracks_json.
 -- Migration contract: db/migrate.mjs verifies counts + checksums against the
 -- JSON stores before flipping DB_MODE; JSON stays on disk read-only as fallback.
 
@@ -83,19 +88,32 @@ CREATE TABLE titles (
   resale_royalty_pct INTEGER NOT NULL DEFAULT 0
                       CHECK (resale_royalty_pct BETWEEN 0 AND 100),
   cover_url       TEXT,
-  tracks_json     TEXT,                     -- music: track list, JSON-encoded
+  tracks_json     TEXT CHECK (tracks_json IS NULL OR json_valid(tracks_json)),
+                                             -- round 11: garbage JSON fails at
+                                             -- INSERT, not at render. music track list
   arweave_tx      TEXT,
                  -- base64url Arweave id — case-sensitive, deliberately NOT
                  -- case-CHECKed (same exemption as editions.txid)
   storage_mode    TEXT CHECK (storage_mode IN ('local','arweave')),
+                -- round 11 state tie: an arweave-mode title with no tx id
+                -- can't be served — the table-level CHECK below enforces it
   edition_note    TEXT,                     -- live: editionNote (changelog)
-  edition_published_at TEXT,               -- live: editionPublishedAt (ISO)
+  edition_published_at INTEGER,            -- round 11: epoch-ms (was ISO TEXT) —
+                                            -- one time format DB-wide; migrate
+                                            -- converts via Date.parse, NaN aborts
   delisted_at     INTEGER,                  -- NULL = live
   delist_reason   TEXT,                      -- round 10: live catalog carries
                                              -- delistReason ("dmca" etc.) —
                                              -- the ops dashboard reads it
   created_at      INTEGER NOT NULL,
-  updated_at      INTEGER NOT NULL
+  updated_at      INTEGER NOT NULL,
+  -- round 11: table-level CHECKs come AFTER all column definitions (SQLite
+  -- rejects constraints interleaved with columns — that is the syntax error
+  -- that bit the first round-11 attempt)
+  CHECK (delist_reason IS NULL OR delisted_at IS NOT NULL),
+               -- a reason with no delist moment is a lie about the storefront
+  CHECK (storage_mode IS NOT 'arweave' OR arweave_tx IS NOT NULL)
+               -- state tie: an arweave-mode title with no tx id can't be served
 ) STRICT;
 
 CREATE TABLE editions (                     -- ciphertext itself stays on FS/Arweave
@@ -116,6 +134,10 @@ CREATE TABLE editions (                     -- ciphertext itself stays on FS/Arw
   envelope_path TEXT NOT NULL,               -- round 10: FS pointer the server
   vault_path    TEXT NOT NULL,               -- actually serves from; the FS
                                              -- copies remain canonical backups
+               -- round 11: these are served FROM — a bad row must never point
+               -- outside the data dir. No leading slash, no '..'
+               CHECK (envelope_path NOT LIKE '/%' AND envelope_path NOT LIKE '%..%'
+                  AND vault_path NOT LIKE '/%' AND vault_path NOT LIKE '%..%'),
   UNIQUE (title_id, n)
 ) STRICT;
 
@@ -208,12 +230,22 @@ CREATE TABLE follows (
 CREATE TABLE dmca_notices (
   id                TEXT PRIMARY KEY,        -- live ids: "dmca-" + base36 ts
   title_id          TEXT REFERENCES titles(title_id),
+  creator           TEXT REFERENCES profiles(address),
+                                            -- round 11: paper trail. new
+                                            -- strikes are DERIVED from real
+                                            -- notice rows; the legacy counter
+                                            -- in strikes is imported as-is
+                                            -- (history), but every NEW notice
+                                            -- records whose work it hit
   complainant_email TEXT,                    -- round 10: nullable — the live
                                             -- store carries complainantEmail
                                             -- and a notice can be text-only
   notice_text       TEXT NOT NULL,
-  received_at       TEXT NOT NULL,            -- ISO strings in the live store
-  counter_deadline  TEXT,                     -- ISO strings ("counterWindowEnds")
+  received_at       INTEGER NOT NULL,        -- round 11: ONE time format DB-wide
+                                            -- (epoch ms). "is the counter window
+                                            -- over?" must be integer math, never
+                                            -- a same-format string compare
+  counter_deadline  INTEGER,                 -- epoch ms ("counterWindowEnds")
   action            TEXT NOT NULL DEFAULT 'delisted'
                       CHECK (action IN ('delisted','restored'))
 ) STRICT;
@@ -226,8 +258,14 @@ CREATE TABLE strikes (
                                             -- notice linkage; a notice-linked
                                             -- table could not represent it.
                                             -- Going forward the counter
-                                            -- increments per valid notice.
-  updated_at INTEGER NOT NULL
+                                            -- increments per valid notice
+                                            -- (dmca_notices.creator, round 11).
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (creator)
+               -- round 11: landed at last — round 10 specced it and the commit
+               -- message claimed it, but the constraint never reached the file
+               -- (narration-vs-artifact divergence caught in the round-11
+               -- reconciliation; the migrator SELECT-guarded meanwhile)
 ) STRICT;
 
 CREATE TABLE feedback (
