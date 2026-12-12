@@ -17,12 +17,44 @@ import { RegistryClient } from "./registry-client.js";
 import { privateKeyToAccount } from "viem/accounts";
 import { verifyMessage, recoverMessageAddress } from "viem";
 
-// Beta: no SMTP transport yet. Outbound verification codes are stored server-side
-// and surfaced to the OPERATOR ONLY (console + /api/beta/outbox, bearer-gated) —
-// the operator reads the code and hands it to the tester by hand. Resend/the
-// real email hook slots in at FREHOLD_MAIL_* without touching this logic.
+// Email transport: "operator" (beta-era: codes parked in the operator-only
+// outbox for hand delivery) or "resend" (real SMTP-grade delivery via the
+// Resend API, wired at FREHOLD_MAIL_*). Codes are NEVER logged in operator
+// mode unless transport is "operator" — the console line below is the
+// delivery mechanism there, not a debug aid.
 const MAIL_TRANSPORT = process.env.FREHOLD_MAIL_TRANSPORT ?? "operator";
 const BETA_OUTBOX_TOKEN = process.env.FREHOLD_BETA_OUTBOX_TOKEN ?? "";
+
+// Send a verification email through Resend. Failure is NEVER fatal to the
+// request flow: the code stays in the outbox either way, so a Resend outage
+// degrades to operator delivery instead of blocking signups. The error is
+// logged server-side for the operator to notice.
+async function sendMail(to: string, subject: string, text: string, html?: string): Promise<void> {
+  const key = (process.env.FREHOLD_MAIL_RESEND_KEY ?? "").trim();
+  const from = (process.env.FREHOLD_MAIL_FROM ?? "").trim();
+  // Tests must never touch the network: under vitest (NODE_ENV=test) codes
+  // stay in the outbox; the test suite reads them via the operator channel.
+  if (MAIL_TRANSPORT !== "resend" || !key || !from || process.env.NODE_ENV === "test") return;
+  try {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        from,
+        to: [to],
+        subject,
+        text,
+        ...(html ? { html } : {}),
+      }),
+    });
+    if (!r.ok) {
+      const body = await r.text().catch(() => "");
+      console.error(`[mail] Resend send failed (${r.status}): ${body.slice(0, 200)}`);
+    }
+  } catch (e) {
+    console.error("[mail] Resend unreachable:", (e as Error)?.message);
+  }
+}
 
 
 const app = new Hono();
@@ -1162,8 +1194,9 @@ import { existsSync } from "node:fs";
 
 // ---- BETA: email verification + gate -----------------------------------------
 // Flow: requester submits an email -> server creates a 6-digit code, records
-// { email, code, status:"pending" } -> code is delivered (operator outbox for
-// beta) -> requester submits the code -> email becomes "verified" -> the escrow
+// { email, code, status:"pending" } -> code is delivered (email via Resend
+// when FREHOLD_MAIL_TRANSPORT=resend; operator outbox otherwise) -> requester
+// submits the code -> email becomes "verified" -> the escrow
 // PUT/POST gate accepts it. Gate OFF (FREHOLD_BETA_GATE=0) = open, current flow.
 const BETA_GATE = process.env.FREHOLD_BETA_GATE !== "0";
 const code6 = () => String(Math.floor(100000 + Math.random() * 900000));
@@ -1218,7 +1251,14 @@ app.post("/api/beta/request", async (c) => {
   await betaSave(db);
   if (MAIL_TRANSPORT === "operator") {
     console.log(`[beta] verification code for ${email}: ${code}`);
-  } // real SMTP hook mounts here later
+  } else if (MAIL_TRANSPORT === "resend") {
+    await sendMail(
+      email.toLowerCase().trim(),
+      "Your Frehold verification code",
+      "Welcome to Frehold. Your verification code is " + code + ".\n\nIt expires in 30 minutes. If you did not request this, ignore this email.",
+      "<p>Welcome to <b>Frehold</b>.</p><p>Your verification code is <b style=\"font-size:1.3rem\">" + code + "</b></p><p style=\"color:#666\">It expires in 30 minutes. If you did not request this, ignore this email.</p>",
+    );
+  }
   return c.json({ ok: true });
 });
 
@@ -1335,6 +1375,13 @@ app.post("/api/wallet/escrow", async (c) => {
         await betaSave(db);
         if (MAIL_TRANSPORT === "operator")
           console.log(`[beta] rotation verification code for ${email}: ${code}`);
+        else if (MAIL_TRANSPORT === "resend")
+          await sendMail(
+            email.toLowerCase().trim(),
+            "Your Frehold security code",
+            "A one-time security code was requested to re-seal your Frehold wallet: " + code + ".\n\nIt expires in 30 minutes. If you did not request this, ignore this email.",
+            "<p>A one-time security code was requested to re-seal your <b>Frehold</b> wallet: <b style=\"font-size:1.3rem\">" + code + "</b></p><p style=\"color:#666\">It expires in 30 minutes. If you did not request this, ignore this email.</p>",
+          );
         return c.json({ needRotationCode: true, exists: true }, 401);
       }
       {

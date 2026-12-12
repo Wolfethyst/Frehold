@@ -312,7 +312,8 @@ export async function emailDoorGo() {
           const j = await rr.json().catch(() => ({}));
           if (j.needRotationCode) {
             // Legacy row: prove mailbox ownership once, then re-POST with the code.
-            window.__rotationCode = prompt("One-time security check: enter the 6-digit code sent to " + email + ":") ?? "";
+            hint.textContent = "";
+            window.__rotationCode = (await askCodeThemed("One-time security check: a 6-digit code was sent to " + email + ".")) ?? "";
             return emailDoorGoRetryMigration(email, keyObj, newPin);
           }
         }
@@ -367,12 +368,11 @@ export async function emailDoorGo() {
         const err = await resp.json().catch(() => ({}));
         if (err.betaGate) {
           // First beta run: prove the email, then retry the save.
-          hint.textContent = "Beta check: you should have received a code for " + email + " (sent by the team during beta).";
           await fetch(api("/api/beta/request"), {
             method: "POST", headers: { "content-type": "application/json" },
             body: JSON.stringify({ email }),
           });
-          const code = prompt("Enter the 6-digit code from your email:");
+          const code = await askCodeThemed("Enter the 6-digit code we sent to " + email + ".");
           if (!code) { hint.textContent = ""; return; }
           const vr = await fetch(api("/api/beta/verify"), {
             method: "POST", headers: { "content-type": "application/json" },
@@ -396,6 +396,44 @@ export async function emailDoorGo() {
     }
     closeWalletModal();
   } catch (e) { hint.textContent = "Failed: " + (e.message ?? e); }
+}
+
+// Themed 6-digit code entry (replaces native prompt()): a promise that
+// resolves with the code, or null when dismissed. Rendered in its own fixed
+// overlay ABOVE the wallet modal (z-index stacking), so async re-renders of
+// the underlying modal (balance fetches, hints) can never displace it or
+// steal its dismissal — the two bugs the native prompt had (vanishing under
+// mobile keyboards, off-brand OS chrome).
+export function askCodeThemed(message) {
+  return new Promise((resolve) => {
+    const bg = document.createElement("div");
+    bg.style.cssText = "position:fixed;inset:0;background:rgba(10,8,18,.65);display:flex;align-items:center;justify-content:center;z-index:99999;padding:1rem";
+    bg.innerHTML = `
+      <div style="background:var(--surface,#fff);border:1px solid var(--border,#ddd);border-radius:var(--radius,12px);padding:1.6rem 1.8rem;width:min(24rem,94vw);box-shadow:0 12px 40px rgba(0,0,0,.4);text-align:center;font-family:inherit">
+        <div style="font-weight:600;font-size:1.05rem;margin-bottom:.4rem">Check your email</div>
+        <div style="color:var(--soft,#666);font-size:.85rem;margin-bottom:1rem">${message}</div>
+        <input id="ac-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code"
+          style="font:inherit;font-size:1.3rem;letter-spacing:.4em;text-align:center;width:100%;padding:.6rem;border:1px solid var(--border,#ccc);border-radius:8px;margin-bottom:.2rem" />
+        <div id="ac-hint" style="font-size:.75rem;color:#b00;min-height:1em;margin-bottom:.8rem"></div>
+        <div style="display:flex;gap:.8rem;justify-content:center">
+          <button id="ac-cancel" style="font:inherit;padding:.5rem 1.2rem;border-radius:8px;border:1px solid var(--border,#ccc);background:transparent;cursor:pointer">Cancel</button>
+          <button id="ac-ok" style="font:inherit;padding:.5rem 1.2rem;border-radius:8px;border:1px solid var(--accent,#6d4aff);background:var(--accent,#6d4aff);color:#fff;cursor:pointer;font-weight:600">Verify</button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    const input = bg.querySelector("#ac-code");
+    const hint = bg.querySelector("#ac-hint");
+    input.focus();
+    const done = (v) => { bg.remove(); resolve(v); };
+    const submit = () => {
+      const v = (input.value ?? "").replace(/\D/g, "");
+      if (v.length !== 6) { hint.textContent = "Enter the 6 digits from the email."; return; }
+      done(v);
+    };
+    bg.querySelector("#ac-ok").onclick = submit;
+    bg.querySelector("#ac-cancel").onclick = () => done(null);
+    input.onkeydown = (e) => { if (e.key === "Enter") submit(); };
+  });
 }
 
 export async function activateInvisibleWallet(keyObj, email) {
