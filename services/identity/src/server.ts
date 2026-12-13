@@ -364,27 +364,73 @@ app.get("/api/title/:id/cover", async (c) => {
 // PUBLIC creator search — powers the store's search bar. Substring,
 // case-insensitive, over creators.json (name + tagline + address).
 // Returns address, name, tagline, title count (from the in-memory catalog).
-app.get("/api/creators/search", async (c) => {
-  const q = (c.req.query("q") ?? "").toLowerCase().trim().slice(0, 80);
-  if (!q) return c.json({ results: [] });
-  const list = await creatorsList();
+// ---- Unified search: works AND creators ---------------------------------
+// Core helper shared by both search routes. Creator names live in TWO
+// places and both are indexed:
+//  1. creators.json (profile save endpoint) — profile-tagged creators
+//  2. the catalog's creatorName byline (what the storefront actually shows)
+// Bug this fixes: a creator whose byline is visible on the store (e.g.
+// "C.L. Wolfe") returned ZERO results because creators.json lacked the row.
+// Catalog bylines win name ties (they're what users see on cards).
+async function doSearch(qRaw: string) {
+  const q = (qRaw ?? "").toLowerCase().trim().slice(0, 80);
+  if (!q) return { works: [], creators: [] };
   const cat = await catalog();
-  const out: any[] = [];
+  const live = cat.titles.filter((t: any) => !t.delisted);
+
+  const byAddr = new Map<string, { address: string; name: string | null; tagline: string | null; titleCount: number }>();
+  const counts = new Map<string, number>();
+  for (const t of live) {
+    const a = (t.creatorAddress ?? "").toLowerCase();
+    if (!a) continue;
+    counts.set(a, (counts.get(a) ?? 0) + 1);
+    if (!byAddr.has(a) && t.creatorName)
+      byAddr.set(a, { address: a, name: t.creatorName, tagline: null, titleCount: 0 });
+  }
+  let list: any[] = [];
+  try { list = JSON.parse(await rf(resolvePath(DATA_ROOT, "creators.json"), "utf8")); } catch {}
   for (const cr of list) {
     const addr = (typeof cr === "string" ? cr : cr.address ?? "").toLowerCase();
+    if (!addr) continue;
     const name = typeof cr === "string" ? "" : (cr.name ?? "");
     const tagline = typeof cr === "string" ? "" : (cr.tagline ?? "");
-    if (!addr) continue;
-    if (!(name.toLowerCase().includes(q) || tagline.toLowerCase().includes(q) || addr.includes(q))) continue;
-    out.push({
-      address: addr,
-      name: name || null,
-      tagline: tagline || null,
-      titleCount: cat.titles.filter((t: any) => (t.creatorAddress ?? "").toLowerCase() === addr && !t.delisted).length,
-    });
-    if (out.length >= 20) break;
+    const existing = byAddr.get(addr);
+    if (existing) {
+      if (tagline) existing.tagline = tagline;
+      if (!existing.name && name) existing.name = name;
+    } else {
+      byAddr.set(addr, { address: addr, name: name || null, tagline: tagline || null, titleCount: counts.get(addr) ?? 0 });
+    }
   }
-  return c.json({ results: out });
+  // Apply live title counts uniformly at output time (byline-created entries
+  // were initialized to 0 and the creators.json loop never refreshed them).
+  for (const e of byAddr.values()) e.titleCount = counts.get(e.address) ?? 0;
+  const creatorsOut = [...byAddr.values()]
+    .filter((e) => {
+      const nm = (e.name ?? "").toLowerCase();
+      return nm.includes(q) || (e.tagline ?? "").toLowerCase().includes(q) || e.address.includes(q);
+    })
+    .slice(0, 12);
+
+  // Works: title + blurb + its creator's byline. Shapes match catalog rows
+  // so titleCard() renders them with real buy/cart wiring.
+  const worksOut = live
+    .filter((t: any) => {
+      const hay = [t.title ?? "", t.blurb ?? "", t.creatorName ?? ""].join(" ").toLowerCase();
+      return hay.includes(q);
+    })
+    .slice(0, 12);
+
+  return { works: worksOut, creators: creatorsOut };
+}
+
+// Unified endpoint: works + creators in one response.
+app.get("/api/search", async (c) => c.json(await doSearch(c.req.query("q") ?? "")));
+
+// Back-compat: old creator-only path maps onto the shared core.
+app.get("/api/creators/search", async (c) => {
+  const { creators } = await doSearch(c.req.query("q") ?? "");
+  return c.json({ results: creators });
 });
 
 app.get("/api/catalog", async (c) => {

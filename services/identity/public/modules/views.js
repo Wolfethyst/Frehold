@@ -215,7 +215,7 @@ async function renderCatalog() {
     ng.innerHTML = newFromFollowed.map((t) => titleCard(t)).join("");
     el.appendChild(ng);
   }
-  // Debounced creator search for the store bar.
+  // Debounced search: works AND creators, from the unified endpoint.
   let _searchTimer = null;
   window.creatorSearch = (q) => {
     clearTimeout(_searchTimer);
@@ -224,20 +224,35 @@ async function renderCatalog() {
     if (!q.trim()) { box.innerHTML = ""; return; }
     _searchTimer = setTimeout(async () => {
       try {
-        const r = await fetch(api("/api/creators/search?q=") + encodeURIComponent(q.trim()));
-        const { results } = await r.json();
-        if (!results.length) {
-          box.innerHTML = '<p class="sub" style="margin:.2rem 0">No creators match that search.</p>';
+        const r = await fetch(api("/api/search?q=") + encodeURIComponent(q.trim()));
+        const { works, creators } = await r.json();
+        const parts = [];
+        if (creators?.length) {
+          parts.push('<div class="label" style="margin-top:.2rem">Creators</div>');
+          for (const x of creators) {
+            const shown = escapeHtml(x.name ?? x.address.slice(0, 10) + "…");
+            const tag = x.tagline ? " · " + escapeHtml(x.tagline.slice(0, 60)) : "";
+            const n = x.titleCount === 1 ? "title" : "titles";
+            parts.push('<div class="librow" style="margin-top:.3rem;cursor:pointer" onclick="window.creatorPage(\'' + x.address + '\')">' +
+              '<div class="thumb serif">' + initial(x.name ?? "") + "</div>" +
+              '<div class="meta"><b>' + shown + "</b><span>" + x.titleCount + " " + n + tag + "</span></div></div>");
+          }
+        }
+        if (works?.length) {
+          parts.push('<div class="label" style="margin-top:.8rem">Works</div>');
+          const wg = document.createElement("div");
+          // Full titleCards: real covers, real buy/cart buttons — the search
+          // results ARE the store cards, not a teaser list.
+          parts.push('<div id="search-works-grid"></div>');
+          box.innerHTML = parts.join("");
+          const grid = document.getElementById("search-works-grid");
+          grid.className = "grid";
+          grid.innerHTML = works.map((t) => titleCard(t)).join("");
           return;
         }
-        box.innerHTML = results.map((x) => {
-          const shown = escapeHtml(x.name ?? x.address.slice(0, 10) + "…");
-          const tag = x.tagline ? " · " + escapeHtml(x.tagline.slice(0, 60)) : "";
-          const n = x.titleCount === 1 ? "title" : "titles";
-          return '<div class="librow" style="margin-top:.3rem;cursor:pointer" onclick="window.creatorPage(\'' + x.address + '\')">' +
-            '<div class="thumb serif">' + initial(x.name ?? "") + "</div>" +
-            '<div class="meta"><b>' + shown + "</b><span>" + x.titleCount + " " + n + tag + "</span></div></div>";
-        }).join("");
+        box.innerHTML = parts.length
+          ? parts.join("")
+          : '<p class="sub" style="margin:.2rem 0">Nothing on the store matches that search yet.</p>';
       } catch { box.innerHTML = ""; }
     }, 300);
   };
