@@ -84,11 +84,56 @@ export function show(name) {
   document.querySelectorAll("nav button").forEach((b) => b.classList.remove("on"));
   const nb = document.getElementById("nav-" + name); if (nb) nb.classList.add("on");
   if (name === "store") renderCatalog();
+  if (name === "following") renderFollowing();
   if (name === "cart") renderCart();
   if (name === "library") renderLibrary();
   if (name === "account") { show._dashTab = "account"; show("dashboard"); return; }
   if (name === "dashboard") { renderDashboard(); if (show._dashTab) { const t = show._dashTab; show._dashTab = null; setTimeout(() => openDashTab(t), 0); } }
   if (name === "market") renderMarket();
+}
+
+
+
+// ---------- Following tab: follows as a first-class browsing surface ----------
+// Sits beside Store/Library/Dashboard in the nav. Creator chips up top, all
+// their titles below, newest publish first. Edits don't refresh publishedAt,
+// so ordering reflects real publish recency. Account keeps a pointer only.
+export async function renderFollowing() {
+  const el = document.getElementById("following-pane");
+  if (!el) return;
+  const follows = getFollows();
+  const followAddrs = Object.keys(follows);
+  el.innerHTML = `
+    <div class="hero">
+      <div class="crest"><span class="dot"></span> the people you chose</div>
+      <h1>Following</h1>
+      <p class="sub">New work from the creators you follow, all in one place.</p>
+    </div>`;
+  if (!followAddrs.length) {
+    el.innerHTML += `
+      <div class="empty">You aren't following anyone yet.
+        Find a work you love on the <button class="ghost" style="font:inherit" onclick="window.show('store')">store</button> and follow its creator.</div>`;
+    return;
+  }
+  let cat;
+  try { cat = await (await fetch(api("/api/catalog"))).json(); }
+  catch { el.innerHTML += `<div class="empty">Couldn't reach the store. Try refreshing.</div>`; return; }
+  const chips = followAddrs.map((a) =>
+    '<span class="chip"><a href="#/creator/' + a + '">' +
+    escapeHtml(follows[a]?.name ?? a.slice(0, 10) + "…") + "</a></span>").join("");
+  el.innerHTML += `<div class="label">Creators</div><div class="followchips">` + chips + `</div>`;
+  const theirs = cat.titles
+    .filter((t) => follows[(t.creatorAddress ?? "").toLowerCase()])
+    .sort((a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0));
+  el.innerHTML += `<div class="label" style="margin-top:1.4rem">Their works
+    <span class="count">` + (theirs.length || "") + `</span></div>`;
+  if (!theirs.length) {
+    el.innerHTML += `<p class="sub">None of the creators you follow have published yet.</p>`;
+    return;
+  }
+  const fg = document.createElement("div"); fg.className = "grid";
+  fg.innerHTML = theirs.map((t) => titleCard(t)).join("");
+  el.appendChild(fg);
 }
 
 // ---------- resale marketplace (ships hidden until FREHOLD_MARKETPLACE=1) ----------
@@ -132,6 +177,10 @@ async function renderCatalog() {
       <h1>Browse</h1>
       <p class="sub">When you buy something here, you keep it. The file is yours to download and
       read forever, and no one can take that back.</p>
+      <input id="creator-search" type="search" placeholder="Search creators…" autocomplete="off"
+        style="width:min(28rem,100%);font:inherit;padding:.55rem .8rem;border:1px solid var(--border);border-radius:10px;background:var(--paper);color:var(--ink);outline:none;margin-top:.8rem"
+        oninput="window.creatorSearch(this.value)" />
+      <div id="creator-search-results" style="margin-top:.5rem"></div>
     </div>`;
   // Skeleton while the catalog loads (kills the blank-store flash).
   el.innerHTML += `<div id="cat-skeleton" class="grid" aria-busy="true">
@@ -148,6 +197,51 @@ async function renderCatalog() {
     el.innerHTML += `<div class="empty">Nothing published yet. The first creator could be you.</div>`;
     return;
   }
+  // "New from creators you follow" — NEW PUBLISHES ONLY (publishedAt within
+  // 30 days). Edits never touch publishedAt, so a repriced or renamed title
+  // can't reappear here. Hidden entirely when nothing qualifies.
+  const NEW_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+  const followsNow = getFollows();
+  const newFromFollowed = cat.titles
+    .filter((t) => followsNow[(t.creatorAddress ?? "").toLowerCase()])
+    .filter((t) => (t.publishedAt ?? 0) > Date.now() - NEW_WINDOW_MS);
+  if (newFromFollowed.length) {
+    const label = document.createElement("div");
+    label.className = "label";
+    label.style.marginTop = "1.2rem";
+    label.innerHTML = 'New from creators you follow <span class="count">' + newFromFollowed.length + "</span>";
+    el.appendChild(label);
+    const ng = document.createElement("div"); ng.className = "grid";
+    ng.innerHTML = newFromFollowed.map((t) => titleCard(t)).join("");
+    el.appendChild(ng);
+  }
+  // Debounced creator search for the store bar.
+  let _searchTimer = null;
+  window.creatorSearch = (q) => {
+    clearTimeout(_searchTimer);
+    const box = document.getElementById("creator-search-results");
+    if (!box) return;
+    if (!q.trim()) { box.innerHTML = ""; return; }
+    _searchTimer = setTimeout(async () => {
+      try {
+        const r = await fetch(api("/api/creators/search?q=") + encodeURIComponent(q.trim()));
+        const { results } = await r.json();
+        if (!results.length) {
+          box.innerHTML = '<p class="sub" style="margin:.2rem 0">No creators match that search.</p>';
+          return;
+        }
+        box.innerHTML = results.map((x) => {
+          const shown = escapeHtml(x.name ?? x.address.slice(0, 10) + "…");
+          const tag = x.tagline ? " · " + escapeHtml(x.tagline.slice(0, 60)) : "";
+          const n = x.titleCount === 1 ? "title" : "titles";
+          return '<div class="librow" style="margin-top:.3rem;cursor:pointer" onclick="window.creatorPage(\'' + x.address + '\')">' +
+            '<div class="thumb serif">' + initial(x.name ?? "") + "</div>" +
+            '<div class="meta"><b>' + shown + "</b><span>" + x.titleCount + " " + n + tag + "</span></div></div>";
+        }).join("");
+      } catch { box.innerHTML = ""; }
+    }, 300);
+  };
+
   // "From creators you follow" — client-side follow list (no account needed)
   const follows = getFollows();
   const followed = cat.titles.filter((t) => follows[t.creatorAddress]);
@@ -349,7 +443,8 @@ export async function renderAccount() {
              <button class="ghost" style="margin-top:.6rem" onclick="window.lockLibrary()">Lock library</button>`}
       </div>
       <div class="statcard"><div class="statcard-head">Creators you follow</div>
-        <div id="acct-follows" class="followchips"><span class="hint">Loading…</span></div></div>
+        <p class="sub" style="margin:.3rem 0 .5rem">Following has its own tab now — your creators and their newest work live there.</p>
+        <button class="ghost" style="font:inherit" onclick="window.show('following')">Open Following</button></div>
     </div>`;
   const sw = el.querySelector("#btn-switch-wallet");
   if (sw) sw.onclick = () => window.switchWalletFlow();

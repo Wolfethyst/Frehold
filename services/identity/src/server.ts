@@ -316,6 +316,9 @@ async function catalog() {
     // Backfill creatorAddress from vaults for titles published before the
     // field entered the catalog (follows need it; vaults always had it).
     for (const t of cat.titles ?? []) {
+      // publishedAt backfill: legacy rows get 0 ("not new") — a publish-
+      // timestamp retrofit that preserves NEW-publish semantics.
+      if (t.publishedAt === undefined) t.publishedAt = 0;
       if (t.creatorAddress || !t.vaultPath) continue;
       try {
         const v = JSON.parse(await rf(resolvePath(DATA_ROOT, t.vaultPath), "utf8"));
@@ -356,6 +359,32 @@ app.get("/api/title/:id/cover", async (c) => {
     } catch {}
   }
   return c.json({ error: "no cover" }, 404);
+});
+
+// PUBLIC creator search — powers the store's search bar. Substring,
+// case-insensitive, over creators.json (name + tagline + address).
+// Returns address, name, tagline, title count (from the in-memory catalog).
+app.get("/api/creators/search", async (c) => {
+  const q = (c.req.query("q") ?? "").toLowerCase().trim().slice(0, 80);
+  if (!q) return c.json({ results: [] });
+  const list = await creatorsList();
+  const cat = await catalog();
+  const out: any[] = [];
+  for (const cr of list) {
+    const addr = (typeof cr === "string" ? cr : cr.address ?? "").toLowerCase();
+    const name = typeof cr === "string" ? "" : (cr.name ?? "");
+    const tagline = typeof cr === "string" ? "" : (cr.tagline ?? "");
+    if (!addr) continue;
+    if (!(name.toLowerCase().includes(q) || tagline.toLowerCase().includes(q) || addr.includes(q))) continue;
+    out.push({
+      address: addr,
+      name: name || null,
+      tagline: tagline || null,
+      titleCount: cat.titles.filter((t: any) => (t.creatorAddress ?? "").toLowerCase() === addr && !t.delisted).length,
+    });
+    if (out.length >= 20) break;
+  }
+  return c.json({ results: out });
 });
 
 app.get("/api/catalog", async (c) => {
@@ -1702,7 +1731,13 @@ app.post("/api/creator/upload", async (c) => {
     ...(mediaType === "music" && tracks.length ? { tracks } : {}),
     ...(coverUrl ? { coverUrl } : {}),
     envelopePath: `titles/${id}/envelope.json`, vaultPath: `titles/${id}/vault.json`,
-    arweaveTx, storageMode });
+    arweaveTx, storageMode,
+    // Publish timestamp: NEW publishes only. Edits (creator/update, reprice,
+    // rename, edition bump) rewrite fields but never this value — it is the
+    // "new from creators you follow" signal. Legacy rows backfilled to 0
+    // ("not new") the first time catalog() sees them, so a re-save of an old
+    // title can never masquerade as fresh.
+    publishedAt: Date.now() });
   await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
   return c.json({ ok: true, id, contentHashSha256: digest,
     arweaveTx, storageMode });
