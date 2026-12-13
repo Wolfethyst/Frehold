@@ -7,7 +7,7 @@ const escapeHtml = eh;
 import { themedForm, avatarGradient, THEMES, setTheme, getTheme, getCart, inCart, addToCart, removeFromCart, clearCart, renderCartBadge } from "./helpers.js?v={{BUILD_STAMP}}";
 import { keypairLocked } from "./lock.js?v={{BUILD_STAMP}}";
 import { exportKeys, importKeys } from "./keys.js?v={{BUILD_STAMP}}";
-import { msg, api, themedPrompt, escapeHtml as eh, getFollows, isFollowing, initial, coverStyle, toggleFollow, themedConfirm } from "./helpers.js?v={{BUILD_STAMP}}";
+import { msg, api, themedPrompt, escapeHtml as eh, getFollows, isFollowing, initial, coverStyle, toggleFollow, themedConfirm, displayName } from "./helpers.js?v={{BUILD_STAMP}}";
 import { state, SESSION_PROOF, sessionProofValid } from "./state.js?v={{BUILD_STAMP}}";
 import { connectWallet } from "./wallet.js?v={{BUILD_STAMP}}";
 import { startStudioTour } from "./tutorial.js?v={{BUILD_STAMP}}";
@@ -27,7 +27,7 @@ export async function renderCart() {
     let total = 0;
     const rows = items.map((t) => { total += Number(t.priceUsd ?? 0);
       return `<div class="card" style="display:flex;gap:1rem;align-items:center;justify-content:space-between">
-        <div><b>${escapeHtml(t.title)}</b><div style="opacity:.7;font-size:.85rem">by ${escapeHtml(t.creatorName ?? "unknown")}</div></div>
+        <div><b>${escapeHtml(t.title)}</b><div style="opacity:.7;font-size:.85rem">by ${escapeHtml(t.creatorName ?? "Unnamed creator")}</div></div>
         <div style="display:flex;gap:.6rem;align-items:center">
           <span>$${Number(t.priceUsd ?? 0).toFixed(2)}</span>
           <button class="ghost" onclick="window.rmCart('${t.id}')">Remove</button>
@@ -119,9 +119,20 @@ export async function renderFollowing() {
   try { cat = await (await fetch(api("/api/catalog"))).json(); }
   catch { el.innerHTML += `<div class="empty">Couldn't reach the store. Try refreshing.</div>`; return; }
   const chips = followAddrs.map((a) =>
-    '<span class="chip"><a href="#/creator/' + a + '">' +
-    escapeHtml(follows[a]?.name ?? a.slice(0, 10) + "…") + "</a></span>").join("");
+    '<span class="chip"><a href="#/creator/' + a + '" data-namefor="' + a + '">' +
+    escapeHtml(follows[a]?.name ?? "…") + "</a></span>").join("");
   el.innerHTML += `<div class="label">Creators</div><div class="followchips">` + chips + `</div>`;
+
+  // Async name fill for followed creators whose names aren't in the local
+  // follow cache — never display an address.
+  (async () => {
+    for (const a of followAddrs) {
+      if (follows[a]?.name) continue;
+      const nm = await displayName(a);
+      const link = el.querySelector('[data-namefor="' + a + '"]');
+      if (link) link.textContent = nm ?? "Unnamed creator";
+    }
+  })();
   const theirs = cat.titles
     .filter((t) => follows[(t.creatorAddress ?? "").toLowerCase()])
     .sort((a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0));
@@ -230,7 +241,7 @@ async function renderCatalog() {
         if (creators?.length) {
           parts.push('<div class="label" style="margin-top:.2rem">Creators</div>');
           for (const x of creators) {
-            const shown = escapeHtml(x.name ?? x.address.slice(0, 10) + "…");
+            const shown = escapeHtml(x.name ?? "Unnamed creator");
             const tag = x.tagline ? " · " + escapeHtml(x.tagline.slice(0, 60)) : "";
             const n = x.titleCount === 1 ? "title" : "titles";
             parts.push('<div class="librow" style="margin-top:.3rem;cursor:pointer" onclick="window.creatorPage(\'' + x.address + '\')">' +
@@ -316,7 +327,7 @@ function titleCard(t) {
       </div>
       <div class="body">
         <h2>${escapeHtml(t.title)}</h2>
-        ${t.creatorAddress ? `<a class="byline" href="#/creator/${t.creatorAddress}">by ${escapeHtml(t.creatorName ?? t.creatorAddress.slice(0, 10) + "…")}</a>` : ""}
+        ${t.creatorAddress ? `<a class="byline" href="#/creator/${t.creatorAddress}">by ${escapeHtml(t.creatorName ?? "Unnamed creator")}</a>` : ""}
         <p class="blurb">${escapeHtml(t.blurb ?? "")}</p>
         ${t.tracks?.length ? `<div class="tracklist">${t.tracks.map((tr, i) =>
           `<div class="trow"><span class="tnum">${i + 1}</span>
@@ -464,12 +475,8 @@ export async function renderAccount() {
   const sw = el.querySelector("#btn-switch-wallet");
   if (sw) sw.onclick = () => window.switchWalletFlow();
 
-  const fl = Object.entries(getFollows());
-  document.getElementById("acct-follows").innerHTML = fl.length
-    ? fl.map(([addr, f]) =>
-        `<span class="chip"><a href="#/creator/${addr}">${escapeHtml(f.name ?? addr.slice(0, 10) + "…")}</a>
-         <button onclick="window.toggleFollow('${addr}')" title="Unfollow">×</button></span>`).join("")
-    : `<span class="hint">Nothing yet. Press Follow on any creator page.</span>`;
+  // (removed: follow-chips fill — the acct-follows element was replaced by
+  // the "Open Following" pointer, so this wrote to a dead node)
   document.querySelectorAll(".theme-btn").forEach((b) =>
     (b.onclick = () => { setTheme(b.dataset.theme); openDashTab("customize"); }));
   document.getElementById("import-keys").addEventListener("change", async (e) => {
@@ -501,7 +508,7 @@ export async function renderDashboard() {
   el.innerHTML = `
     <div class="studio-head">
       <h1>Creator Studio</h1>
-      <span class="pill">${state.walletAddr.slice(0, 6)}…${state.walletAddr.slice(-4)}</span>
+      <span class="pill" id="studio-pill">…</span>
     </div>
     <div class="tabbar" id="studio-tabs">
       <button class="tab on" data-tab="overview">Overview</button>
@@ -772,6 +779,16 @@ export async function renderDashboard() {
   studioTitles();
   studioCollections();
 
+  // Pen name for the studio pill (local first, then server), so the
+  // dashboard shows who you are, not your address.
+  (async () => {
+    let nm = null;
+    try { nm = JSON.parse(sessionStorage.getItem("frehold.invisible") ?? "null")?.penName ?? null; } catch {}
+    if (!nm) nm = await displayName(state.walletAddr);
+    const pill = document.getElementById("studio-pill");
+    if (pill && nm) pill.textContent = nm;
+  })();
+
   // BETA PUBLISH GATE (auditor design): the tab shell ALWAYS renders — only
   // the Publish form is gated, via the public read-only
   // GET /api/creator/status/:wallet. Publishing enforcement itself stays
@@ -978,7 +995,7 @@ window.switchWalletFlow = async () => {
           // 5. Refresh UI.
           refreshHeaderIdentity();
           const hint = document.getElementById("switch-result");
-          if (hint) { hint.style.display = ""; hint.textContent = "Migrated to " + state.walletAddr.slice(0, 10) + "… Your purchases and library came with you."; }
+          if (hint) { hint.style.display = ""; hint.textContent = "Migration complete — your purchases and library came with you."; }
           msg("Wallet switched. Your library travels with you.");
         })();
       }
@@ -1086,7 +1103,7 @@ export async function renderCreatorPage(addr) {
       <button class="ghost" style="margin-top:1rem" onclick="window.show('store')">Back to the store</button>`;
     return;
   }
-  const name = data.name || addr.slice(0, 10) + "…" + addr.slice(-6);
+  const name = data.name || "Unnamed creator";
   const tagline = data.tagline
     ? `<p class="sub" style="margin-bottom:.4rem">${eh(data.tagline)}</p>`
     : "";

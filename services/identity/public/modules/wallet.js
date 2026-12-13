@@ -32,7 +32,7 @@ export async function refreshHeaderIdentity(addr) {
   // Signed-in pill = identity button: goes to your Dashboard, not the wallet modal.
   btn.onclick = () => { show("dashboard"); };
   btn.title = "Go to your dashboard";
-  btn.textContent = addr.slice(0, 6) + "…" + addr.slice(-4);
+  btn.textContent = "…"; // replaced by name below; never the address
   try {
     let name = null;
     const cached = JSON.parse(sessionStorage.getItem(PEN_CACHE) ?? "null");
@@ -45,8 +45,8 @@ export async function refreshHeaderIdentity(addr) {
         sessionStorage.setItem(PEN_CACHE, JSON.stringify({ addr: addr.toLowerCase(), name, ts: Date.now() }));
       }
     }
-    if (name) btn.textContent = name;
-  } catch { /* RPC hiccup -> keep the address */ }
+    btn.textContent = name ?? "You";
+  } catch { btn.textContent = "You"; }
 }
 export function openWalletModal() {
   if (state.walletAddr) { show("account"); return; }
