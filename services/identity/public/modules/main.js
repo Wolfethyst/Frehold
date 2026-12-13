@@ -44,9 +44,14 @@ window.exportKeys = exportKeys;
 window.importKeys = importKeys;
 window.publishTitle = publishTitle;
 window.toggleFollow = async (addr, name) => {
-  const a = await toggleFollowSync(addr, name);
-  show(location.hash.match(/^#\/creator\//) ? location.hash.slice(location.hash.lastIndexOf("/") + 1) : "store");
-  // re-render current view keeps creator-page Follow button in sync
+  // FIX (blank page, auditor-verified): the follow itself works; the old
+  // re-render passed the creator's ADDRESS to show(), which expects a view
+  // name — getElementById("view-0x…") → null → threw after stripping .active
+  // from every view → blank page. Re-render the creator page in place.
+  await toggleFollowSync(addr, name);
+  const m = location.hash.match(/^#\/creator\/(0x[0-9a-fA-F]{40})$/);
+  if (m) { renderCreatorPage(m[1]); return; }
+  show("store");
 };
 window.PENDING_FILE = null;
 window.downloadReceipt = (i) =>

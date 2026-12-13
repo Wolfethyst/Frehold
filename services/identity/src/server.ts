@@ -2318,6 +2318,18 @@ app.get("/api/creator/revenue/:wallet", async (c) => {
     "content-disposition": 'attachment; filename="frehold-revenue.csv"' });
 });
 
+// PUBLIC, read-only creator status — powers the Publish tab's beta gate.
+// Deliberately UNAUTHENTICATED: it reveals exactly one bit (authorized/not),
+// which /api/creator/titles/:wallet already implies via 403 vs 200. No
+// signature needed so the dashboard can gate the UI before any signing.
+app.get("/api/creator/status/:wallet", async (c) => {
+  const wallet = c.req.param("wallet");
+  if (!/^0x[0-9a-fA-F]{40}$/.test(wallet))
+    return c.json({ error: "valid wallet address required" }, 400);
+  const authorized = isAuthorizedCreator(wallet, await creatorsList());
+  return c.json({ authorized });
+});
+
 app.get("/api/creator/titles/:wallet", async (c) => {
   const wallet = c.req.param("wallet");
   if (!isAuthorizedCreator(wallet, await creatorsList()))

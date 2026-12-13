@@ -384,7 +384,8 @@ export async function renderDashboard() {
   const el = document.getElementById("dashboard");
   if (!state.walletAddr) {
     el.innerHTML = `<h1>Creator Studio</h1>
-      <p class="sub">Sign in to publish. Publishing is invite-only for now while we're in beta.</p>`;
+      <p class="sub">Sign in to use the studio — publishing is invite-only during beta, everything else is yours.</p>
+      <button class="primary" style="margin-top:1rem" onclick="window.show('store')">Back to the store</button>`;
     return;
   }
   el.innerHTML = `
@@ -423,7 +424,13 @@ export async function renderDashboard() {
     </div>
 
     <div class="tabpane" id="pane-publish" hidden>
-      <div class="dash-form">
+      <div id="pub-beta-gate" style="display:none;border:1px solid var(--border);border-radius:10px;padding:1.2rem 1.4rem;background:var(--surface)">
+        <h2 style="font-size:1.05rem;margin:0 0 .4rem">Publishing is invite-only during beta</h2>
+        <p class="sub" style="margin:0 0 .9rem">Your account, settings, library, and follows all work now. To publish your own work, request creator access — we review these daily during beta.</p>
+        <button id="pub-apply-btn" class="primary" style="font:inherit" onclick="window.applyBetaCreator()">Apply for beta publishing</button>
+        <span id="pub-apply-note" style="font-size:.78rem;color:var(--soft);margin-left:.6rem"></span>
+      </div>
+      <div class="dash-form" id="pub-form-body">
         <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">Publish a title</h2></div>
         <label>Kind</label>
         <select id="pub-media">
@@ -655,6 +662,65 @@ export async function renderDashboard() {
   studioTitles();
   studioCollections();
 
+  // BETA PUBLISH GATE (auditor design): the tab shell ALWAYS renders — only
+  // the Publish form is gated, via the public read-only
+  // GET /api/creator/status/:wallet. Publishing enforcement itself stays
+  // server-side (isAuthorizedCreator); this is UI honesty, not a lock.
+  try {
+    const sr = await fetch(api("/api/creator/status/" + state.walletAddr));
+    const sj = await sr.json().catch(() => ({ authorized: true }));
+    if (sr.ok && !sj.authorized) {
+      const gate = document.getElementById("pub-beta-gate");
+      const form = document.getElementById("pub-form-body");
+      if (gate) gate.style.display = "block";
+      if (form) form.style.display = "none";
+    }
+  } catch { /* status check unreachable: fail open, server still enforces */ }
+
+  // "Apply for beta publishing": routes the request through the REAL signup
+  // pipeline (/api/beta/signup with role=creator) — the exact rows the ops
+  // dashboard lists under "pending signups" and that ops approve/deny.
+  window.applyBetaCreator = async () => {
+    const btn = document.getElementById("pub-apply-btn");
+    const note = document.getElementById("pub-apply-note");
+    if (btn) btn.disabled = true;
+    const email = state.invisible ? state.invisible.email : null;
+    try {
+      let reqEmail = email;
+      let penName = (state.penName ?? "").trim();
+      if (!reqEmail) {
+        // Wallet-only account: we need a contact address to register the
+        // application. One prompt, then submit.
+        reqEmail = await themedPrompt("", "", {
+          label: "Request beta publishing",
+          hint: "Enter your email so we can reach you about creator access:",
+          type: "email", okText: "Apply" });
+        if (!reqEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(reqEmail)) {
+          if (note) note.textContent = "A valid email is needed to apply.";
+          if (btn) btn.disabled = false;
+          return;
+        }
+      }
+      if (!penName) {
+        const ans = await themedPrompt("", "", {
+          label: "Request beta publishing",
+          hint: "The pen name your work will appear under:",
+          okText: "Apply" });
+        if (!ans) { if (btn) btn.disabled = false; return; }
+        penName = ans.trim().slice(0, 60);
+      }
+      const r = await fetch(api("/api/beta/signup"), {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: reqEmail, penName, role: "creator" }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (note) note.textContent = r.ok
+        ? "Applied ✓ — we'll email " + reqEmail + " when publishing is enabled for your account."
+        : "Couldn't submit (" + (j.error ?? r.status) + ") — try again in a moment.";
+      if (!r.ok && btn) btn.disabled = false;
+    } catch { if (note) note.textContent = "Couldn't reach the server — try again in a moment."; if (btn) btn.disabled = false; }
+  };
+
   // First-time creators get the guided tour.
   setTimeout(() => startStudioTour(), 400);
 }
@@ -680,7 +746,9 @@ async function studioOverview() {
 async function studioTitles() {
   try {
     const r = await fetch(api("/api/creator/titles/" + state.walletAddr));
-    const j = await r.json();
+    // 403 = wallet not on the creator allowlist yet (beta): that's "no works
+    // yet" for this dashboard, not an error state (auditor note).
+    const j = r.status === 403 ? { titles: [] } : await r.json();
     const box = document.getElementById("dash-titles");
     if (!j.titles?.length) { box.innerHTML = `<p class="sub">Nothing published yet. The Publish tab is ready when you are.</p>`; return; }
     box.innerHTML = j.titles.map((t) => `
@@ -705,7 +773,7 @@ async function studioCollections() {
   const wrap = document.getElementById("col-titles");
   try {
     const r = await fetch(api("/api/creator/titles/" + state.walletAddr));
-    const j = await r.json();
+    const j = r.status === 403 ? { titles: [] } : await r.json();
     wrap.innerHTML = (j.titles || []).map((t) =>
       `<label class="pickitem"><input type="checkbox" value="${t.id}">
         <span>${escapeHtml(t.title)}</span><span class="opt">$${t.priceUsd.toFixed(2)}</span></label>`).join("")
