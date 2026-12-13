@@ -73,6 +73,7 @@ export async function connectInjected(provider) {
   const accts = await provider.request({ method: "eth_requestAccounts" });
   setWallet(provider, null);
   markConnected(accts[0]);
+  maybeOnboard(accts[0]);
   localStorage.setItem("frehold.wallet", JSON.stringify({ type: "injected" }));
   msg("Signed in");
 }
@@ -147,6 +148,7 @@ export async function connectWC() {
     setWallet(wcProvider(client, session.topic, addr), null);
     localStorage.setItem("frehold.wallet", JSON.stringify({ type: "wc" }));
     markConnected(addr);
+    maybeOnboard(addr);
     document.getElementById("wcbox").style.display = "none";
     msg("Device connected");
   } catch (e) { msg("Connection failed: " + (e.message ?? e)); }
@@ -338,12 +340,8 @@ export async function emailDoorGo() {
       hint.textContent = "Setting up your account…";
       // Storefront rule: every account gets a name. Collect it now, submit it
       // with the escrow save so the profile exists from the first sign-in.
-      const penName = (window.__pendingPenName ?? "").trim();
-      if (!penName || !/^[a-zA-Z0-9 ._\-'()]{1,60}$/.test(penName)) {
-        hint.textContent = "Please enter the name your audience will see.";
-        return;
-      }
-      window.__pendingPenName = null;
+      // Username is collected in post-signup onboarding (all account types).
+      window.__needsOnboarding = true;
       const S = await import("/frehold-signer.js");
       const privateKey = S.generatePrivateKey();
       // LIBRARY KEYS RIDE IN THE ESCROW: without them, a lost device would
@@ -355,7 +353,7 @@ export async function emailDoorGo() {
         const kp = await K.ensureKeyPair();
         libraryKeypair = { secret: b64e(kp.secret), publicKey: b64e(kp.publicKey) };
       } catch (e) { /* locked/absent — restorable later via re-escrow */ }
-      const keyObj = { privateKey, penName, ...(libraryKeypair ? { libraryKeypair } : {}) };
+      const keyObj = { privateKey, ...(libraryKeypair ? { libraryKeypair } : {}) };
       const blob = await encryptWithPin(keyObj, pin);
       // probe retained for legacy compat; real rotation proof is the verifier
       const probe = await encryptWithPin({ ok: true }, pin);
@@ -395,7 +393,103 @@ export async function emailDoorGo() {
       await activateInvisibleWallet(keyObj, email);
     }
     closeWalletModal();
+    if (window.__needsOnboarding) { window.__needsOnboarding = false; openOnboarding({ email }); }
   } catch (e) { hint.textContent = "Failed: " + (e.message ?? e); }
+}
+
+// Active wallet connects (injected or WalletConnect approval) route through
+// here: if the account has no platform username yet, run onboarding. Passive
+// session restores deliberately skip this — no nagging on reload.
+export async function maybeOnboard(addr) {
+  try {
+    const r = await fetch(api("/api/creator/status/" + addr.toLowerCase()));
+    if (r.ok && !(await r.json()).name) openOnboarding({});
+  } catch { /* status unreachable -> stay quiet */ }
+}
+
+// ---- Post-signup onboarding: username + reader/creator choice ------------
+// Runs once per NEW account (both email and wallet paths). For legacy
+// accounts signing in without a server-side name, sign-in triggers it too.
+// Email accounts also register their role in the beta pipeline (existing
+// /api/beta/signup); wallet accounts record name+role in names.json via the
+// signed /api/user/name.
+export function openOnboarding(opts = {}) {
+  if (document.getElementById("onboard-bg")) return;
+  const bg = document.createElement("div");
+  bg.id = "onboard-bg";
+  bg.style.cssText = "position:fixed;inset:0;background:rgba(10,8,18,.65);display:flex;align-items:center;justify-content:center;z-index:99999;padding:1rem";
+  bg.innerHTML = `
+    <div style="background:var(--surface,#fff);border:1px solid var(--border,#ddd);border-radius:14px;padding:1.8rem;width:min(26rem,94vw);box-shadow:0 12px 40px rgba(0,0,0,.4);font-family:inherit">
+      <div style="font-weight:600;font-size:1.15rem;margin-bottom:.3rem">Welcome to Frehold</div>
+      <div style="color:var(--soft,#666);font-size:.85rem;margin-bottom:1rem">Two quick things and you're in.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-bottom:1rem">
+        <button id="ob-buyer" type="button" style="text-align:left;padding:.8rem;border:1.5px solid var(--border,#ddd);border-radius:10px;background:var(--paper,#faf9f6);cursor:pointer;font:inherit">
+          <b style="display:block;font-size:.92rem">I want to read</b>
+          <span style="color:var(--soft,#666);font-size:.75rem">Buy and keep works forever.</span>
+        </button>
+        <button id="ob-creator" type="button" style="text-align:left;padding:.8rem;border:1.5px solid var(--border,#ddd);border-radius:10px;background:var(--paper,#faf9f6);cursor:pointer;font:inherit">
+          <b style="display:block;font-size:.92rem">I want to publish</b>
+          <span style="color:var(--soft,#666);font-size:.75rem">Sell my own work.</span>
+        </button>
+      </div>
+      <label style="display:block;font-size:.8rem;color:var(--soft,#666);margin-bottom:.3rem" for="ob-name">Your username</label>
+      <input id="ob-name" maxlength="60" placeholder="How you'll appear everywhere"
+        style="width:100%;font:inherit;padding:.65rem .8rem;border:1px solid var(--border,#ccc);border-radius:8px;margin-bottom:.2rem" />
+      <div id="ob-hint" style="font-size:.75rem;color:#b00;min-height:1em;margin-bottom:.8rem"></div>
+      <button id="ob-go" style="width:100%;font:inherit;font-weight:600;padding:.7rem;border:none;border-radius:8px;background:var(--accent,#6d4aff);color:#fff;cursor:pointer">Enter Frehold</button>
+    </div>`;
+  document.body.appendChild(bg);
+  const picked = { buyer: false, creator: false };
+  const paint = () => {
+    bg.querySelector("#ob-buyer").style.borderColor = picked.buyer ? "var(--accent,#6d4aff)" : "";
+    bg.querySelector("#ob-creator").style.borderColor = picked.creator ? "var(--accent,#6d4aff)" : "";
+    bg.querySelector("#ob-buyer").style.background = picked.buyer ? "var(--wash,#f3f1f9)" : "";
+    bg.querySelector("#ob-creator").style.background = picked.creator ? "var(--wash,#f3f1f9)" : "";
+  };
+  bg.querySelector("#ob-buyer").onclick = () => { picked.buyer = !picked.buyer; if (picked.buyer) picked.creator = false; paint(); };
+  bg.querySelector("#ob-creator").onclick = () => { picked.creator = !picked.creator; if (picked.creator) picked.buyer = false; paint(); };
+  bg.querySelector("#ob-go").onclick = async () => {
+    const name = bg.querySelector("#ob-name").value.trim();
+    const hint = bg.querySelector("#ob-hint");
+    if (!picked.buyer && !picked.creator) { hint.textContent = "Pick one to start (you can do both later)."; return; }
+    if (!name || !/^[a-zA-Z0-9 ._\-'()]{1,60}$/.test(name)) { hint.textContent = "Pick a username — letters, digits, spaces and ._'-(), up to 60."; return; }
+    const role = picked.buyer ? "buyer" : "creator";
+    hint.style.color = "var(--soft,#666)"; hint.textContent = "Setting up…";
+    try {
+      const addr = state.walletAddr;
+      // Universal name claim: signed (invisible wallets sign silently).
+      const S = await import("/frehold-signer.js");
+      const message = "frehold-onboard:v1:" + addr.toLowerCase() + ":" + Math.floor(Date.now() / 86400000);
+      const sig = await state.provider.request({ method: "personal_sign", params: [message, addr] });
+      const r = await fetch(api("/api/user/name"), {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ wallet: addr, sig, message, name, role }) });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        hint.style.color = "#b00";
+        hint.textContent = j.error ?? "Could not save your username (" + r.status + ").";
+        return;
+      }
+      // Email accounts: also register the role in the beta pipeline.
+      if (opts.email) {
+        await fetch(api("/api/beta/signup"), {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: opts.email, penName: name, role }) }).catch(() => {});
+      }
+      // Local identity: session + header refresh with the new name.
+      try {
+        const sess = JSON.parse(sessionStorage.getItem("frehold.invisible") ?? "null");
+        if (sess) { sess.penName = name; sessionStorage.setItem("frehold.invisible", JSON.stringify(sess)); }
+      } catch {}
+      try { sessionStorage.removeItem("__frehold_pen_cache"); } catch {}
+      refreshHeaderIdentity(addr);
+      bg.remove();
+      msg("Welcome, " + name + "!");
+    } catch (e) {
+      hint.style.color = "#b00"; hint.textContent = "Something went wrong — try again.";
+    }
+  };
+  setTimeout(() => bg.querySelector("#ob-name").focus(), 50);
 }
 
 // Themed 6-digit code entry (replaces native prompt()): a promise that

@@ -1536,14 +1536,30 @@ async function creatorsList(): Promise<string[]> {
   } catch { return []; }
 }
 
+// ---- Usernames (platform-wide display names) ------------------------------
+// SEPARATE from creators.json on purpose: that file doubles as the publish
+// allowlist (isAuthorizedCreator), so mixing buyer names into it would
+// authorize every buyer to publish. names.json is keyed by wallet address,
+// first-write-wins; renames happen only through a future signed flow.
+async function userNameFor(addr: string): Promise<string | null> {
+  try {
+    const n = JSON.parse(await rf(resolvePath(DATA_ROOT, "names.json"), "utf8"));
+    const e = n[(addr ?? "").toLowerCase()];
+    return e?.name ?? null;
+  } catch { return null; }
+}
+
 async function creatorMeta(addr: string): Promise<{ name: string | null; tagline: string | null }> {
   try {
     const l: any[] = JSON.parse(await rf(resolvePath(DATA_ROOT, "creators.json"), "utf8"));
     const e = l.find((x: any) =>
       (typeof x === "string" ? x : x?.address ?? "").toLowerCase() === addr.toLowerCase());
-    if (e && typeof e === "object") return { name: e.name ?? null, tagline: e.tagline ?? null };
+    if (e && typeof e === "object" && (e.name ?? null)) return { name: e.name ?? null, tagline: e.tagline ?? null };
   } catch {}
-  return { name: null, tagline: null };
+  // Fallback: the usernames store (every account gets a name at onboarding,
+  // creator or not) — bylines and search resolve names for all users.
+  const un = await userNameFor(addr);
+  return { name: un, tagline: null };
 }
 const isAuthorizedCreator = (addr: string, list: string[]) =>
   list.map((a) => a.toLowerCase()).includes(addr.toLowerCase());
@@ -2413,6 +2429,33 @@ app.get("/api/creator/status/:wallet", async (c) => {
   // is the same source the storefront bylines use.
   const meta = await creatorMeta(wallet);
   return c.json({ authorized, name: meta.name ?? null });
+});
+
+// Claim/confirm the account's platform username. SIGNED (invisible wallets
+// sign silently; external wallets sign once at onboarding) — a client-
+// supplied address/name pair without a signature would let anyone rebrand
+// any address. First-write-wins: the first name an account claims sticks;
+// changes go through support while beta (anti-squatting / anti-impersonation).
+app.post("/api/user/name", async (c) => {
+  const { wallet, sig, message, name, role } = await c.req.json<{
+    wallet: string; sig: string; message: string; name: string; role?: string; }>();
+  if (!(await signedActionGate(c, wallet, sig, message, "frehold-onboard:v1:", 86_400_000, ...(await sessionFieldsArray(c)))))
+    return c.json({ error: "bad signature or stale message" }, 401);
+  if (!/^0x[0-9a-fA-F]{40}$/.test(wallet))
+    return c.json({ error: "valid wallet address required" }, 400);
+  const nm = (name ?? "").trim();
+  if (!nm || !/^[a-zA-Z0-9 ._\-'()]{1,60}$/.test(nm))
+    return c.json({ error: "username: letters/digits/spaces and ._'-(), 1-60 chars" }, 422);
+  const p = resolvePath(DATA_ROOT, "names.json");
+  let db: Record<string, any> = {};
+  try { db = JSON.parse(await rf(p, "utf8")); } catch {}
+  const lower = wallet.toLowerCase();
+  if (db[lower]?.name && db[lower].name !== nm)
+    return c.json({ error: "username already set for this account", name: db[lower].name }, 409);
+  db[lower] = { name: nm, role: ["buyer", "creator", "both"].includes(role ?? "") ? role : (db[lower]?.role ?? ""), ts: Date.now() };
+  await mkdir(DATA_ROOT, { recursive: true });
+  await wf(p, JSON.stringify(db, null, 2));
+  return c.json({ ok: true, name: nm });
 });
 
 app.get("/api/creator/titles/:wallet", async (c) => {

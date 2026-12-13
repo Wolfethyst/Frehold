@@ -563,7 +563,7 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
 <div class="modal-bg" id="wallet-modal" onclick="if(event.target===this)closeWalletModal()">
   <div class="modal">
     <h2>Sign in</h2>
-    <p class="hint">Just an email and a PIN — that's it. We'll create everything else for you.</p>
+    <p class="hint">Just an email and a PIN — that's it. We'll set up your profile right after.</p>
     <button class="wopt" onclick="showEmailDoor()">
       <div>Email &amp; PIN <small>recommended — simplest way in</small></div>
     </button>
@@ -571,13 +571,12 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
     <p class="hint" style="margin:1rem 0 .4rem;font-size:.75rem">Other ways to sign in:</p>
     <div id="wallet-list"></div>
     <div class="wcbox" id="emailbox">
-      <input type="text" id="penname-input" placeholder="Your name (the name your audience sees)" autocomplete="nickname"
-        style="width:100%;border:1px solid var(--border);border-radius:10px;padding:.6rem .8rem;font:inherit;margin-bottom:.4rem">
+      <!-- username moves to post-signup onboarding (all account types) -->
       <input type="text" id="email-input" placeholder="you@example.com" autocomplete="email"
         style="width:100%;border:1px solid var(--border);border-radius:10px;padding:.6rem .8rem;font:inherit;margin-bottom:.4rem">
       <input type="password" id="pin-input" placeholder="PIN or passphrase — 8+ characters" autocomplete="off"
         style="width:100%;border:1px solid var(--border);border-radius:10px;padding:.6rem .8rem;font:inherit;margin-bottom:.4rem">
-      <button class="buy" style="width:100%" onclick="window.__pendingPenName=document.getElementById('penname-input').value; emailDoorGo()" id="emailgo">Continue</button>
+      <button class="buy" style="width:100%" onclick="emailDoorGo()" id="emailgo">Continue</button>
       <p class="hint" id="emailhint">New here? This creates your account. Returning? This signs you back in.</p>
     </div>
     <button class="wopt" onclick="connectWC()">
