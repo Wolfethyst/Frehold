@@ -8,29 +8,66 @@
   // The identity API lives elsewhere; baked at deploy time, same rule as ops.
   window.FREHOLD_API = "https://frehold.fly.dev";
 </script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
     --ink:#16131c; --paper:#faf9f6; --surface:#ffffff;
     --accent:#5b46e0; --accent-press:#4a38c7;
     --border:#e7e3ee; --soft:#7a7488; --wash:#f3f1f9;
+    --serif:"Fraunces", Georgia, serif;
+    --sans:"Inter", -apple-system, "Segoe UI", sans-serif;
   }
   * { box-sizing: border-box; }
   body {
-    margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+    margin:0; min-height:100vh;
     background:var(--paper); color:var(--ink);
-    font: 16px/1.55 Georgia, "Times New Roman", serif;
-    padding: 2rem 1rem;
+    font: 16px/1.6 var(--sans);
+    padding: 0;
   }
-  .card {
-    background:var(--surface); border:1px solid var(--border); border-radius:14px;
-    padding:2.2rem 2.4rem; width:min(30rem, 100%);
-    box-shadow: 0 8px 30px rgba(20,15,40,.06);
+  .wrap {
+    min-height:100vh; display:grid; grid-template-columns: 1.15fr 1fr;
+    align-items:stretch; max-width:72rem; margin:0 auto;
+  }
+  /* ---- LEFT: the pitch ---- */
+  .pitch {
+    padding: 3.2rem 3rem 2.4rem; display:flex; flex-direction:column; justify-content:center;
   }
   .crest { display:inline-flex; align-items:center; gap:.4rem; font-size:.72rem;
-    letter-spacing:.08em; color:var(--soft); text-transform:uppercase; margin-bottom:.8rem; }
+    letter-spacing:.08em; color:var(--soft); text-transform:uppercase; margin-bottom:1.2rem; }
   .crest .dot { width:7px; height:7px; border-radius:50%; background:var(--accent); }
-  h1 { font-size:1.7rem; margin:.1rem 0 .3rem; font-weight:600; }
-  .sub { color:var(--soft); margin:0 0 1.4rem; font-size:.92rem; }
+  .pitch h1 { font-family:var(--serif); font-weight:650; font-size:clamp(1.9rem, 3.4vw, 2.6rem);
+    line-height:1.15; margin:.1rem 0 .7rem; letter-spacing:-.01em; }
+  .pitch .lede { font-size:1.02rem; color:var(--ink); margin:0 0 1.8rem; max-width:34rem; }
+  .steps { margin:0 0 2rem; padding:0; list-style:none; display:grid; gap:.9rem; max-width:34rem; }
+  .steps li { display:flex; gap:.85rem; align-items:flex-start; }
+  .steps .n { flex:0 0 auto; width:1.7rem; height:1.7rem; border-radius:50%;
+    background:var(--wash); color:var(--accent); font-weight:600; font-size:.85rem;
+    display:flex; align-items:center; justify-content:center; margin-top:.1rem; }
+  .steps b { display:block; font-size:.95rem; }
+  .steps span { color:var(--soft); font-size:.88rem; }
+  /* an honest illustration of a purchased work — a styled mock, not a screenshot */
+  .mock {
+    max-width:26rem; background:var(--surface); border:1px solid var(--border); border-radius:12px;
+    box-shadow:0 8px 30px rgba(20,15,40,.07); padding:.9rem; display:flex; gap:.9rem; align-items:center;
+  }
+  .mock .cover { flex:0 0 auto; width:3.4rem; height:4.6rem; border-radius:4px;
+    background:linear-gradient(145deg,#5b46e0,#8a76ee); color:#fff; font-family:var(--serif);
+    display:flex; align-items:center; justify-content:center; font-size:.8rem; text-align:center; padding:.2rem; }
+  .mock .m-meta b { display:block; font-size:.92rem; }
+  .mock .m-meta span { color:var(--soft); font-size:.78rem; }
+  .mock .badge { margin-left:auto; flex:0 0 auto; font-size:.68rem; color:#2e7d4f;
+    border:1px solid #cde8d6; background:#eef8f1; border-radius:99px; padding:.2rem .55rem; }
+  /* ---- RIGHT: the card ---- */
+  .cardcol { display:flex; align-items:center; justify-content:center; padding:2.4rem 1.4rem; }
+  .card {
+    background:var(--surface); border:1px solid var(--border); border-radius:14px;
+    padding:2rem 2.1rem; width:min(30rem, 100%);
+    box-shadow: 0 8px 30px rgba(20,15,40,.06);
+  }
+  h2 { font-family:var(--serif); font-size:1.5rem; margin:.1rem 0 .3rem; font-weight:650; }
+  .sub { color:var(--soft); margin:0 0 1.2rem; font-size:.92rem; }
   label { display:block; font-size:.8rem; color:var(--soft); margin:.9rem 0 .3rem; }
   input {
     width:100%; font:inherit; padding:.65rem .8rem; border:1px solid var(--border);
@@ -38,85 +75,146 @@
   }
   input:focus { border-color: var(--accent); }
   .req { color:#b3452e; }
-  button {
-    width:100%; margin-top:1.4rem; font:inherit; font-weight:600; cursor:pointer;
-    padding:.7rem; border:none; border-radius:10px;
+  .fieldnote { font-size:.76rem; color:var(--soft); margin-top:.3rem; }
+  /* role picker: two big cards */
+  .roles { display:grid; grid-template-columns:1fr 1fr; gap:.7rem; margin:.35rem 0 0; }
+  .role {
+    border:1.5px solid var(--border); border-radius:12px; padding:.9rem .9rem .8rem; cursor:pointer;
+    background:var(--paper); transition:border-color .12s, background .12s; text-align:left; font:inherit;
+  }
+  .role .rt { display:flex; align-items:center; gap:.5rem; font-weight:600; font-size:.95rem; color:var(--ink); }
+  .role .rd { color:var(--soft); font-size:.78rem; margin-top:.15rem; }
+  .role svg { flex:0 0 auto; }
+  .role.on { border-color:var(--accent); background:var(--wash); }
+  button.cta {
+    width:100%; margin-top:1.3rem; font:inherit; font-weight:600; cursor:pointer;
+    padding:.75rem; border:none; border-radius:10px;
     background:var(--accent); color:#fff;
   }
-  button:hover { background:var(--accent-press); }
-  button:disabled { opacity:.6; cursor:default; }
+  button.cta:hover { background:var(--accent-press); }
+  button.cta:disabled { opacity:.6; cursor:default; }
+  .get { text-align:center; color:var(--soft); font-size:.82rem; margin:.7rem 0 0; }
+  .nocrypto { text-align:center; color:var(--soft); font-size:.82rem; margin:.45rem 0 0; }
+  .nocrypto b { color:var(--ink); font-weight:600; }
   .hint { font-size:.8rem; color:var(--soft); margin-top:1rem; min-height:1.2em; }
   .ok { color:#2e7d4f; }
   .err { color:#b3452e; }
-  .foot { margin-top:1.6rem; font-size:.75rem; color:var(--soft); text-align:center; }
+  .foot { margin-top:1.4rem; font-size:.75rem; color:var(--soft); text-align:center; }
   .foot a { color:var(--accent); }
+  @media (max-width: 54rem) {
+    .wrap { grid-template-columns: 1fr; }
+    .pitch { padding: 2.6rem 1.4rem 1.2rem; }
+    .cardcol { padding: 1.2rem 1.4rem 2.6rem; }
+  }
 </style>
 </head>
 <body>
-  <div class="card">
-    <div class="crest"><span class="dot"></span> permanent · non-revocable · yours</div>
-    <h1>Join the Frehold beta</h1>
-    <p class="sub">Frehold is a store where the things you buy are yours — really yours, permanently. We're letting people in gradually. Leave your details and we'll be in touch.</p>
+  <div class="wrap">
+    <div class="pitch">
+      <div class="crest"><span class="dot"></span> permanent · non-revocable · yours</div>
+      <h1>The things you buy are yours — really yours, permanently.</h1>
+      <p class="lede">Frehold is a store for books, music, film, and art with no take-backs: your copy lives on permanent storage, and no one can revoke it. We're letting people in gradually while we finish the rough edges.</p>
+      <ol class="steps">
+        <li><span class="n">1</span><div><b>Pick something you love.</b><span>Books, music, film, and art from independent creators.</span></div></li>
+        <li><span class="n">2</span><div><b>Buy it once, like a normal store.</b><span>Email address, card or crypto — whatever you have.</span></div></li>
+        <li><span class="n">3</span><div><b>Keep it forever.</b><span>Your copy is stored permanently. It can't be delisted away from you.</span></div></li>
+      </ol>
+      <div class="mock" aria-hidden="true">
+        <div class="cover">The Ember Archive</div>
+        <div class="m-meta"><b>Your library</b><span>Purchased · downloadable forever</span></div>
+        <span class="badge">yours, permanently</span>
+      </div>
+    </div>
+    <div class="cardcol">
+      <div class="card">
+        <h2>Join the beta</h2>
+        <p class="sub">Leave your details and we'll invite you in as spots open.</p>
 
-    <form id="f" onsubmit="return go(event)">
-      <label for="pen">Your name <span class="req">*</span></label>
-      <input id="pen" type="text" maxlength="60" placeholder="The name your audience will see (readers: whatever you like)" required autocomplete="nickname">
-      <label for="role">I’m here to… <span style="font-weight:400">(optional — helps us balance invites)</span></label>
-      <select id="role" style="width:100%;font:inherit;padding:.65rem .8rem;border:1px solid var(--border);border-radius:10px;background:var(--paper);color:var(--ink)">
-        <option value="">Prefer not to say</option>
-        <option value="buyer">Buy things</option>
-        <option value="creator">Creator</option>
-        <option value="both">Both</option>
-      </select>
-      <label for="ref">Who invited you? <span style="font-weight:400">(optional — your friend, or the creator who sent you)</span></label>
-      <input id="ref" placeholder="Their name" maxlength="60" autocomplete="off">
-      <label for="em">Email <span class="req">*</span></label>
-      <input id="em" type="email" maxlength="120" placeholder="you@example.com" required autocomplete="email">
-      <button id="go" type="submit">Request early access</button>
-    </form>
-    <p class="hint" id="hint"></p>
+        <form id="f" onsubmit="return go(event)">
+          <div class="roles" role="radiogroup" aria-label="How will you use Frehold?">
+            <button type="button" class="role" id="role-buyer" onclick="pickRole('buyer')">
+              <span class="rt"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 8l10-5 10 5-10 5-2-1"/><path d="M4 10.8V15c0 1.7 3.6 3 8 3s8-1.3 8-3v-4.2"/></svg>I want to read</span>
+              <span class="rd">Buy books, music, film &amp; art — and keep them.</span>
+            </button>
+            <button type="button" class="role" id="role-creator" onclick="pickRole('creator')">
+              <span class="rt"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><circle cx="11" cy="11" r="2"/></svg>I want to publish</span>
+              <span class="rd">Sell your own work with permanent ownership.</span>
+            </button>
+          </div>
+          <p class="fieldnote" id="rolenote" style="margin:.5rem 0 0">Tap both if you're curious about publishing too.</p>
+          <input type="hidden" id="role" value="">
 
-    <div class="foot">
-      Already approved? <a href="https://frehold.ar.io/">Head to the store</a> and sign in with this email.
+          <label for="pen">Your name <span class="req">*</span></label>
+          <input id="pen" type="text" maxlength="60" placeholder="Your name or pen name" required autocomplete="nickname">
+          <p class="fieldnote">This is what your library and — if you publish — your work will be filed under.</p>
+
+          <label for="em">Email <span class="req">*</span></label>
+          <input id="em" type="email" maxlength="120" placeholder="you@example.com" required autocomplete="email">
+
+          <label for="ref">Who invited you? <span style="font-weight:400">(optional)</span></label>
+          <input id="ref" placeholder="Their name" maxlength="60" autocomplete="off">
+
+          <button id="go" class="cta" type="submit">Request early access</button>
+          <p class="get">Beta testers get in before public launch — and your feedback shapes what we build.</p>
+          <p class="nocrypto">🚫 No crypto wallet needed — <b>sign up with just an email.</b></p>
+        </form>
+        <p class="hint" id="hint"></p>
+
+        <div class="foot">
+          Already approved? <a href="https://frehold.ar.io/">Head to the store</a> and sign in with this email.
+        </div>
+      </div>
     </div>
   </div>
-
 <script>
-(() => {
-  const ref = new URLSearchParams(location.search).get("ref");
-  if (ref) {
-    const el = document.getElementById("ref");
-    el.value = ref.slice(0, 60);
-    el.readOnly = true;
-    el.parentElement.style.opacity = "1";
+  // Role picker: tap-to-toggle cards. Selecting the other card switches;
+  // tapping a selected card again deselects ("prefer not to say" equivalent).
+  let roleSel = { buyer:false, creator:false };
+  function pickRole(which) {
+    roleSel[which] = !roleSel[which];
+    // server contract: "" | buyer | creator | both
+    const both = roleSel.buyer && roleSel.creator;
+    document.getElementById("role").value =
+      both ? "both" : (roleSel.buyer ? "buyer" : roleSel.creator ? "creator" : "");
+    document.getElementById("role-buyer").classList.toggle("on", roleSel.buyer);
+    document.getElementById("role-creator").classList.toggle("on", roleSel.creator);
+    document.getElementById("rolenote").textContent = both
+      ? "Both — we'll show you the store and the studio."
+      : roleSel.buyer ? "Great — the store will be your home."
+      : roleSel.creator ? "Great — you'll get the Creator Studio."
+      : "Tap both if you're curious about publishing too.";
   }
-})();
 
-async function go(ev) {
-  ev.preventDefault();
-  const hint = document.getElementById("hint");
-  const btn = document.getElementById("go");
-  const penName = document.getElementById("pen").value.trim();
-  const email = document.getElementById("em").value.trim();
-  if (!penName || !email) { hint.className="hint err"; hint.textContent = "Both fields are required."; return false; }
-  btn.disabled = true; hint.className="hint"; hint.textContent = "Sending…";
-  try {
+  async function go(ev) {
+    ev.preventDefault();
+    const pen = document.getElementById("pen").value.trim();
+    const em = document.getElementById("em").value.trim().toLowerCase();
+    const role = document.getElementById("role").value;
     const ref = document.getElementById("ref").value.trim();
-    const r = await fetch(window.FREHOLD_API + "/api/beta/signup", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email, penName, role: document.getElementById("role")?.value ?? "",
-        referrer: ref.slice(0, 60) }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { hint.className="hint err"; hint.textContent = j.error ?? ("Signup failed (" + r.status + ")"); btn.disabled = false; return false; }
-    hint.className="hint ok";
-    hint.textContent = "Thanks, " + penName + " — you're on the list. We'll email you at this address when your spot opens — usually within a few days.";
-    btn.textContent = "Requested ✓";
-  } catch (e) {
-    hint.className="hint err"; hint.textContent = "Network problem: " + (e.message ?? e); btn.disabled = false;
+    const hint = document.getElementById("hint");
+    const btn = document.getElementById("go");
+    hint.textContent = "Sending…"; hint.className = "hint";
+    btn.disabled = true;
+    try {
+      const r = await fetch(window.FREHOLD_API + "/api/beta/signup", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: em, penName: pen, role, referrer: ref }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) {
+        hint.textContent = "Thanks, " + pen + " — you're on the list. Watch " + em + " for your invite.";
+        hint.className = "hint ok";
+      } else {
+        hint.textContent = j.error ?? "Something went wrong — try again?";
+        hint.className = "hint err";
+      }
+    } catch {
+      hint.textContent = "Couldn't reach the server — check your connection and try again.";
+      hint.className = "hint err";
+    }
+    btn.disabled = false;
+    return false;
   }
-  return false;
-}
 </script>
 </body>
 </html>
