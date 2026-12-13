@@ -185,7 +185,7 @@ async function renderCatalog() {
   el.innerHTML = `
     <div class="hero">
       <div class="crest"><span class="dot"></span> permanent · non-revocable · yours</div>
-      <h1>Browse</h1>
+      <h1 style="font-family:Fraunces,Georgia,serif">Browse</h1>
       <p class="sub">When you buy something here, you keep it. The file is yours to download and
       read forever, and no one can take that back.</p>
       <input id="creator-search" type="search" placeholder="Search creators…" autocomplete="off"
@@ -305,13 +305,12 @@ async function renderCatalog() {
 
   for (const sec of MEDIA_SECTIONS) {
     const titles = cat.titles.filter((t) => mediaLabel(t) === sec.key);
+    // Advisor: empty categories made the store feel emptier than it is —
+    // hide them entirely rather than showing "No music published here yet".
+    if (!titles.length) continue;
     el.insertAdjacentHTML("beforeend", `
       <div class="label">${sec.label}
-        <span class="count">${titles.length ? titles.length + (titles.length === 1 ? " title" : " titles") : ""}</span></div>`);
-    if (!titles.length) {
-      el.insertAdjacentHTML("beforeend", `<p class="sub" style="margin:-.4rem 0 1.2rem">${sec.empty}</p>`);
-      continue;
-    }
+        <span class="count">${titles.length + (titles.length === 1 ? " title" : " titles")}</span></div>`);
     const grid = document.createElement("div"); grid.className = "grid";
     grid.innerHTML = titles.map((t) => titleCard(t)).join("");
     el.appendChild(grid);
@@ -323,7 +322,6 @@ function titleCard(t) {
     <div class="book">
       <div class="cover" style="${t.coverUrl ? "padding:0" : coverStyle(t.title)}">${t.coverUrl ? `<img src="${api(t.coverUrl)}" alt="${eh(t.title)}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">` : ""}
         ${t.coverUrl ? "" : `<div class="initial">${initial(t.title)}</div>`}
-        <div class="badge">${t.priceUsd > 0 ? "$" + t.priceUsd.toFixed(2) : "FREE"}</div>
       </div>
       <div class="body">
         <h2>${escapeHtml(t.title)}</h2>

@@ -20,6 +20,9 @@
     document.documentElement.style.background = c;
   })();
 </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&display=swap" rel="stylesheet">
 <style>
 :root {
   --ink:#16131c; --paper:#faf9f6; --surface:#ffffff;
@@ -81,7 +84,7 @@ h1 { font-size:2rem; letter-spacing:-.02em; margin-bottom:.5rem; }
 .sub { color:var(--soft); font-size:.98rem; max-width:46rem; line-height:1.65; }
 .label { font-size:.72rem; font-weight:600; letter-spacing:.12em; text-transform:uppercase;
   color:var(--soft); margin:2.6rem 0 .9rem; display:flex; align-items:baseline; gap:.6rem; }
-.label .count { font-weight:500; letter-spacing:normal; text-transform:none; color:var(--border); }
+.label .count { font-weight:500; letter-spacing:normal; text-transform:none; color:var(--soft); }
 
 /* ---------- hero (store) ---------- */
 .hero { margin-bottom:1rem; max-width:44rem; }
@@ -526,6 +529,7 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
       <button id="nav-library" onclick="show('library')">My Library</button>
       <button id="nav-dashboard" onclick="show('dashboard')">Dashboard</button>
     <button id="nav-following" onclick="show('following')">Following</button>
+      <button id="nav-feedback" onclick="window.openFeedback()" title="Report a bug or suggest a feature">Feedback</button>
       <button id="nav-market" onclick="show('market')" style="display:none">Marketplace</button>
       <span id="funds-pill" class="connect-pill" title="Your USDC balance — click to top up"
   style="display:none;cursor:pointer;background:var(--wash);font-size:.82rem"></span>
@@ -595,11 +599,7 @@ footer a { color:var(--ink); text-decoration:none; border-bottom:1px solid var(-
 <script>window.FREHOLD_BUILD = "{{BUILD_STAMP}}";</script>
 <script type="module" src="/modules/main.js?v={{BUILD_STAMP}}"></script>
 
-<button id="feedback-btn" title="Report a bug or suggest a feature"
-  onclick="window.openFeedback()"
-  style="position:fixed;top:.8rem;right:.8rem;z-index:130;font:inherit;font-size:.8rem;
-  background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:999px;
-  padding:.35rem .85rem;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.10)">Feedback</button>
+
 <script>
   window.openFeedback = async () => {
     const { feedbackDialog } = await import("./modules/helpers.js");

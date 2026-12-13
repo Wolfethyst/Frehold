@@ -28,8 +28,10 @@
   }
   .wrap {
     min-height:100vh; display:grid; grid-template-columns: 1.15fr 1fr;
-    align-items:stretch; max-width:72rem; margin:0 auto;
+    align-items:start; max-width:72rem; margin:0 auto;
   }
+  .pitch { padding-top:9vh; }
+  .cardcol { padding-top:11vh; }
   /* ---- LEFT: the pitch ---- */
   .pitch {
     padding: 3.2rem 3rem 2.4rem; display:flex; flex-direction:column; justify-content:center;
@@ -103,8 +105,8 @@
   .foot a { color:var(--accent); }
   @media (max-width: 54rem) {
     .wrap { grid-template-columns: 1fr; }
-    .pitch { padding: 2.6rem 1.4rem 1.2rem; }
-    .cardcol { padding: 1.2rem 1.4rem 2.6rem; }
+    .pitch { padding-top:2.6rem !important; }
+    .cardcol { padding:1.2rem 1.4rem 2.6rem !important; }
   }
 </style>
 </head>
