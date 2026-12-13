@@ -2,6 +2,34 @@
 // api(): prefix relative API paths with the backend origin. Empty prefix when
 // the identity service serves the site itself (Fly/localhost); absolute URL
 // when the frontend is hosted elsewhere (Arweave/ArNS) and calls cross-origin.
+
+// Display-name resolver: NEVER show a wallet address in the UI (account page
+// excepted). Resolves a creator's pen name from a short-lived sessionStorage
+// cache, then the public /api/creator/status/:wallet endpoint (same source as
+// store bylines). Returns null when nothing is known — callers use a
+// "Unnamed creator"-style fallback, never the address.
+const __NAME_CACHE = "__frehold_names";
+export async function displayName(addr) {
+  const a = (addr ?? "").toLowerCase();
+  if (!a) return null;
+  try {
+    const c = JSON.parse(sessionStorage.getItem(__NAME_CACHE) ?? "{}");
+    if (c[a] && Date.now() - c[a].ts < 300_000) return c[a].name ?? null;
+  } catch {}
+  try {
+    const r = await fetch(api("/api/creator/status/" + a));
+    if (r.ok) {
+      const j = await r.json();
+      const nm = j.name ?? null;
+      const c = JSON.parse(sessionStorage.getItem(__NAME_CACHE) ?? "{}");
+      c[a] = { name: nm, ts: Date.now() };
+      sessionStorage.setItem(__NAME_CACHE, JSON.stringify(c));
+      return nm;
+    }
+  } catch {}
+  return null;
+}
+
 export function api(path) {
   const base = (typeof window !== "undefined" && window.FREHOLD_API) || "";
   return base + path;

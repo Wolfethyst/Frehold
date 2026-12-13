@@ -2408,7 +2408,11 @@ app.get("/api/creator/status/:wallet", async (c) => {
   if (!/^0x[0-9a-fA-F]{40}$/.test(wallet))
     return c.json({ error: "valid wallet address required" }, 400);
   const authorized = isAuthorizedCreator(wallet, await creatorsList());
-  return c.json({ authorized });
+  // Name comes along for the ride: it's public (every catalog byline shows
+  // it) and the client needs it to keep ADDRESSES out of the UI. creatorMeta
+  // is the same source the storefront bylines use.
+  const meta = await creatorMeta(wallet);
+  return c.json({ authorized, name: meta.name ?? null });
 });
 
 app.get("/api/creator/titles/:wallet", async (c) => {
