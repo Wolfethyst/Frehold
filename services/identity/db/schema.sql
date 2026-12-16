@@ -65,6 +65,23 @@ CREATE TABLE beta_emails (
   verified_at INTEGER          -- NULL = still pending
 ) STRICT;
 
+CREATE TABLE beta_signups (
+  email      TEXT PRIMARY KEY COLLATE NOCASE,
+  name       TEXT,                         -- live "penName"
+  role       TEXT CHECK (role IS NULL OR role IN ('buyer','creator','both')),
+             -- round 14: the ops-dashboard invite pipeline. beta.json carried
+             -- signups as a {email:{penName,role,ts,status,referredBy}} map
+             -- with no table home — dropping them (the round-10 note) would
+             -- have broken the apply-for-beta flow at cutover. Re-created here
+             -- against the REAL prod shape (snapshot-verified).
+  status     TEXT NOT NULL DEFAULT 'pending'
+               CHECK (status IN ('pending','approved','denied')),
+             -- invite workflow state; ops approve/deny drives it
+  referred_by TEXT,
+             -- prod carries referredBy on some rows — preserved, not dropped
+  created_at INTEGER NOT NULL
+) STRICT;
+
 -- Fixed-window limiter. Cleanup: DELETE WHERE window_start + window_ms < now.
 CREATE TABLE rate_limits (
   key          TEXT PRIMARY KEY,           -- 'ip:1.2.3.4' | 'em:user@x'
@@ -132,6 +149,10 @@ CREATE TABLE titles (
                 -- round 11 state tie: an arweave-mode title with no tx id
                 -- can't be served — the table-level CHECK below enforces it
   edition_note    TEXT,                     -- live: editionNote (changelog)
+  published_at      INTEGER,               -- round 14: TRUE publish signal for the
+                                            -- "new from creators you follow" shelf. Written ONLY
+                                            -- by the upload endpoint; edit paths never touch it.
+                                            -- 0/NULL = legacy title, never shelf-eligible
   edition_published_at INTEGER,            -- round 11: epoch-ms (was ISO TEXT) —
                                             -- one time format DB-wide; migrate
                                             -- converts via Date.parse, NaN aborts

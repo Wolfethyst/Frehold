@@ -97,7 +97,7 @@ const NOW = DRY
 
 // FRESH-DB gate (audit finding): a populated DB refuses without --resume.
 if (!DRY) {
-  const populated = ["profiles", "titles", "accounts", "intents", "usernames"].some((t) => {
+  const populated = ["profiles", "titles", "accounts", "intents", "usernames", "beta_signups"].some((t) => {
     try { return db.prepare(`SELECT 1 FROM ${t} LIMIT 1`).get() !== undefined; }
     catch { return false; }
   });
@@ -133,7 +133,7 @@ const bump = (s, key, ins) => {
 const src = { profiles: [], accounts: [], beta: [], titles: [], editions: [],
               intents: [], intent_titles: [], deliveries: [], follows: [],
               dmca_notices: [], strikes: [], feedback: [],
-              usernames: [], publish_jobs: [] };
+              usernames: [], publish_jobs: [], beta_signups: [] };
 
 // ── paid_at chain pre-pass (BEFORE the tx opens; sync DB, async RPC) ──────
 // Resolves each paid intent's txHash to its block timestamp. Failures are
@@ -188,8 +188,8 @@ tx(db, () => {
   const insTitle = db.prepare(`INSERT INTO titles (
     title_id, creator, medium, name, blurb, price_units, current_edition,
     payout_address, resale_royalty_pct, cover_url, tracks_json, arweave_tx,
-    storage_mode, edition_note, edition_published_at, delisted_at, delist_reason,
-    created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    storage_mode, edition_note, published_at, edition_published_at, delisted_at,
+    delist_reason, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
   const insEdition = db.prepare(`INSERT INTO editions (
     title_id, n, txid, sha256, bytes, published_at, envelope_path, vault_path)
     VALUES (?,?,?,?,?,?,?,?)`);
@@ -208,6 +208,7 @@ tx(db, () => {
       lower(t.payoutAddress ?? t.creatorAddress), Math.max(0, Math.min(100, Number(t.resaleRoyaltyPct ?? 0))),
       S(t.coverUrl), t.tracks ? JSON.stringify(t.tracks) : "", S(t.arweaveTx),
       S(t.storageMode), S(t.editionNote),
+      t.publishedAt ? String(t.publishedAt) : "0",
       t.editionPublishedAt ? epoch(t.editionPublishedAt) : "",
       delistedAt ?? "", S(t.delistReason),
     ].join("|"));
@@ -222,6 +223,7 @@ tx(db, () => {
         t.coverUrl ?? null, t.tracks ? JSON.stringify(t.tracks) : null,
         t.arweaveTx ?? null,                       // case-sensitive Arweave id
         t.storageMode ?? null, t.editionNote ?? null,
+        t.publishedAt ?? 0,                        // round 14: shelf signal; 0 = legacy, never shelf-eligible
         t.editionPublishedAt ? epoch(t.editionPublishedAt) : null,
                                                     // round 11: epoch-ms; NaN aborts
         delistedAt, t.delistReason ?? null, NOW, NOW);
@@ -584,6 +586,28 @@ tx(db, () => {
     }
   }
 
+  // ── beta_signups ← beta.json signups map ─────────────────────────────
+  {
+    const insBS = db.prepare(`INSERT INTO beta_signups (email, name, role, status, referred_by, created_at)
+      VALUES (?,?,?,?,?,?)`);
+    const seen = new Set();
+    for (const [email, rec] of Object.entries(betaJson.signups ?? {})) {
+      const em = S(email).toLowerCase();
+      if (!em || !em.includes("@")) { NOTES.push(`WARN beta_signups bad email: ${email}`); continue; }
+      if (seen.has(em)) { NOTES.push(`WARN beta_signups duplicate email: ${em}`); continue; }
+      seen.add(em);
+      const nm = S(rec?.penName ?? rec?.name) || null;   // live field is penName
+      const role = ["buyer","creator","both"].includes(rec?.role) ? rec.role : null;
+      const status = ["pending","approved","denied"].includes(rec?.status) ? rec.status : "pending";
+      const refBy = S(rec?.referredBy) || null;
+      const row = db.prepare("SELECT 1 FROM beta_signups WHERE email=?").get(em);
+      if (row) { src.beta_signups.push([em, S(nm), S(role), S(refBy), status].join("|")); bump("beta_signups", em, false); continue; }
+      src.beta_signups.push([em, S(nm), S(role), S(refBy), status].join("|"));
+      insBS.run(em, nm, role, status, refBy, rec?.ts ? epoch(rec.ts) : NOW);
+      bump("beta_signups", em, true);
+    }
+  }
+
   // ── publish_jobs: EMPTY at migration ─────────────────────────────────
   // The JSON era had no publish-job ledger (uploads were fire-and-forget
   // with no verification state). Nothing to ingest; the table exists so
@@ -600,10 +624,11 @@ tx(db, () => {
     price_units, current_edition, payout_address, resale_royalty_pct,
     COALESCE(cover_url,'') cu, COALESCE(tracks_json,'') tj, COALESCE(arweave_tx,'') ax,
     COALESCE(storage_mode,'') sm, COALESCE(edition_note,'') en,
+    COALESCE(CAST(published_at AS TEXT),'0') pa,
     COALESCE(CAST(edition_published_at AS TEXT),'') ep,
     COALESCE(CAST(delisted_at AS TEXT),'') da, COALESCE(delist_reason,'') dr FROM titles`)
     .map((r) => [r.title_id, r.creator, r.medium, r.name, r.b, r.price_units, r.current_edition,
-      r.payout_address, r.resale_royalty_pct, r.cu, r.tj, r.ax, r.sm, r.en, r.ep, r.da, r.dr]));
+      r.payout_address, r.resale_royalty_pct, r.cu, r.tj, r.ax, r.sm, r.en, r.pa, r.ep, r.da, r.dr]));
   check("editions", all(`SELECT title_id, n, COALESCE(txid,'') tx, sha256, envelope_path, vault_path,
     CASE WHEN published_at = ? THEN 'STAMP' ELSE CAST(published_at AS TEXT) END pa FROM editions`, NOW)
     .map((r) => [r.title_id, r.n, r.tx, r.sha256, r.envelope_path, r.vault_path, r.pa]));
@@ -633,6 +658,10 @@ tx(db, () => {
   check("feedback", all(`SELECT id, COALESCE(kind,'') k, body, COALESCE(from_addr,'') fa, status,
     COALESCE(key,'') ke, CASE WHEN created_at = ? THEN 'STAMP' ELSE CAST(created_at AS TEXT) END ca
     FROM feedback`, NOW).map((r) => [r.id, r.k, r.body, r.fa, r.status, r.ke, r.ca]));
+
+  check("beta_signups", all(`SELECT email, COALESCE(name,'') n, COALESCE(role,'') r,
+    COALESCE(referred_by,'') rb, status FROM beta_signups`)
+    .map((r) => [r.email, r.n, r.r, r.rb, r.status]));
 
   check("usernames", all("SELECT address, name, COALESCE(role,'') r FROM usernames")
     .map((r) => [r.address, r.name, r.r]));
