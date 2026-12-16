@@ -383,10 +383,15 @@ CREATE UNIQUE INDEX idx_publish_jobs_confirmed
                -- confirm become idempotent no-ops, double-confirms abort
 
 CREATE INDEX idx_publish_jobs_sha ON publish_jobs(content_sha256);
+CREATE INDEX idx_publish_jobs_creator_time ON publish_jobs(creator, created_at);
+               -- the subsidy queries: monthly cap = SUM(covered_micros) WHERE
+               -- creator AND month; rate limit = COUNT(*) over trailing 24h
                -- duplicate detection: same content hash across creators is
                -- piracy/plagiarism signal, same creator is accidental re-upload
 
 CREATE INDEX idx_publish_jobs_stuck ON publish_jobs(status, next_retry_at);
+               -- the background sweep: anything in 'submitted' past its
+               -- next_retry_at, or 'uploading' past a stall window
 
 -- round-13 audit: key_rand immutability ENFORCED, not just documented —
 -- a stray UPDATE can't silently destroy a user's library keys.
@@ -394,8 +399,6 @@ CREATE TRIGGER key_rand_immutable
 BEFORE UPDATE OF key_rand ON accounts
 WHEN OLD.key_rand IS NOT NULL AND NEW.key_rand IS NOT OLD.key_rand
 BEGIN SELECT RAISE(ABORT, 'key_rand is immutable'); END;
-               -- the background sweep: anything in 'submitted' past its
-               -- next_retry_at, or 'uploading' past a stall window
 
 
 
