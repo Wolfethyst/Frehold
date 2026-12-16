@@ -133,7 +133,7 @@ const bump = (s, key, ins) => {
 const src = { profiles: [], accounts: [], beta: [], titles: [], editions: [],
               intents: [], intent_titles: [], deliveries: [], follows: [],
               dmca_notices: [], strikes: [], feedback: [],
-              usernames: [], publish_jobs: [], storage_credits: [] };
+              usernames: [], publish_jobs: [] };
 
 // ── paid_at chain pre-pass (BEFORE the tx opens; sync DB, async RPC) ──────
 // Resolves each paid intent's txHash to its block timestamp. Failures are
@@ -557,29 +557,32 @@ tx(db, () => {
       if (!nm || nm.length > 60)
         { NOTES.push(`WARN usernames missing/overlong name: ${addr}`); continue; }
       const role = ["buyer","creator","both"].includes(rec?.role) ? rec.role : null;
+      // round-13 audit fix: src.usernames.push moved BELOW all skip paths.
+      // (The original pushed before the dup/collision checks, so a duplicate
+      // name counted on the JSON side but never inserted → checksum mismatch
+      // → VERIFY failed → the WHOLE migration rolled back. The checksum
+      // contract demands src count exactly what lands in the DB.)
+      const row = db.prepare("SELECT name FROM usernames WHERE address=?").get(addr);
       const dup = seenNames.get(nm.toLowerCase());
-      src.usernames.push([addr, nm, S(role)].join("|"));
-      if (dup) {
-        NOTES.push(`WARN usernames duplicate name "${nm}" (${addr} and ${dup}) — inserting only the first`);
+      const nameClash = db.prepare("SELECT address FROM usernames WHERE name=? COLLATE NOCASE AND address<>?")
+        .get(nm, addr);
+      if (dup || nameClash) {
+        const holder = dup ?? nameClash.address;
+        NOTES.push(`WARN usernames duplicate/colliding name "${nm}" (${addr} vs ${holder}) — inserting only the first holder`);
         continue;
       }
       seenNames.set(nm.toLowerCase(), addr);
-      const row = db.prepare("SELECT name FROM usernames WHERE address=?").get(addr);
-      if (row) { bump("usernames", addr, false); continue; }
-      const nameClash = db.prepare("SELECT address FROM usernames WHERE name=? COLLATE NOCASE").get(nm);
-      if (nameClash) {
-        NOTES.push(`WARN usernames name collision: "${nm}" already held by ${nameClash.address}; skipping ${addr}`);
-        continue;
-      }
+      if (row) { src.usernames.push([addr, nm, S(role)].join("|")); bump("usernames", addr, false); continue; }
+      src.usernames.push([addr, nm, S(role)].join("|"));
       insU.run(addr, nm, role, epoch(rec?.ts) || NOW, NOW);
       bump("usernames", addr, true);
     }
   }
 
-  // ── publish_jobs / storage_credits: EMPTY at migration ─────────────
+  // ── publish_jobs: EMPTY at migration ─────────────────────────────────
   // The JSON era had no publish-job ledger (uploads were fire-and-forget
-  // with no verification state) and no credit ledger. Nothing to ingest;
-  // the tables exist so cutover-era code has a home. Fixtures cover them.
+  // with no verification state). Nothing to ingest; the table exists so
+  // cutover-era code has a home.
 
   check("profiles", all("SELECT address FROM profiles").map((r) => [r.address]));
   check("accounts", all(`SELECT email, blob, COALESCE(pin_verifier_hash,'') pv,

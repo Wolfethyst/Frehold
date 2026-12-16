@@ -140,7 +140,7 @@ CREATE TABLE titles (
                                              -- delistReason ("dmca" etc.) —
                                              -- the ops dashboard reads it
   edit_allowance    INTEGER NOT NULL DEFAULT 3
-                      CHECK (edit_allowance BETWEEN 0 AND 3),
+                      CHECK (edit_allowance >= 0),
                -- round 13: covered-edits cap (3 free per work during beta;
                -- decremented on new-edition publish, floor 0 — further edits
                -- then bill at the normal storage rate). Backdated: existing
@@ -352,6 +352,24 @@ CREATE TABLE publish_jobs (
                -- quote locked 15 min from issuance
   bundler_receipt TEXT,
                -- saved Turbo receipt (dataItem id + signature) for dispute/refund
+  covered_micros INTEGER CHECK (covered_micros IS NULL OR covered_micros >= 0),
+               -- what Frehold actually paid for THIS publish — the subsidy
+               -- meter. Monthly cap = SUM(covered_micros) WHERE creator AND
+               -- month; rate limit = COUNT(*) over trailing 24h. No extra
+               -- ledger needed (auditor: replaces the one-credit plan).
+  content_sha256 TEXT,
+               -- expected hash of the fetched-back bytes — the verification
+               -- proof AND duplicate detection both key on this. Indexed.
+  text_sha256   TEXT,
+               -- hash of the extracted text (books/MD) for dedup across formats
+  last_error    TEXT,
+               -- plain-language failure cause for the "not published, nothing
+               -- charged, file saved" message, and for debugging stuck jobs
+  tx_id        TEXT,
+               -- the Arweave/Turbo data-item id as a real column (the receipt
+               -- blob keeps the full signature bundle for disputes)
+  confirmed_at INTEGER,
+               -- when fetch-back + hash-match completed
   attempts     INTEGER NOT NULL DEFAULT 0,
   next_retry_at INTEGER,
                -- backoff schedule; the background sweep walks this
@@ -359,18 +377,23 @@ CREATE TABLE publish_jobs (
   updated_at   INTEGER NOT NULL
 ) STRICT;
 
-CREATE TABLE storage_credits (
-  address  TEXT PRIMARY KEY REFERENCES profiles(address),
-  used     INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0,1)),
-  spent_at INTEGER,
-  publish_id TEXT,
-             -- one free credit per VERIFIED creator; use consumes it and
-             -- binds to the publish that used it (stops farming: a credit is
-             -- granted once per address, never refunded, never re-granted)
-  granted_at INTEGER NOT NULL
-) STRICT;
+CREATE UNIQUE INDEX idx_publish_jobs_confirmed
+  ON publish_jobs(title_id, edition_n) WHERE status='confirmed';
+               -- an edition can be CONFIRMED at most once; retries after a
+               -- confirm become idempotent no-ops, double-confirms abort
+
+CREATE INDEX idx_publish_jobs_sha ON publish_jobs(content_sha256);
+               -- duplicate detection: same content hash across creators is
+               -- piracy/plagiarism signal, same creator is accidental re-upload
 
 CREATE INDEX idx_publish_jobs_stuck ON publish_jobs(status, next_retry_at);
+
+-- round-13 audit: key_rand immutability ENFORCED, not just documented —
+-- a stray UPDATE can't silently destroy a user's library keys.
+CREATE TRIGGER key_rand_immutable
+BEFORE UPDATE OF key_rand ON accounts
+WHEN OLD.key_rand IS NOT NULL AND NEW.key_rand IS NOT OLD.key_rand
+BEGIN SELECT RAISE(ABORT, 'key_rand is immutable'); END;
                -- the background sweep: anything in 'submitted' past its
                -- next_retry_at, or 'uploading' past a stall window
 

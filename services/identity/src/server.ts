@@ -2452,6 +2452,14 @@ app.post("/api/user/name", async (c) => {
   const lower = wallet.toLowerCase();
   if (db[lower]?.name && db[lower].name !== nm)
     return c.json({ error: "username already set for this account", name: db[lower].name }, 409);
+  // round-13 audit: a name can't be CLAIMED by a second address either —
+  // case-insensitive. This is what keeps names.json free of duplicates the
+  // migrator would otherwise choke on (checksum contract: JSON rows must
+  // equal DB rows exactly).
+  const takenBy = Object.entries(db).find(([a, rec]: [string, any]) =>
+    a !== lower && rec?.name && rec.name.toLowerCase() === nm.toLowerCase());
+  if (takenBy)
+    return c.json({ error: "username already taken", name: takenBy[1].name }, 409);
   db[lower] = { name: nm, role: ["buyer", "creator", "both"].includes(role ?? "") ? role : (db[lower]?.role ?? ""), ts: Date.now() };
   await mkdir(DATA_ROOT, { recursive: true });
   await wf(p, JSON.stringify(db, null, 2));
