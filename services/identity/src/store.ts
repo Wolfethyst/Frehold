@@ -193,3 +193,168 @@ export function followToggle(follower: string, creator: string, label?: string):
   run(`INSERT INTO follows (follower, label, creator, followed_at) VALUES (?,?,?,?)`, f, label ?? null, c, NOW());
   return true;
 }
+
+// ── payments (round 14 part 2a) ──────────────────────────────────
+// The JSON era stored intents as a flat payments.json array; each intent row
+// carries perTitle line items that map to intent_titles. These reads return
+// the JSON-shape objects the route handlers already speak (conversion is
+// call-site-mechanical: read shapes unchanged, writes become store calls).
+
+export function paymentIntentGet(ref: string): any | undefined {
+  return get(`SELECT * FROM intents WHERE ref=?`, ref);
+}
+
+export function paymentIntentsForBuyer(buyer: string): any[] {
+  return all(`SELECT * FROM intents WHERE buyer=? ORDER BY created_at DESC`, buyer.toLowerCase());
+}
+
+export function paymentIntentCreate(intent: {
+  ref: string; buyer: string; chainId: number; usdc: string; medium: string;
+  totalUnits: number; creatorPayout: string; feeDestination: string; feeBps: number;
+  creatorAmountUnits: number; feeAmountUnits: number; collectionId?: string | null;
+  bundlePct?: number | null; expiresAt: number; lineItems: { titleId: string; creatorUnits: number }[];
+}): void {
+  // schema columns (verified): ref, buyer, chain_id, usdc, medium, status, txid,
+  // paid_units, collection_id, bundle_pct, creator_payout, fee_destination,
+  // fee_bps, creator_amount_units, fee_amount_units, total_units,
+  // price_usd_listed, eu_consent_version, eu_consent_at, created_at, expires_at, paid_at
+  run(
+    `INSERT INTO intents (ref, buyer, chain_id, usdc, medium, status,
+       collection_id, bundle_pct, creator_payout, fee_destination, fee_bps,
+       creator_amount_units, fee_amount_units, total_units, created_at, expires_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    intent.ref, intent.buyer.toLowerCase(), intent.chainId, intent.usdc,
+    intent.medium, "pending", intent.collectionId ?? null, intent.bundlePct ?? null,
+    intent.creatorPayout.toLowerCase(), intent.feeDestination.toLowerCase(), intent.feeBps,
+    intent.creatorAmountUnits, intent.feeAmountUnits, intent.totalUnits,
+    NOW(), intent.expiresAt,
+  );
+  for (const li of intent.lineItems) {
+    run(`INSERT INTO intent_titles (ref, title_id, creator_units) VALUES (?,?,?)`,
+      intent.ref, li.titleId, li.creatorUnits);
+  }
+}
+
+export function paymentIntentMarkPaid(ref: string, txHash: string, paidUnits: number): void {
+  run(`UPDATE intents SET status='paid', txid=?, paid_units=?, paid_at=? WHERE ref=?`,
+    txHash.toLowerCase(), paidUnits, NOW(), ref);
+}
+
+export function paymentIntentExpireStale(): number {
+  const res = db.prepare(`UPDATE intents SET status='expired'
+    WHERE status='pending' AND expires_at < ?`).run(NOW()) as any;
+  return Number(res.changes ?? 0);
+}
+
+// ── deliveries (the entitlement ledger) ──────────────────────
+export function deliveriesForBuyer(buyer: string): any[] {
+  return all(`SELECT d.*, i.usdc, i.paid_units FROM deliveries d
+    LEFT JOIN intents i ON i.ref = d.ref
+    WHERE d.buyer=? ORDER BY d.wrapped_at DESC`, buyer.toLowerCase());
+}
+
+export function deliveryHas(buyer: string, titleId: string, edition: number): boolean {
+  return !!get(`SELECT 1 AS x FROM deliveries WHERE buyer=? AND title_id=? AND edition=?`,
+    buyer.toLowerCase(), titleId, edition);
+}
+
+export function deliveryInsert(buyer: string, titleId: string, edition: number, ref: string | null, source: string): void {
+  run(`INSERT OR IGNORE INTO deliveries (ref, source, title_id, buyer, edition, wrapped_at)
+       VALUES (?,?,?,?,?,?)`, ref, source, titleId, buyer.toLowerCase(), edition, NOW());
+}
+
+// ── feedback ────────────────────────────────────────────────
+export function feedbackAdd(kind: string | null, text: string, from: string | null, throttleKey: string | null): string {
+  const id = `fb-${NOW().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+  run(`INSERT INTO feedback (id, kind, body, from_addr, status, key, created_at)
+       VALUES (?,?,?,?, 'new', ?, ?)`,
+    id, kind, text, from?.toLowerCase() ?? null, throttleKey, NOW());
+  return id;
+}
+
+export function feedbackList(): any[] {
+  return all(`SELECT id, kind, body, from_addr, status, key, created_at FROM feedback
+    ORDER BY created_at DESC`);
+}
+
+export function feedbackSetStatus(id: string, status: "resolved" | "dismissed"): void {
+  run(`UPDATE feedback SET status=? WHERE id=?`, status, id);
+}
+
+// ── dmca & strikes ──────────────────────────────────────────
+export function dmcaAdd(notice: {
+  id: string; titleId?: string | null; creator?: string | null;
+  complainantEmail?: string | null; noticeText: string;
+  receivedAt: number; counterDeadline?: number | null; action?: string;
+}): void {
+  run(`INSERT INTO dmca_notices (id, title_id, creator, complainant_email, notice_text,
+       received_at, counter_deadline, action) VALUES (?,?,?,?,?,?,?,?)`,
+    notice.id, notice.titleId ?? null, notice.creator?.toLowerCase() ?? null,
+    notice.complainantEmail ?? null, notice.noticeText, notice.receivedAt,
+    notice.counterDeadline ?? null, notice.action ?? "delisted");
+}
+
+export function dmcaList(): any[] {
+  return all(`SELECT * FROM dmca_notices ORDER BY received_at DESC`);
+}
+
+export function strikeGet(creator: string): number {
+  return get<{ count: number }>(`SELECT count FROM strikes WHERE creator=?`,
+    creator.toLowerCase())?.count ?? 0;
+}
+
+export function strikeIncrement(creator: string): void {
+  const c = creator.toLowerCase();
+  const existing = get(`SELECT 1 AS x FROM strikes WHERE creator=?`, c);
+  if (existing) run(`UPDATE strikes SET count = count + 1, updated_at=? WHERE creator=?`, NOW(), c);
+  else run(`INSERT INTO strikes (creator, count, updated_at) VALUES (?,1,?)`, c, NOW());
+}
+
+// ── editions ────────────────────────────────────────────────
+export function editionsForTitle(titleId: string): any[] {
+  return all(`SELECT * FROM editions WHERE title_id=? ORDER BY n DESC`, titleId);
+}
+
+export function editionInsert(row: {
+  titleId: string; n: number; txid?: string | null; sha256: string; bytes?: number | null;
+  note?: string | null; publishedAt: number; envelopePath: string; vaultPath: string;
+}): void {
+  run(`INSERT INTO editions (title_id, n, txid, sha256, bytes, note, published_at,
+       envelope_path, vault_path) VALUES (?,?,?,?,?,?,?,?,?)`,
+    row.titleId, row.n, row.txid ?? null, row.sha256, row.bytes ?? null,
+    row.note ?? null, row.publishedAt, row.envelopePath, row.vaultPath);
+}
+
+// ── ops views (dashboard reads; reads only, writes go through
+//    the specific section fns above) ─────────────────────────
+export function opsOverview(): any {
+  const titles = all(`SELECT title_id, name, creator, price_units, current_edition, delisted_at, delist_reason FROM titles`);
+  const signups = all(`SELECT email, name, role, status, referred_by, created_at FROM beta_signups ORDER BY created_at DESC`);
+  const verified = all(`SELECT email, verified_at FROM beta_emails WHERE verified_at IS NOT NULL`);
+  const pending = all(`SELECT email, code_ts, tries FROM beta_emails WHERE verified_at IS NULL`);
+  const intents = all(`SELECT ref, buyer, status, total_units, created_at, paid_at FROM intents ORDER BY created_at DESC LIMIT 200`);
+  return { titles, signups, verified, pending, intents };
+}
+
+// ── signup pipeline (ops approve/deny) ──────────────────────
+export function signupAdd(email: string, penName: string | null, role: string | null, referredBy?: string | null): void {
+  const roleV = ["buyer", "creator", "both"].includes(role ?? "") ? role : null;
+  run(`INSERT INTO beta_signups (email, name, role, status, referred_by, created_at)
+       VALUES (?,?,?,'pending',?,?)
+       ON CONFLICT(email) DO NOTHING`,
+    email.toLowerCase(), penName, roleV, referredBy ?? null, NOW());
+}
+
+export function signupSetStatus(email: string, status: "pending" | "approved" | "denied"): void {
+  run(`UPDATE beta_signups SET status=? WHERE email=?`, status, email.toLowerCase());
+}
+
+export function signupApproveToCreator(email: string, address: string): void {
+  // approval = profile row (the SQLite-era allowlist) + username availability;
+  // the ops flow approves a signup INTO a creator by address.
+  const a = address.toLowerCase();
+  const nameRow = get(`SELECT name FROM beta_signups WHERE email=?`, email.toLowerCase());
+  if (!get(`SELECT 1 AS x FROM profiles WHERE address=?`, a))
+    run(`INSERT INTO profiles (address, pen_name, bio, created_at, updated_at) VALUES (?,?,?,?,?)`,
+      a, nameRow?.name ?? null, null, NOW(), NOW());
+}
