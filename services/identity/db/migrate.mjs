@@ -237,9 +237,14 @@ tx(db, () => {
       if (!existsSync(P(envPath)) || !existsSync(P(vaultPath)))
         throw new Error(`edition files MISSING for ${id} e${n}: ${envPath}`);
       const vault = readJson(P(vaultPath));
-      const sha = vault?.license?.contentHashSha256;
+      const shaRaw = vault?.license?.contentHashSha256;
+      // prod-rehearsal finding: the live writer emits sha256Hex() WITH the 0x
+      // prefix (server.ts: `const digest = sha256Hex(bytes) as \`0x\${string}\``)
+      // and stores it verbatim in license.contentHashSha256. The schema column
+      // is bare 64-hex — normalize at ingest, LOUDLY, not silently:
+      const sha = typeof shaRaw === "string" ? shaRaw.replace(/^0x/, "") : shaRaw;
       if (typeof sha !== "string" || !/^[0-9a-f]{64}$/.test(sha))
-        throw new Error(`bad contentHashSha256 in ${vaultPath}: ${String(sha).slice(0, 80)}`);
+        throw new Error(`bad contentHashSha256 in ${vaultPath}: ${String(shaRaw).slice(0, 80)}`);
       const txid = n === 1 ? (t.arweaveTx ?? null) : null; // e1 owns the upload
       const publishedAt = (n === curEd && t.editionPublishedAt) ? epoch(t.editionPublishedAt) : NOW;
 
