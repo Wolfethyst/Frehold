@@ -43,6 +43,15 @@ CREATE TABLE accounts (
   check_string      TEXT NOT NULL,
   pin_verifier_hash TEXT,                   -- nullable: pre-round-4 rows
   pin_salt          TEXT,
+  key_rand          TEXT,
+               -- round 13 (Library-Key-v2 design note §2.4): per-account server
+               -- random mixed into HKDF so a harvested signature alone derives
+               -- nothing. NULLABLE: assigned at first v2 login (PIN gate).
+               -- IMMUTABILITY: rotating this destroys every v2-wrapped key the
+               -- account owns — same "never swept, never rotated" discipline
+               -- as the escrow blob itself. Enforced by code policy (writer
+               -- refuses UPDATE on this column), documented here for the
+               -- auditor: there is deliberately no migration story for it.
   created_at        INTEGER NOT NULL,
   updated_at        INTEGER NOT NULL
 ) STRICT;
@@ -69,8 +78,31 @@ CREATE TABLE profiles (
   address    TEXT PRIMARY KEY CHECK (address = lower(address)),
   pen_name   TEXT,
   bio        TEXT,
+  links_json TEXT CHECK (links_json IS NULL OR json_valid(links_json)),
+             -- round 13: creator-page links (Velora, YouTube, Twitch, Patreon,
+             -- Ko-fi, website + custom slots) as a JSON array of {type,url}.
+             -- PROFILE DATA, deliberately NOT on Arweave (editable, revocable).
+             -- Validation (fixed type set, https-only, domain whitelist,
+             -- shortener block) lives in the route, not SQL — the CHECK only
+             -- guarantees the shape parses.
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
+) STRICT;
+
+
+CREATE TABLE usernames (
+  address    TEXT PRIMARY KEY CHECK (address = lower(address)),
+  name       TEXT NOT NULL UNIQUE COLLATE NOCASE
+               -- UNIQUE name: one display name per account AND one account
+               -- per display name — squatting/impersonation guard at the
+               -- schema layer, not convention.
+             CHECK (length(trim(name)) >= 1 AND length(name) <= 60),
+  role       TEXT CHECK (role IN ('buyer','creator','both')),
+             -- onboarding choice (round 12); informational for invite balancing
+  claimed_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+             -- first-write-wins by PK: a second claim on the same address is
+             -- the 409 path; renames are a support action during beta.
 ) STRICT;
 
 CREATE TABLE titles (
@@ -107,6 +139,12 @@ CREATE TABLE titles (
   delist_reason   TEXT,                      -- round 10: live catalog carries
                                              -- delistReason ("dmca" etc.) —
                                              -- the ops dashboard reads it
+  edit_allowance    INTEGER NOT NULL DEFAULT 3
+                      CHECK (edit_allowance BETWEEN 0 AND 3),
+               -- round 13: covered-edits cap (3 free per work during beta;
+               -- decremented on new-edition publish, floor 0 — further edits
+               -- then bill at the normal storage rate). Backdated: existing
+               -- titles start at 3.
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL,
   -- round 11: table-level CHECKs come AFTER all column definitions (SQLite
@@ -294,6 +332,49 @@ CREATE TABLE feedback (
   key        TEXT,                           -- throttle grouping key
   created_at INTEGER NOT NULL
 ) STRICT;
+
+-- ── round 13: publish verification & storage subsidy ─────────────
+CREATE TABLE publish_jobs (
+  publish_id   TEXT PRIMARY KEY,
+               -- idempotency: one id per attempted publish; a retried submit
+               -- with the same id can never double-charge or double-upload
+  creator      TEXT NOT NULL REFERENCES profiles(address),
+  title_id     TEXT NOT NULL REFERENCES titles(title_id),
+  edition_n    INTEGER NOT NULL CHECK (edition_n >= 1),
+  status       TEXT NOT NULL DEFAULT 'uploading'
+                 CHECK (status IN ('uploading','submitted','confirmed','failed')),
+               -- "Published" shows ONLY at confirmed — the catalog row goes
+               -- live when the tx confirms and bytes hash-match on fetch-back
+  bytes        INTEGER NOT NULL CHECK (bytes >= 0),
+  quote_micros INTEGER NOT NULL CHECK (quote_micros >= 0),
+               -- storage cost shown before confirm; µUSDC (6 dec, unit-consistent)
+  quote_expires_at INTEGER NOT NULL,
+               -- quote locked 15 min from issuance
+  bundler_receipt TEXT,
+               -- saved Turbo receipt (dataItem id + signature) for dispute/refund
+  attempts     INTEGER NOT NULL DEFAULT 0,
+  next_retry_at INTEGER,
+               -- backoff schedule; the background sweep walks this
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE storage_credits (
+  address  TEXT PRIMARY KEY REFERENCES profiles(address),
+  used     INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0,1)),
+  spent_at INTEGER,
+  publish_id TEXT,
+             -- one free credit per VERIFIED creator; use consumes it and
+             -- binds to the publish that used it (stops farming: a credit is
+             -- granted once per address, never refunded, never re-granted)
+  granted_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX idx_publish_jobs_stuck ON publish_jobs(status, next_retry_at);
+               -- the background sweep: anything in 'submitted' past its
+               -- next_retry_at, or 'uploading' past a stall window
+
+
 
 -- ── hot-path indexes (audit round 5) ─────────────────────────────
 CREATE INDEX idx_intents_buyer   ON intents(buyer);

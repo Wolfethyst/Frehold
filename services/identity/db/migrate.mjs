@@ -97,7 +97,7 @@ const NOW = DRY
 
 // FRESH-DB gate (audit finding): a populated DB refuses without --resume.
 if (!DRY) {
-  const populated = ["profiles", "titles", "accounts", "intents"].some((t) => {
+  const populated = ["profiles", "titles", "accounts", "intents", "usernames"].some((t) => {
     try { return db.prepare(`SELECT 1 FROM ${t} LIMIT 1`).get() !== undefined; }
     catch { return false; }
   });
@@ -116,6 +116,10 @@ const paymentsJson = tryReadJson(P("payments.json")) ?? { v: 1, intents: [] };
 const followsJson = tryReadJson(P("follows.json")) ?? { v: 1, accounts: {} };
 const dmcaJson = tryReadJson(P("dmca-notices.json")) ?? { notices: [], strikes: {} };
 const feedbackJson = tryReadJson(P("feedback.json")) ?? { v: 1, reports: [] };
+// round 13: usernames ← names.json {addr:{name,role,ts}} (written by the
+// onboarding flow since 4a1af4c — first-write-wins lives in the PK; the
+// UNIQUE name CHECK is enforced at ingest, duplicates NOTE loudly.
+const namesJson = tryReadJson(P("names.json")) ?? {};
 const escrowDir = P("escrow");
 
 const stats = {};
@@ -128,7 +132,8 @@ const bump = (s, key, ins) => {
 // Source-side checksum projections (deterministic fields only — see header).
 const src = { profiles: [], accounts: [], beta: [], titles: [], editions: [],
               intents: [], intent_titles: [], deliveries: [], follows: [],
-              dmca_notices: [], strikes: [], feedback: [] };
+              dmca_notices: [], strikes: [], feedback: [],
+              usernames: [], publish_jobs: [], storage_credits: [] };
 
 // ── paid_at chain pre-pass (BEFORE the tx opens; sync DB, async RPC) ──────
 // Resolves each paid intent's txHash to its block timestamp. Failures are
@@ -539,6 +544,43 @@ tx(db, () => {
     verify.push(`[VERIFY] ${store.padEnd(14)} json=${String(src[store].length).padStart(3)} db=${String(dbLines.length).padStart(3)} checksum=${ok ? "OK" : `MISMATCH src=${sHash} db=${dHash}`}`);
   };
 
+  // ── usernames ← names.json ─────────────────────────────────────────
+  {
+    const insU = db.prepare(`INSERT INTO usernames (address, name, role, claimed_at, updated_at)
+      VALUES (?,?,?,?,?)`);
+    const seenNames = new Map();
+    for (const [addrRaw, rec] of Object.entries(namesJson)) {
+      const addr = lower(addrRaw);
+      if (!/^0x[0-9a-f]{40}$/.test(addr))
+        { NOTES.push(`WARN usernames bad address: ${addrRaw}`); continue; }
+      const nm = S(rec?.name).trim();
+      if (!nm || nm.length > 60)
+        { NOTES.push(`WARN usernames missing/overlong name: ${addr}`); continue; }
+      const role = ["buyer","creator","both"].includes(rec?.role) ? rec.role : null;
+      const dup = seenNames.get(nm.toLowerCase());
+      src.usernames.push([addr, nm, S(role)].join("|"));
+      if (dup) {
+        NOTES.push(`WARN usernames duplicate name "${nm}" (${addr} and ${dup}) — inserting only the first`);
+        continue;
+      }
+      seenNames.set(nm.toLowerCase(), addr);
+      const row = db.prepare("SELECT name FROM usernames WHERE address=?").get(addr);
+      if (row) { bump("usernames", addr, false); continue; }
+      const nameClash = db.prepare("SELECT address FROM usernames WHERE name=? COLLATE NOCASE").get(nm);
+      if (nameClash) {
+        NOTES.push(`WARN usernames name collision: "${nm}" already held by ${nameClash.address}; skipping ${addr}`);
+        continue;
+      }
+      insU.run(addr, nm, role, epoch(rec?.ts) || NOW, NOW);
+      bump("usernames", addr, true);
+    }
+  }
+
+  // ── publish_jobs / storage_credits: EMPTY at migration ─────────────
+  // The JSON era had no publish-job ledger (uploads were fire-and-forget
+  // with no verification state) and no credit ledger. Nothing to ingest;
+  // the tables exist so cutover-era code has a home. Fixtures cover them.
+
   check("profiles", all("SELECT address FROM profiles").map((r) => [r.address]));
   check("accounts", all(`SELECT email, blob, COALESCE(pin_verifier_hash,'') pv,
     COALESCE(pin_salt,'') ps, check_string FROM accounts`)
@@ -583,6 +625,9 @@ tx(db, () => {
   check("feedback", all(`SELECT id, COALESCE(kind,'') k, body, COALESCE(from_addr,'') fa, status,
     COALESCE(key,'') ke, CASE WHEN created_at = ? THEN 'STAMP' ELSE CAST(created_at AS TEXT) END ca
     FROM feedback`, NOW).map((r) => [r.id, r.k, r.body, r.fa, r.status, r.ke, r.ca]));
+
+  check("usernames", all("SELECT address, name, COALESCE(role,'') r FROM usernames")
+    .map((r) => [r.address, r.name, r.r]));
 
   if (fail)
     throw new Error(`[VERIFY] FAILURES: ${fail} — transaction rolled back, DB unchanged`);
