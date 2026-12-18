@@ -2,26 +2,43 @@
 // Every JSON helper in server.ts maps to one function here. node:sqlite is
 // synchronous; at Frehold's traffic scale the longest query is microseconds.
 //
-// This v1 covers the highest-frequency JSON touchpoints cleanly. It is a
-// STARTING SLAB: server.ts conversion proceeds store-by-store against it,
-// extending per-store sections as endpoints demand (per the cutover plan).
-// Keeping it small means each endpoint conversion is a small reviewable diff.
+// 2b contract: reads return the JSON-era shapes the route handlers already
+// speak; writes become specific store calls. Catalog rows are synthesized
+// titles ⋈ current-edition (envelope/vault FS pointers live in editions).
 
 import { DatabaseSync } from "node:sqlite";
-import { scryptSync } from "node:crypto";
+import { scryptSync, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname as dirOf, resolve as resolvePath, join as joinPath } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // ── bootstrap ─────────────────────────────────────────────────────
-// db/open.mjs is migrator-shared ESM; a plain relative import works under
-// tsx dev AND the esbuild bundle (verified layout: db/ ships alongside src/).
-import { openDb as openDbRaw, initSchema, DATA_ROOT as DATA_ROOT_RAW } from "../db/open.mjs";
+// DB open + schema init are INLINED here (formerly shared with the migrator
+// via db/open.mjs). Reasons: (1) vite's vitest transform mangles the
+// node:sqlite import when db/ is pulled into the server's graph — loading it
+// through node itself was the config fight that lost to inlining; (2) the
+// prod Docker image ships src/ but never shipped db/, so a bundle-time
+// relative import would 404 in the image no matter how it was phrased.
+// The migrator keeps its own copy of these four lines of pragmas — they are
+// CONTRACT, commented identically in both places.
+const DATA_ROOT: string =
+  process.env.FREHOLD_DATA_DIR ?? resolvePath(dirOf(fileURLToPath(import.meta.url)), "../data");
+const DB_PATH = resolvePath(DATA_ROOT, "frehold.db");
 
-const DATA_ROOT: string = (DATA_ROOT_RAW as unknown as string) || process.env.FREHOLD_DATA_DIR || "/data";
-const db: DatabaseSync = (openDbRaw() as unknown as DatabaseSync);
+const db: DatabaseSync = new DatabaseSync(DB_PATH);
+db.exec("PRAGMA journal_mode = WAL;");
+db.exec("PRAGMA foreign_keys = ON;");
+db.exec("PRAGMA busy_timeout = 5000;");
 // bootstrap: a virgin data dir gets the schema; a populated DB is the
 // migrator's product (or a prior boot) — leave it alone.
 {
   const hasTitles = db.prepare("SELECT count(*) c FROM sqlite_master WHERE type='table' AND name='titles'").get() as { c: number };
-  if (!hasTitles.c) initSchema(db as any);
+  if (!hasTitles.c) {
+    // schema.sql lives in db/ in the repo; in the esbuild bundle the relative
+    // climb from src/ still reaches it if db/ is shipped (see Dockerfile note).
+    const schemaPath = resolvePath(dirOf(fileURLToPath(import.meta.url)), "../db/schema.sql");
+    db.exec(readFileSync(schemaPath, "utf8"));
+  }
 }
 
 // ── tiny SQL helpers ───────────────────────────────────────────────
@@ -40,26 +57,41 @@ export interface CatalogTitle {
   [k: string]: any;
 }
 
+// Delisted titles INCLUDED (delisted:true) — ops delist/undelist must find
+// them; every public route filters on t.delisted exactly as before.
 export function catalogGet(): { titles: CatalogTitle[] } {
   const rows = all(
     `SELECT t.title_id, t.name, t.blurb, t.price_units, t.creator, t.medium,
        t.arweave_tx, t.storage_mode, t.cover_url, t.published_at,
        t.edition_note, t.edition_published_at, t.delisted_at, t.delist_reason,
-       t.current_edition, u.name AS creator_name
-     FROM titles t LEFT JOIN usernames u ON u.address = t.creator
-     WHERE t.delisted_at IS NULL ORDER BY t.created_at DESC`);
+       t.current_edition, t.payout_address, t.resale_royalty_pct, t.tracks_json,
+       t.created_at,
+       u.name AS creator_name, p.pen_name,
+       e.envelope_path, e.vault_path
+     FROM titles t
+       LEFT JOIN usernames u ON u.address = t.creator
+       LEFT JOIN profiles p ON p.address = t.creator
+       LEFT JOIN editions e ON e.title_id = t.title_id AND e.n = t.current_edition
+     ORDER BY t.created_at DESC`);
   return {
     titles: rows.map((r: any) => ({
       id: r.title_id, title: r.name, blurb: r.blurb ?? undefined,
       priceUsd: r.price_units / 1e6,
-      creatorAddress: r.creator, creatorName: r.creator_name ?? undefined,
-      mediaType: r.medium, arweaveTx: r.arweave_tx ?? undefined,
-      storageMode: r.storage_mode ?? undefined, coverUrl: r.cover_url ?? undefined,
+      creatorAddress: r.creator,
+      creatorName: r.creator_name ?? r.pen_name ?? undefined,
+      mediaType: r.medium, arweaveTx: r.arweave_tx ?? null,
+      storageMode: r.storage_mode ?? null, coverUrl: r.cover_url ?? null,
       publishedAt: r.published_at ?? undefined,
       editionNote: r.edition_note ?? undefined,
       editionPublishedAt: r.edition_published_at ? new Date(r.edition_published_at).toISOString() : undefined,
+      delisted: r.delisted_at != null,
       delistedAt: r.delisted_at ?? undefined, delistReason: r.delist_reason ?? undefined,
       currentEdition: r.current_edition,
+      payoutAddress: r.payout_address ?? undefined,
+      resaleRoyaltyPct: r.resale_royalty_pct ?? 0,
+      tracks: r.tracks_json ? JSON.parse(r.tracks_json) : undefined,
+      envelopePath: r.envelope_path ?? undefined,
+      vaultPath: r.vault_path ?? undefined,
     })),
   };
 }
@@ -69,31 +101,54 @@ export function catalogTitle(id: string): CatalogTitle | undefined {
 }
 
 export function catalogUpsertTitle(t: CatalogTitle, creator: string): void {
+  // FK: titles.creator → profiles. Legacy writers could publish before a
+  // profile existed (creators.json was the allowlist); the DB-era allowlist
+  // IS profiles, so ensure the row (empty profile beats a publish abort).
+  const a = creator.toLowerCase();
+  if (!get(`SELECT 1 AS x FROM profiles WHERE address=?`, a))
+    run(`INSERT INTO profiles (address, pen_name, bio, created_at, updated_at) VALUES (?,?,?,?,?)`,
+      a, null, null, NOW(), NOW());
   run(
     `INSERT INTO titles (title_id, creator, medium, name, blurb, price_units,
        current_edition, payout_address, resale_royalty_pct, cover_url, arweave_tx,
-       storage_mode, edition_note, edition_published_at, delisted_at, delist_reason,
+       storage_mode, tracks_json, edition_note, edition_published_at, delisted_at, delist_reason,
        published_at, edit_allowance, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,3,?,?)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,3,?,?)
      ON CONFLICT(title_id) DO UPDATE SET
-       medium=excluded.medium, name=excluded.name, blurb=excluded.blurb,
+       creator=excluded.creator, medium=excluded.medium, name=excluded.name, blurb=excluded.blurb,
        price_units=excluded.price_units, current_edition=excluded.current_edition,
        payout_address=excluded.payout_address, resale_royalty_pct=excluded.resale_royalty_pct,
        cover_url=excluded.cover_url, arweave_tx=excluded.arweave_tx,
-       storage_mode=excluded.storage_mode, edition_note=excluded.edition_note,
+       storage_mode=excluded.storage_mode, tracks_json=excluded.tracks_json,
+       edition_note=excluded.edition_note,
        edition_published_at=excluded.edition_published_at,
        delisted_at=excluded.delisted_at, delist_reason=excluded.delist_reason,
-       edit_allowance=excluded.edit_allowance, updated_at=excluded.updated_at
+       updated_at=excluded.updated_at
      WHERE titles.title_id = excluded.title_id`,
-    t.id, creator, t.mediaType, t.title, t.blurb ?? null,
+    t.id, a, t.mediaType, t.title, t.blurb ?? null,
     Math.round((t.priceUsd ?? 0) * 1e6), t.currentEdition ?? 1,
-    t.payoutAddress ?? creator, t.resaleRoyaltyPct ?? 0,
+    (t.payoutAddress ?? a).toLowerCase(), t.resaleRoyaltyPct ?? 0,
     t.coverUrl ?? null, t.arweaveTx ?? null, t.storageMode ?? "local",
+    t.tracks ? JSON.stringify(t.tracks) : null,
     t.editionNote ?? null,
     t.editionPublishedAt ? Date.parse(t.editionPublishedAt) : null,
     t.delistedAt ?? null, t.delistReason ?? null,
-    Date.now(), NOW(), NOW(),
+    t.publishedAt ?? NOW(), NOW(), NOW(),
   );
+}
+
+export function titleDelist(id: string, reason: string | null): boolean {
+  const res = db.prepare(
+    `UPDATE titles SET delisted_at=?, delist_reason=? WHERE title_id=? AND delisted_at IS NULL`
+  ).run(NOW(), reason, id) as any;
+  return Number(res.changes ?? 0) > 0;
+}
+
+export function titleUndelist(id: string): boolean {
+  const res = db.prepare(
+    `UPDATE titles SET delisted_at=NULL, delist_reason=NULL WHERE title_id=? AND delisted_at IS NOT NULL`
+  ).run(id) as any;
+  return Number(res.changes ?? 0) > 0;
 }
 
 export function catalogRemove(id: string): void {
@@ -101,27 +156,77 @@ export function catalogRemove(id: string): void {
 }
 
 // ── beta ───────────────────────────────────────────────────────────
-export function betaPending(email: string) {
-  return get(
-    `SELECT email, code_hash, code_salt, code_ts, tries FROM beta_emails
-     WHERE email=? AND verified_at IS NULL`, email.toLowerCase());
+// One row per email carries BOTH states: a pending hashed code (code_hash not
+// null) and/or verified_at. JSON-era pending{} and verified[] merged; a
+// verified email can still receive a rotation code without losing verified_at.
+const BETA_CODE_TTL_MS = 30 * 60 * 1000;
+const BETA_MAX_TRIES = 5;
+
+export function betaCodeIssue(email: string, code: string): void {
+  const e = email.toLowerCase().trim();
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(code, salt, 64).toString("hex");
+  run(`INSERT INTO beta_emails (email, code_hash, code_salt, code_ts, tries, verified_at)
+       VALUES (?,?,?,?,0,NULL)
+       ON CONFLICT(email) DO UPDATE SET code_hash=excluded.code_hash,
+         code_salt=excluded.code_salt, code_ts=excluded.code_ts, tries=0`,
+    e, hash, salt, NOW());
 }
 
 export function betaVerified(email: string): boolean {
   return !!get(`SELECT verified_at FROM beta_emails WHERE email=? AND verified_at IS NOT NULL`,
-    email.toLowerCase());
+    (email ?? "").toLowerCase().trim());
 }
 
-export function betaConsumeCode(email: string, code: string): boolean {
-  const row = betaPending(email);
-  if (!row) return false;
-  const expect = scryptSync(code, row.code_salt, 64).toString("hex");
-  if (expect !== row.code_hash) {
-    run(`UPDATE beta_emails SET tries=tries+1 WHERE email=?`, email.toLowerCase());
-    return false;
-  }
-  run(`UPDATE beta_emails SET verified_at=? WHERE email=?`, NOW(), email.toLowerCase());
+export function betaVerifiedAdd(email: string): boolean {
+  const e = (email ?? "").toLowerCase().trim();
+  db.prepare(
+    `INSERT INTO beta_emails (email, verified_at) VALUES (?,?)
+     ON CONFLICT(email) DO UPDATE SET verified_at=COALESCE(beta_emails.verified_at, excluded.verified_at)`
+  ).run(e, NOW());
   return true;
+}
+
+// Result enum for the consume paths: routes map these to their HTTP shapes.
+export function betaConsumeCode(email: string, code: string): "ok" | "none" | "expired" | "locked" | "wrong" {
+  const e = (email ?? "").toLowerCase().trim();
+  const row = get(`SELECT code_hash, code_salt, code_ts, tries FROM beta_emails WHERE email=?`, e);
+  if (!row?.code_hash) return "none";
+  if (Date.now() - row.code_ts > BETA_CODE_TTL_MS) {
+    run(`UPDATE beta_emails SET code_hash=NULL, code_salt=NULL WHERE email=?`, e);
+    return "expired";
+  }
+  const expect = scryptSync(String(code ?? ""), row.code_salt, 64).toString("hex");
+  if (expect !== row.code_hash) {
+    if (row.tries + 1 >= BETA_MAX_TRIES) {
+      // hard lock: force a fresh code, no brute-forcing
+      run(`UPDATE beta_emails SET code_hash=NULL, code_salt=NULL, tries=? WHERE email=?`, row.tries + 1, e);
+      return "locked";
+    }
+    run(`UPDATE beta_emails SET tries=tries+1 WHERE email=?`, e);
+    return "wrong";
+  }
+  run(`UPDATE beta_emails SET verified_at=COALESCE(verified_at, ?), code_hash=NULL, code_salt=NULL WHERE email=?`,
+    NOW(), e);
+  return "ok";
+}
+
+export function betaPendingDelete(email: string): void {
+  run(`UPDATE beta_emails SET code_hash=NULL, code_salt=NULL WHERE email=?`,
+    (email ?? "").toLowerCase().trim());
+}
+
+export function betaPendingInfo(email: string): { code_ts: number; tries: number } | undefined {
+  const r = get(`SELECT code_ts, tries FROM beta_emails WHERE email=? AND code_hash IS NOT NULL`,
+    (email ?? "").toLowerCase().trim());
+  return r ? { code_ts: r.code_ts, tries: r.tries } : undefined;
+}
+
+export function betaPendingList(): Record<string, { code_ts: number; tries: number }> {
+  const rows = all(`SELECT email, code_ts, tries FROM beta_emails WHERE code_hash IS NOT NULL`);
+  const out: Record<string, any> = {};
+  for (const r of rows) out[r.email] = { code_ts: r.code_ts, tries: r.tries };
+  return out;
 }
 
 // ── accounts/escrow ───────────────────────────────────────────────
@@ -160,6 +265,10 @@ export function profileGet(address: string) {
     address.toLowerCase());
 }
 
+export function profilesList(): { address: string; pen_name: string | null; bio: string | null }[] {
+  return all(`SELECT address, pen_name, bio FROM profiles ORDER BY created_at ASC`);
+}
+
 // ── names ────────────────────────────────────────────────────────
 export function userName(address: string): string | null {
   return get(`SELECT name FROM usernames WHERE address=?`, address.toLowerCase())?.name ?? null;
@@ -174,6 +283,15 @@ export function userNameClaim(address: string, name: string, role?: string): { o
   const taken = get(`SELECT address FROM usernames WHERE name=? COLLATE NOCASE AND address<>?`, nm, a);
   if (taken) return { ok: false, error: "taken by another account" };
   const roleV = ["buyer", "creator", "both"].includes(role ?? "") ? role : null;
+  // FK discipline (round-14 audit): follows.creator → profiles.address, so a
+  // profile row must exist before the account follows anyone. Onboarding's
+  // only profiles-writing hook is the username claim — creating the profile
+  // HERE (success path only) is what keeps first-follow from 500ing on a
+  // fresh account. Empty pen_name: the display name lives in usernames;
+  // profiles is identity infrastructure (allowlist + FK target).
+  if (!get(`SELECT 1 AS x FROM profiles WHERE address=?`, a))
+    run(`INSERT INTO profiles (address, pen_name, bio, created_at, updated_at) VALUES (?,?,?,?,?)`,
+      a, null, null, NOW(), NOW());
   run(`INSERT INTO usernames (address, name, role, claimed_at, updated_at) VALUES (?,?,?,?,?)
        ON CONFLICT(address) DO NOTHING`,
     a, nm, roleV, NOW(), NOW());
@@ -194,18 +312,77 @@ export function followToggle(follower: string, creator: string, label?: string):
   return true;
 }
 
-// ── payments (round 14 part 2a) ──────────────────────────────────
-// The JSON era stored intents as a flat payments.json array; each intent row
-// carries perTitle line items that map to intent_titles. These reads return
-// the JSON-shape objects the route handlers already speak (conversion is
-// call-site-mechanical: read shapes unchanged, writes become store calls).
+// ── payments (round 14 part 2a + 2b read adapter) ────────────────
+// Reads return the JSON-era intent shape every route handler already speaks.
+// NOTE on shapes: id=ref, buyerAddress=buyer, txHash=txid, priceUsd derived
+// from price_usd_listed (stored in CENTS at create; /100 on read — the CSV
+// export divides by 100, matching the live per-title convention).
 
-export function paymentIntentGet(ref: string): any | undefined {
-  return get(`SELECT * FROM intents WHERE ref=?`, ref);
+function intentRowAsJson(r: any, perTitle: any[]): any {
+  return {
+    id: r.ref,
+    titleIds: perTitle.map((p) => p.titleId),
+    collectionId: r.collection_id ?? null,
+    bundlePct: r.bundle_pct ?? 0,
+    title: perTitle.length === 1 ? (perTitle[0].title ?? perTitle[0].titleId)
+      : perTitle.length + " titles",
+    chainId: r.chain_id,
+    usdc: r.usdc,
+    buyerAddress: r.buyer,
+    creatorPayoutAddress: r.creator_payout,
+    feeDestination: r.fee_destination,
+    feeBps: r.fee_bps,
+    creatorAmountUnits: String(r.creator_amount_units),
+    feeAmountUnits: String(r.fee_amount_units),
+    totalUnits: String(r.total_units),
+    priceUsd: r.price_usd_listed != null ? r.price_usd_listed / 100 : undefined,
+    perTitle,
+    status: r.status,
+    createdAt: r.created_at,
+    expiresAt: r.expires_at,
+    txHash: r.txid ?? null,
+    paidUnits: r.paid_units != null ? String(r.paid_units) : null,
+    relayedBy: r.medium === "gasless" ? "gasless" : undefined,
+    medium: r.medium,
+    euConsent: r.eu_consent_version
+      ? { version: r.eu_consent_version, at: r.eu_consent_at ? new Date(r.eu_consent_at).toISOString() : null }
+      : null,
+  };
 }
 
-export function paymentIntentsForBuyer(buyer: string): any[] {
-  return all(`SELECT * FROM intents WHERE buyer=? ORDER BY created_at DESC`, buyer.toLowerCase());
+function loadPerTitles(refs: string[]): Map<string, any[]> {
+  if (!refs.length) return new Map();
+  const qs = refs.map(() => "?").join(",");
+  const rows = all(
+    `SELECT it.ref, it.title_id, it.creator_units, t.name AS title_name, t.creator AS title_creator,
+       t.price_units AS title_price_units
+     FROM intent_titles it LEFT JOIN titles t ON t.title_id = it.title_id
+     WHERE it.ref IN (${qs})`, ...refs);
+  const map = new Map<string, any[]>();
+  for (const r of rows) {
+    const arr = map.get(r.ref) ?? [];
+    arr.push({
+      titleId: r.title_id, title: r.title_name ?? r.title_id,
+      creatorUnits: String(r.creator_units),
+      creatorAddress: r.title_creator ?? null,
+      priceUsd: r.title_price_units != null ? r.title_price_units / 100 : 0,
+    });
+    map.set(r.ref, arr);
+  }
+  return map;
+}
+
+export function paymentIntentGetJson(ref: string): any | undefined {
+  const r = get(`SELECT * FROM intents WHERE ref=?`, ref);
+  if (!r) return undefined;
+  return intentRowAsJson(r, loadPerTitles([ref]).get(ref) ?? []);
+}
+
+// The full ledger, JSON-shaped (earnings + revenue + ops read this).
+export function paymentsLedgerJson(): { v: 1; intents: any[] } {
+  const rows = all(`SELECT * FROM intents ORDER BY created_at DESC`);
+  const per = loadPerTitles(rows.map((r: any) => r.ref));
+  return { v: 1, intents: rows.map((r: any) => intentRowAsJson(r, per.get(r.ref) ?? [])) };
 }
 
 export function paymentIntentCreate(intent: {
@@ -213,6 +390,7 @@ export function paymentIntentCreate(intent: {
   totalUnits: number; creatorPayout: string; feeDestination: string; feeBps: number;
   creatorAmountUnits: number; feeAmountUnits: number; collectionId?: string | null;
   bundlePct?: number | null; expiresAt: number; lineItems: { titleId: string; creatorUnits: number }[];
+  priceUsdListedCents?: number | null; euConsentVersion?: string | null;
 }): void {
   // schema columns (verified): ref, buyer, chain_id, usdc, medium, status, txid,
   // paid_units, collection_id, bundle_pct, creator_payout, fee_destination,
@@ -221,12 +399,16 @@ export function paymentIntentCreate(intent: {
   run(
     `INSERT INTO intents (ref, buyer, chain_id, usdc, medium, status,
        collection_id, bundle_pct, creator_payout, fee_destination, fee_bps,
-       creator_amount_units, fee_amount_units, total_units, created_at, expires_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       creator_amount_units, fee_amount_units, total_units, price_usd_listed,
+       eu_consent_version, eu_consent_at, created_at, expires_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     intent.ref, intent.buyer.toLowerCase(), intent.chainId, intent.usdc,
     intent.medium, "pending", intent.collectionId ?? null, intent.bundlePct ?? null,
     intent.creatorPayout.toLowerCase(), intent.feeDestination.toLowerCase(), intent.feeBps,
     intent.creatorAmountUnits, intent.feeAmountUnits, intent.totalUnits,
+    intent.priceUsdListedCents ?? null,
+    intent.euConsentVersion ?? null,
+    intent.euConsentVersion ? NOW() : null,
     NOW(), intent.expiresAt,
   );
   for (const li of intent.lineItems) {
@@ -235,15 +417,28 @@ export function paymentIntentCreate(intent: {
   }
 }
 
+export function paymentIntentExpire(ref: string): boolean {
+  const res = db.prepare(`UPDATE intents SET status='expired' WHERE ref=? AND status='pending'`).run(ref) as any;
+  return Number(res.changes ?? 0) > 0;
+}
+
 export function paymentIntentMarkPaid(ref: string, txHash: string, paidUnits: number): void {
   run(`UPDATE intents SET status='paid', txid=?, paid_units=?, paid_at=? WHERE ref=?`,
     txHash.toLowerCase(), paidUnits, NOW(), ref);
+}
+
+export function paymentIntentMarkRelayed(ref: string): void {
+  run(`UPDATE intents SET medium='gasless' WHERE ref=?`, ref);
 }
 
 export function paymentIntentExpireStale(): number {
   const res = db.prepare(`UPDATE intents SET status='expired'
     WHERE status='pending' AND expires_at < ?`).run(NOW()) as any;
   return Number(res.changes ?? 0);
+}
+
+export function paymentsCount(): number {
+  return (get(`SELECT count(*) c FROM intents`) as any).c;
 }
 
 // ── deliveries (the entitlement ledger) ──────────────────────
@@ -264,6 +459,10 @@ export function deliveryInsert(buyer: string, titleId: string, edition: number, 
 }
 
 // ── feedback ────────────────────────────────────────────────
+export function feedbackCountRecent(key: string, sinceMs: number): number {
+  return (get(`SELECT count(*) c FROM feedback WHERE key=? AND created_at > ?`, key, sinceMs) as any).c;
+}
+
 export function feedbackAdd(kind: string | null, text: string, from: string | null, throttleKey: string | null): string {
   const id = `fb-${NOW().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
   run(`INSERT INTO feedback (id, kind, body, from_addr, status, key, created_at)
@@ -277,8 +476,9 @@ export function feedbackList(): any[] {
     ORDER BY created_at DESC`);
 }
 
-export function feedbackSetStatus(id: string, status: "resolved" | "dismissed"): void {
-  run(`UPDATE feedback SET status=? WHERE id=?`, status, id);
+export function feedbackSetStatus(id: string, status: "resolved" | "dismissed" | "new"): boolean {
+  const res = db.prepare(`UPDATE feedback SET status=? WHERE id=?`).run(status, id) as any;
+  return Number(res.changes ?? 0) > 0;
 }
 
 // ── dmca & strikes ──────────────────────────────────────────
@@ -319,7 +519,7 @@ export function editionInsert(row: {
   titleId: string; n: number; txid?: string | null; sha256: string; bytes?: number | null;
   note?: string | null; publishedAt: number; envelopePath: string; vaultPath: string;
 }): void {
-  run(`INSERT INTO editions (title_id, n, txid, sha256, bytes, note, published_at,
+  run(`INSERT OR REPLACE INTO editions (title_id, n, txid, sha256, bytes, note, published_at,
        envelope_path, vault_path) VALUES (?,?,?,?,?,?,?,?,?)`,
     row.titleId, row.n, row.txid ?? null, row.sha256, row.bytes ?? null,
     row.note ?? null, row.publishedAt, row.envelopePath, row.vaultPath);
@@ -331,7 +531,7 @@ export function opsOverview(): any {
   const titles = all(`SELECT title_id, name, creator, price_units, current_edition, delisted_at, delist_reason FROM titles`);
   const signups = all(`SELECT email, name, role, status, referred_by, created_at FROM beta_signups ORDER BY created_at DESC`);
   const verified = all(`SELECT email, verified_at FROM beta_emails WHERE verified_at IS NOT NULL`);
-  const pending = all(`SELECT email, code_ts, tries FROM beta_emails WHERE verified_at IS NULL`);
+  const pending = all(`SELECT email, code_ts, tries FROM beta_emails WHERE code_hash IS NOT NULL`);
   const intents = all(`SELECT ref, buyer, status, total_units, created_at, paid_at FROM intents ORDER BY created_at DESC LIMIT 200`);
   return { titles, signups, verified, pending, intents };
 }
@@ -343,6 +543,11 @@ export function signupAdd(email: string, penName: string | null, role: string | 
        VALUES (?,?,?,'pending',?,?)
        ON CONFLICT(email) DO NOTHING`,
     email.toLowerCase(), penName, roleV, referredBy ?? null, NOW());
+}
+
+export function signupGet(email: string): any | undefined {
+  return get(`SELECT email, name, role, status, referred_by, created_at FROM beta_signups WHERE email=?`,
+    email.toLowerCase());
 }
 
 export function signupSetStatus(email: string, status: "pending" | "approved" | "denied"): void {

@@ -20,6 +20,10 @@ COPY services/identity/package.json services/identity/package-lock.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/public ./public
+# Schema bootstrap: a virgin volume needs the DDL; store.ts reads ../db/schema.sql
+# relative to dist/ (verified in the image-geometry rehearsal). Populated volumes
+# come from the migrator and are never re-initialized.
+COPY services/identity/db/schema.sql ./db/schema.sql
 # Seed allowlist: copied to the volume on first boot if missing (operator-maintained)
 COPY services/identity/data/creators.json ./seed/creators.json
 ENV FREHOLD_DATA_DIR=/data NODE_ENV=production

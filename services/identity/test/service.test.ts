@@ -10,14 +10,28 @@ const account = privateKeyToAccount(("0x" + "44".repeat(32)) as `0x${string}`);
 
 // Isolated data dir BEFORE the server import (DATA_ROOT resolves at module
 // load). The test account is the only authorized creator in this sandbox.
+// Cutover: state is seeded through the STORE now (SQLite); catalog.json /
+// creators.json / payments.json / beta.json are dead to the server.
 const TEST_DATA = mkdtempSync(join(tmpdir(), "frehold-test-"));
 process.env.FREHOLD_DATA_DIR = TEST_DATA;
-writeFileSync(join(TEST_DATA, "creators.json"),
-  JSON.stringify([account.address]));
-writeFileSync(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [] }));
 process.env.FREHOLD_PUBLISHER_KEY ??= "0x" + "33".repeat(32); // test-only publisher key
 
 const { app } = (await import("../src/server.js"));
+const store = (await import("../src/store.js"));
+// DB-era allowlist == profiles rows; the byline needs a profile-backed name.
+store.profileUpsert(account.address, "Test Author", "tests things");
+
+// Cutover fixture helper: a catalog row + its e1 edition pointer, mirroring
+// what the real upload path writes (catalogUpsertTitle alone leaves the
+// editions join empty, and the catalog synthesizes vaultPath FROM editions).
+const seedCatalogTitle = (t: any, creator: string) => {
+  store.catalogUpsertTitle(t, creator);
+  store.editionInsert({
+    titleId: t.id, n: 1, txid: null, sha256: "a".repeat(64), bytes: null,
+    note: null, publishedAt: Date.now(),
+    envelopePath: t.envelopePath, vaultPath: t.vaultPath,
+  });
+};
 
 async function req(method: string, path: string, body?: unknown,
   extraHeaders?: Record<string, string>) {
@@ -121,22 +135,22 @@ describe("buy gate", () => {
 
   beforeAll(async () => {
     const { mkdirSync, writeFileSync: wf } = await import("node:fs");
-    for (const [id, price] of [["gate-a", 5], ["gate-b", 7]] as const) {
+    for (const [id, name, price] of [["gate-a", "A", 5], ["gate-b", "B", 7]] as const) {
       const dir = join(TEST_DATA, "titles", id);
       mkdirSync(dir, { recursive: true });
       wf(join(dir, "vault.json"), JSON.stringify({
-        v: 1, title: id, blurb: "b", priceUsd: price, mediaType: "book",
+        v: 1, title: name, blurb: "b", priceUsd: price, mediaType: "book",
         creatorAddress: account.address, payoutAddress: account.address,
         license: {}, contentKeyBase64: "AA==" }));
+      // Store-backed seed (cutover): the row + its edition pointers in one go.
+      seedCatalogTitle({
+        id, title: name, blurb: "b", priceUsd: price, mediaType: "book",
+        creatorAddress: account.address, payoutAddress: account.address,
+        envelopePath: `titles/${id}/envelope.json`,
+        vaultPath: `titles/${id}/vault.json`,
+        arweaveTx: undefined, storageMode: "local",
+      } as any, account.address);
     }
-    wf(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [
-      { id: "gate-a", title: "A", blurb: "b", priceUsd: 5, mediaType: "book",
-        creatorAddress: account.address, payoutAddress: account.address,
-        envelopePath: "titles/gate-a/envelope.json", vaultPath: "titles/gate-a/vault.json" },
-      { id: "gate-b", title: "B", blurb: "b", priceUsd: 7, mediaType: "book",
-        creatorAddress: account.address, payoutAddress: account.address,
-        envelopePath: "titles/gate-b/envelope.json", vaultPath: "titles/gate-b/vault.json" },
-    ] }));
   });
 
   const buySig = async (titles: string[], ref: string) => {
@@ -162,17 +176,21 @@ describe("buy gate", () => {
   // → send USDC → watcher marks paid → purchase wraps).
   let seedPaidIntent: (id: string, titles: string[], ref: string) => Promise<string>;
   const seedPaidIntentImpl = async (id: string, titles: string[], ref: string) => {
-    let p: any;
-    try { p = JSON.parse(readFileSync(join(TEST_DATA, "payments.json"), "utf8")); }
-    catch { p = { v: 1, intents: [] }; }
-    p.intents = p.intents ?? [];
-    p.intents.push({ id, chainId: 137, usdc: "USDC", buyerAddress: buyer.address,
-      creatorPayoutAddress: account.address,
-      titleIds: titles, totalUnits: String(titles.length * 5_000_000),
-      status: "paid", txHash: "0xdeadbeef", paidUnits: "5000000",
-      createdAt: Date.now(), expiresAt: Date.now() + 600_000, feeAmountUnits: "0",
-      paymentRef: ref });
-    writeFileSync(join(TEST_DATA, "payments.json"), JSON.stringify(p));
+    // Store-backed seed (cutover): a real pending intent + paid flip, the
+    // same lifecycle the production watcher drives.
+    store.paymentIntentCreate({
+      ref: id, buyer: buyer.address, chainId: 137, usdc: "USDC", medium: "direct",
+      totalUnits: titles.length * 5_000_000,
+      creatorPayout: account.address, feeDestination: account.address, feeBps: 0,
+      creatorAmountUnits: titles.length * 5_000_000, feeAmountUnits: 0,
+      collectionId: null, bundlePct: null,
+      expiresAt: Date.now() + 600_000,
+      lineItems: titles.map((t: string) => ({ titleId: t, creatorUnits: 5_000_000 })),
+    });
+    // paidUnits must cover totalUnits (schema round-7: no partial payments);
+    // txid must be UNIQUE (round-5: one tx unlocks ONE cart) — derive it.
+    store.paymentIntentMarkPaid(id, "0xdeadbeef" + id.replace(/[^0-9a-z]/gi, ""),
+      titles.length * 5_000_000);
     return ref;
   };
   seedPaidIntent = seedPaidIntentImpl;
@@ -217,20 +235,20 @@ describe("buy gate", () => {
   });
 
   it("rejects a paid intent belonging to a different buyer (403)", async () => {
-    const { writeFileSync: wf2 } = await import("node:fs");
-    let p: any;
-    try { p = JSON.parse(readFileSync(join(TEST_DATA, "payments.json"), "utf8")); }
-    catch { p = { v: 1, intents: [] }; }
-    p.intents = p.intents ?? [];
     // PAID intent for gate-a, but owned by a DIFFERENT buyer wallet.
+    // Store-backed seed (cutover): created + marked paid through the store.
     const stranger2 = privateKeyToAccount(("0x" + "88".repeat(32)) as `0x${string}`);
-    p.intents.push({ id: "pi-other-buyer", chainId: 137, usdc: "USDC",
-      buyerAddress: stranger2.address, creatorPayoutAddress: account.address,
-      titleIds: ["gate-a"], totalUnits: "5000000", status: "paid",
-      txHash: "0xdeadbeef2", paidUnits: "5000000",
-      createdAt: Date.now(), expiresAt: Date.now() + 600_000, feeAmountUnits: "0",
-      paymentRef: "pi-other-buyer" });
-    wf2(join(TEST_DATA, "payments.json"), JSON.stringify(p));
+    store.paymentIntentCreate({
+      ref: "pi-other-buyer", buyer: stranger2.address, chainId: 137,
+      usdc: "USDC", medium: "direct",
+      totalUnits: 5_000_000,
+      creatorPayout: account.address, feeDestination: account.address, feeBps: 0,
+      creatorAmountUnits: 5_000_000, feeAmountUnits: 0,
+      collectionId: null, bundlePct: null,
+      expiresAt: Date.now() + 600_000,
+      lineItems: [{ titleId: "gate-a", creatorUnits: 5_000_000 }],
+    });
+    store.paymentIntentMarkPaid("pi-other-buyer", "0xdeadbeef2", 5_000_000);
     const { sig, msg } = await buySig(["gate-a"], "pi-other-buyer");
     const r = await purchase("gate-a", {
       buyerPublicKeyBase64: keyB64,
@@ -295,12 +313,14 @@ describe("Lane 1 payments", () => {
       mediaType: "book", creatorAddress: account.address,
       payoutAddress: account.address,
       license: {}, contentKeyBase64: "AA==" }));
-    wf(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [{
-      id: "pay-test", title: "Pay Test", blurb: "b", priceUsd: 10,
+    // Store-backed seed (cutover): catalog.json is dead to the server.
+    seedCatalogTitle({
+      id: "pay-test", title: "Pay Test", blurb: "", priceUsd: 10,
       mediaType: "book", creatorAddress: account.address,
       payoutAddress: account.address,
-      envelopePath: "titles/pay-test/envelope.json",
-      vaultPath: "titles/pay-test/vault.json" }] }));
+        envelopePath: "titles/pay-test/envelope.json",
+      vaultPath: "titles/pay-test/vault.json",
+    } as any, account.address);
 
     const r = await req("POST", "/api/payments/intent", {
       titleId: "pay-test", buyerAddress: buyer.address });
@@ -329,11 +349,13 @@ describe("Lane 1 payments", () => {
     wf(join(dir, "vault.json"), JSON.stringify({
       v: 1, title: "No Pay", blurb: "", priceUsd: 5, mediaType: "book",
       creatorAddress: account.address, license: {}, contentKeyBase64: "AA==" }));
-    wf(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [{
+    // Store-backed seed (cutover): catalog.json is dead to the server.
+    seedCatalogTitle({
       id: "nopay", title: "No Pay", blurb: "", priceUsd: 5,
       mediaType: "book", creatorAddress: account.address,
       envelopePath: "titles/nopay/envelope.json",
-      vaultPath: "titles/nopay/vault.json" }]}));
+      vaultPath: "titles/nopay/vault.json",
+    } as any, account.address);
     let r = await req("POST", "/api/payments/intent", {
       titleId: "nopay", buyerAddress: buyer.address });
     expect(r.status).toBe(200); // fallback: creator wallet is the payout
@@ -345,11 +367,16 @@ describe("Lane 1 payments", () => {
     wf(join(dir, "vault.json"), JSON.stringify({
       v: 1, title: "Void", blurb: "", priceUsd: 5, mediaType: "book",
       license: {}, contentKeyBase64: "AA==" }));
-    wf(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [{
+    // Store-backed seed (cutover): a title with NO payout AND NO creator
+    // address anywhere. The store enforces titles.creator NOT NULL (the DB
+    // era's structural guarantee), so a profile-less throwaway creator
+    // address plays the JSON era's "no addresses at all" role.
+    seedCatalogTitle({
       id: "void", title: "Void", blurb: "", priceUsd: 5,
-      mediaType: "book",
+      mediaType: "book", creatorAddress: "0x" + "e".repeat(40),
       envelopePath: "titles/void/envelope.json",
-      vaultPath: "titles/void/vault.json" }]}));
+      vaultPath: "titles/void/vault.json",
+    } as any, "0x" + "e".repeat(40));
     r = await req("POST", "/api/payments/intent", {
       titleId: "void", buyerAddress: buyer.address });
     expect(r.status).toBe(422);
@@ -376,12 +403,14 @@ describe("Lane 1 payments", () => {
       mediaType: "book", creatorAddress: account.address,
       payoutAddress: account.address,
       license: {}, contentKeyBase64: "AA==" }));
-    wf(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [{
+    // Store-backed seed (cutover): catalog.json is dead to the server.
+    seedCatalogTitle({
       id, title: "Gasless Test", blurb: "b", priceUsd: 10,
       mediaType: "book", creatorAddress: account.address,
       payoutAddress: account.address,
       envelopePath: `titles/${id}/envelope.json`,
-      vaultPath: `titles/${id}/vault.json` }] }));
+      vaultPath: `titles/${id}/vault.json`,
+    } as any, account.address);
   }
 
   it("gasless: prepare 503s without a relayer key, and rejects amount mismatches", async () => {
@@ -600,6 +629,9 @@ describe("Lane 1 payments", () => {
 describe("account-synced follows + creator earnings", () => {
   const follower = privateKeyToAccount(("0x" + "66".repeat(32)) as `0x${string}`);
   const target = ("0x" + "77".repeat(20)) as `0x${string}`;
+  // follows.creator FKs to profiles (structural: follow targets are creator
+  // profiles in prod — the store guarantees they exist); mirror that here.
+  store.profileUpsert(target, null, null);
 
   it("stores a signed follow and serves it back", async () => {
     const hr = Math.floor(Date.now() / 3_600_000);
@@ -626,20 +658,19 @@ describe("account-synced follows + creator earnings", () => {
 
   it("serves earnings for the paid creator (sig-gated)", async () => {
     // Seed a PAID intent into the ledger for the creator wallet.
-    const { readFileSync, writeFileSync: wf } = await import("node:fs");
-    const pj = join(TEST_DATA, "payments.json");
-    const p = JSON.parse(readFileSync(pj, "utf8"));
-    p.intents.push({
-      id: "pi_testpaid", titleId: "pay-test", title: "Pay Test",
-      chainId: 137, usdc: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
-      buyerAddress: follower.address,
-      creatorPayoutAddress: account.address,
-      feeDestination: null, feeBps: 0, priceUsd: 10,
-      creatorAmountUnits: "10000000", feeAmountUnits: "0",
-      totalUnits: "10000000", status: "paid",
-      createdAt: Date.now(), expiresAt: Date.now() + 3_600_000,
-      txHash: "0x" + "ab".repeat(32), paidUnits: "10000000" });
-    wf(pj, JSON.stringify(p));
+    // Store-backed seed (cutover): created + marked paid through the store,
+    // same lifecycle the production watcher drives.
+    store.paymentIntentCreate({
+      ref: "pi_testpaid", buyer: follower.address, chainId: 137,
+      usdc: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", medium: "direct",
+      totalUnits: 10_000_000,
+      creatorPayout: account.address, feeDestination: account.address, feeBps: 0,
+      creatorAmountUnits: 10_000_000, feeAmountUnits: 0,
+      collectionId: null, bundlePct: null,
+      expiresAt: Date.now() + 3_600_000,
+      lineItems: [{ titleId: "pay-test", creatorUnits: 10_000_000 }],
+    });
+    store.paymentIntentMarkPaid("pi_testpaid", "0x" + "ab".repeat(32), 10_000_000);
     const day = new Date().toISOString().slice(0, 10);
     const message = `frehold-earnings:v1:${account.address.toLowerCase()}:${day}`;
     const sig = await account.signMessage({ message });
@@ -675,16 +706,20 @@ describe("collections, self-service profile, reprice, analytics", () => {
         creatorAddress: account.address, payoutAddress: account.address,
         license: {}, contentKeyBase64: "AA==" }));
     }
-    wf(join(TEST_DATA, "catalog.json"), JSON.stringify({ titles: [
-      { id: "pay-test", title: "Pay Test", blurb: "", priceUsd: 10,
-        mediaType: "book", creatorAddress: account.address,
-        payoutAddress: account.address,
-        envelopePath: "titles/pay-test/envelope.json",
-        vaultPath: "titles/pay-test/vault.json" },
-      { id: "nopay", title: "No Pay", blurb: "", priceUsd: 5,
-        mediaType: "book", creatorAddress: account.address,
-        envelopePath: "titles/nopay/envelope.json",
-        vaultPath: "titles/nopay/vault.json" }] }));
+    // Store-backed seeds (cutover): catalog.json is dead to the server.
+    seedCatalogTitle({
+      id: "pay-test", title: "Pay Test", blurb: "", priceUsd: 10,
+      mediaType: "book", creatorAddress: account.address,
+      payoutAddress: account.address,
+      envelopePath: "titles/pay-test/envelope.json",
+      vaultPath: "titles/pay-test/vault.json",
+    } as any, account.address);
+    seedCatalogTitle({
+      id: "nopay", title: "No Pay", blurb: "", priceUsd: 5,
+      mediaType: "book", creatorAddress: account.address,
+      envelopePath: "titles/nopay/envelope.json",
+      vaultPath: "titles/nopay/vault.json",
+    } as any, account.address);
   });
 
   it("creator sets display name + tagline (self-service)", async () => {
@@ -759,6 +794,8 @@ describe("collections, self-service profile, reprice, analytics", () => {
 
 // ---- music tracklist + resale royalty survive publish ----
 it("publishes a music title with tracklist and capped royalty", async () => {
+  // DB-era allowlist == profiles rows; the byline needs a profile-backed name.
+  store.profileUpsert(account.address, "Test Author", "tests things");
   const bytes = new Uint8Array([1,2,3]);
   const digestBuf = await crypto.subtle.digest("SHA-256", bytes);
   const digest = "0x" + [...new Uint8Array(digestBuf)]
@@ -793,24 +830,35 @@ it("rejects an unverified email at the escrow gate, then admits it after the cod
   });
   if (r.status === 500) console.log("500 BODY:", JSON.stringify(await r.json().catch(()=>"unreadable"))); expect(r.status).toBe(403);
   expect((await r.json()).betaGate).toBe(true);
-  // request a code
-  r = await app.request("/api/beta/request", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email }),
-  });
+  // request a code — capture it from the operator console channel (codes are
+  // SCRYPT-HASHED at rest since the cutover; beta.json is dead to the server).
+  let capturedCode = "";
+  const origLog = console.log;
+  console.log = (...args: any[]) => {
+    const m = String(args.join(" ")).match(/\[beta\] verification code for tester@example\.com: (\d{6})/);
+    if (m) capturedCode = m[1];
+    origLog(...args);
+  };
+  try {
+    r = await app.request("/api/beta/request", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+  } finally {
+    console.log = origLog;
+  }
   expect(r.status).toBe(200);
+  expect(capturedCode).toMatch(/^\d{6}$/);
   // wrong code -> 401
   r = await app.request("/api/beta/verify", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ email, code: "000000" }),
   });
   expect(r.status).toBe(401);
-  // operator path: the code is legible in the server data dir (console outbox)
-  const betaDb = JSON.parse(readFileSync(join(TEST_DATA, "beta.json"), "utf8"));
-  expect(betaDb.pending[email]).toBeTruthy();
+  // right code (from the operator console channel)
   r = await app.request("/api/beta/verify", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, code: betaDb.pending[email].code }),
+    body: JSON.stringify({ email, code: capturedCode }),
   });
   expect(r.status).toBe(200);
   // verified -> escrow save passes
@@ -846,13 +894,14 @@ describe("creator self-view", () => {
       JSON.stringify({ v: 1, title: "Viewable", mediaType: "book",
         contentKeyBase64: Buffer.from(contentKey).toString("base64"),
         license: { contentHashSha256: "a".repeat(64) } }));
-    const cat = JSON.parse(readFileSync(join(TEST_DATA, "catalog.json"), "utf8"));
-    cat.titles.push({ id: "view-a", title: "Viewable", blurb: "b", priceUsd: 4,
+    // Store-backed seed (cutover): catalog.json is dead to the server.
+    seedCatalogTitle({
+      id: "view-a", title: "Viewable", blurb: "b", priceUsd: 4,
       mediaType: "book", creatorAddress: account.address,
       payoutAddress: account.address,
       envelopePath: "titles/view-a/envelope.json",
-      vaultPath: "titles/view-a/vault.json" });
-    wf(join(TEST_DATA, "catalog.json"), JSON.stringify(cat));
+      vaultPath: "titles/view-a/vault.json",
+    } as any, account.address);
     void seed;
   });
 
@@ -919,19 +968,17 @@ describe("escrow rotation (audit round 4)", () => {
       body: JSON.stringify(body) });
 
   it("create: stores only a HASH of the pin verifier (GET never leaks it)", async () => {
-    // seed verified email
-    let db: any; 
-    const { readFileSync: rf2, writeFileSync: wf2 } = await import("node:fs");
-    try { db = JSON.parse(rf2(join(TEST_DATA, "beta.json"), "utf8")); }
-    catch { db = { v: 1, verified: [], pending: {}, requests: {} }; }
-    db.verified.push(em);
-    wf2(join(TEST_DATA, "beta.json"), JSON.stringify(db));
+    // Seed verified email through the store (beta.json is dead to the server;
+    // codes are SCRYPT-HASHED at rest since the cutover).
+    store.betaVerifiedAdd(em);
     const r = await postEscrow({ email: em, blob: { a: 1 }, checkString: "cs1",
       pinVerifier: verifierA, pinSalt: "salt1" });
     expect(r.status).toBe(200);
-    const row = JSON.parse(rf2(join(TEST_DATA, "escrow", "rotator@example.com.json"), "utf8"));
-    expect(row.pinVerifierHash).toBeTruthy();
-    expect(JSON.stringify(row)).not.toContain(verifierA); // never stored raw
+    // Hash-at-rest check reads the accounts ROW now (escrow/<slug>.json is
+    // dead; accounts.pin_verifier_hash is its DB home).
+    const acc = store.accountGet(em) as any;
+    expect(acc.pin_verifier_hash).toBeTruthy();
+    expect(JSON.stringify(acc)).not.toContain(verifierA); // never stored raw
     const g = await app.request("/api/wallet/escrow/" + em);
     const gj: any = await g.json();
     expect(g.status).toBe(200);

@@ -289,6 +289,9 @@ async function uploadEnvelopeToArweave(envBytes: Uint8Array, _titleId: string): 
 // ---- becomes on-chain queries. Listed titles are public metadata; nothing
 // ---- here is load-bearing — the chain + Arweave are).
 import { readFile as rf } from "node:fs/promises";
+// ---- SQLite store layer (round-14 cutover 2b): every JSON helper below is a
+// ---- thin adapter over store.ts; route bodies keep their shapes.
+import * as store from "./store.js";
 // data-root resolver: operator data (catalog, vaults, envelopes) lives under
 // FREHOLD_DATA_DIR (default: service data/), NOT in src/ — runtime artifacts
 // never belong to source tree. Cargo-culted import.meta.path urls broke both
@@ -296,9 +299,8 @@ import { readFile as rf } from "node:fs/promises";
 import { resolve as resolvePath, relative } from "node:path";
 const DATA_ROOT = resolvePath(process.env.FREHOLD_DATA_DIR ?? new URL("../data/", import.meta.url).pathname);
 
-// Boot bootstrap: fresh volumes start empty; seed the creator allowlist from
-// the image so the operator's listed creators are authorized on first boot.
-// Never overwrites an existing (operator-maintained) volume copy.
+// Boot bootstrap (JSON era): the creator allowlist seed. DEAD after the
+// SQLite cutover — the allowlist is profiles rows, seeded by the migrator.
 (async () => {
   try {
     await rf(resolvePath(DATA_ROOT, "creators.json"), "utf8");
@@ -311,38 +313,15 @@ const DATA_ROOT = resolvePath(process.env.FREHOLD_DATA_DIR ?? new URL("../data/"
   }
 })();
 async function catalog() {
-  try {
-    const cat = JSON.parse(await rf(resolvePath(DATA_ROOT, "catalog.json"), "utf8"));
-    // Backfill creatorAddress from vaults for titles published before the
-    // field entered the catalog (follows need it; vaults always had it).
-    for (const t of cat.titles ?? []) {
-      // publishedAt backfill: legacy rows get 0 ("not new") — a publish-
-      // timestamp retrofit that preserves NEW-publish semantics.
-      if (t.publishedAt === undefined) t.publishedAt = 0;
-      if (t.creatorAddress || !t.vaultPath) continue;
-      try {
-        const v = JSON.parse(await rf(resolvePath(DATA_ROOT, t.vaultPath), "utf8"));
-        t.creatorAddress = v.creatorAddress ?? null;
-      } catch { /* vault unreadable -> leave unset; card hides follow star */ }
-    }
-    // Storefront byline: every card shows "by <pen name>". Names live in
-    // creators.json (set via the profile save endpoint).
-    const meta = new Map<string, { name: string | null; tagline: string | null }>();
-    for (const t of cat.titles ?? []) {
-      if (!t.creatorAddress) continue;
-      let m = meta.get(t.creatorAddress);
-      if (!m) {
-        m = await creatorMeta(t.creatorAddress);
-        meta.set(t.creatorAddress, m);
-      }
-      t.creatorName = m.name ?? null;
-    }
-    return cat;
-  } catch (e) { console.error("catalog read failed:", e?.message, "DATA_ROOT:", DATA_ROOT); return { titles: [] }; }
+  // Store-backed. The vault vaultPath/creatorAddress backfill of the JSON era
+  // is dead code: the migrator ingested vaults, and titles ⋈ current-edition
+  // synthesizes envelopePath/vaultPath from editions (the FS-pointer home).
+  // creatorName resolves from usernames/profiles in the store itself.
+  try { return store.catalogGet(); }
+  catch (e) { console.error("catalog read failed:", (e as Error)?.message, "DATA_ROOT:", DATA_ROOT); return { titles: [] }; }
 }
-async function saveCatalog(cat: any) {
-  await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
-}
+// saveCatalog is GONE: every former caller performs its specific store write
+// (catalogUpsertTitle / titleDelist / titleUndelist). No whole-catalog writes.
 
 // Storefront catalog HIDES delisted titles (commerce-off; buyers' data intact).
 // Public cover image for a title (uploaded by the creator at publish time).
@@ -387,13 +366,12 @@ async function doSearch(qRaw: string) {
     if (!byAddr.has(a) && t.creatorName)
       byAddr.set(a, { address: a, name: t.creatorName, tagline: null, titleCount: 0 });
   }
-  let list: any[] = [];
-  try { list = JSON.parse(await rf(resolvePath(DATA_ROOT, "creators.json"), "utf8")); } catch {}
+  let list: any[] = store.profilesList().map((p) => ({ address: p.address, name: p.pen_name ?? "", tagline: p.bio ?? "" }));
   for (const cr of list) {
-    const addr = (typeof cr === "string" ? cr : cr.address ?? "").toLowerCase();
+    const addr = (cr.address ?? "").toLowerCase();
     if (!addr) continue;
-    const name = typeof cr === "string" ? "" : (cr.name ?? "");
-    const tagline = typeof cr === "string" ? "" : (cr.tagline ?? "");
+    const name = cr.name ?? "";
+    const tagline = cr.tagline ?? "";
     const existing = byAddr.get(addr);
     if (existing) {
       if (tagline) existing.tagline = tagline;
@@ -469,13 +447,10 @@ import { usdcAddress, splitFor, findTransfer, usdcUnits, formatUsdc,
 const PAYMENT_INTENT_TTL_MS = 60 * 60 * 1000; // 1 hour to pay
 const WATCH_CONFIRMATIONS = 5;
 
+// paymentsLedger is now a READ-ONLY JSON-shape adapter over the intents table
+// (savePayments is gone — writes are paymentIntentCreate/MarkPaid/Expire/MarkRelayed).
 async function paymentsLedger(): Promise<any> {
-  try {
-    return JSON.parse(await rf(resolvePath(DATA_ROOT, "payments.json"), "utf8"));
-  } catch { return { v: 1, intents: [] }; }
-}
-async function savePayments(p: any) {
-  await wf(resolvePath(DATA_ROOT, "payments.json"), JSON.stringify(p, null, 2));
+  return store.paymentsLedgerJson();
 }
 
 function feeDestination(): `0x${string}` | null {
@@ -560,7 +535,6 @@ app.post("/api/payments/intent", async (c) => {
     return { titleId: t.id, title: t.title, creatorUnits: units.toString() };
   });
 
-  const p = await paymentsLedger();
   const intent = {
     id, titleIds, collectionId: body.collectionId ?? null, bundlePct,
     title: items.length === 1 ? items[0].title : items.length + " titles",
@@ -581,8 +555,19 @@ app.post("/api/payments/intent", async (c) => {
       ? { version: body.euConsent.version, at: new Date().toISOString() }
       : null,
   };
-  p.intents.push(intent);
-  await savePayments(p);
+  // Persist via the store: perTitle line items become intent_titles rows.
+  store.paymentIntentCreate({
+    ref: id, buyer: buyerAddress, chainId, usdc: intent.usdc, medium: "direct",
+    totalUnits: Number((split.creator + split.fee).toString()),
+    creatorPayout: payout, feeDestination: feeDest ?? payout, feeBps: split.feeBps,
+    creatorAmountUnits: Number(split.creator.toString()),
+    feeAmountUnits: Number(split.fee.toString()),
+    collectionId: intent.collectionId, bundlePct,
+    expiresAt: intent.expiresAt,
+    lineItems: perTitle.map((pt: any) => ({ titleId: pt.titleId, creatorUnits: Number(pt.creatorUnits) })),
+    priceUsdListedCents: Math.round(listPriceUsd * 100),
+    euConsentVersion: body.euConsent?.version ?? null,
+  });
   return c.json({
     id, chainId, usdc: intent.usdc,
     to: intent.creatorPayoutAddress,
@@ -606,7 +591,7 @@ app.get("/api/payments/intent/:id", async (c) => {
   const it = p.intents.find((i: any) => i.id === c.req.param("id"));
   if (!it) return c.json({ error: "no such intent" }, 404);
   if (it.status === "paid") return c.json(it);
-  if (Date.now() > it.expiresAt) { it.status = "expired"; await savePayments(p); return c.json(it); }
+  if (Date.now() > it.expiresAt) { store.paymentIntentExpire(it.id); it.status = "expired"; return c.json(it); }
 
   // Watch: current block back to intent creation (+ a little slack).
   try {
@@ -626,7 +611,7 @@ app.get("/api/payments/intent/:id", async (c) => {
       // 0% interim (no fee dest) or fee sent as second transfer: record
       // faithfully; settlement of the fee carve-out is manual until the
       // payment-contract era encodes it.
-      await savePayments(p);
+      store.paymentIntentMarkPaid(it.id, hit.txHash, Number(hit.valueUnits.toString()));
     }
     return c.json(it);
   } catch (e) {
@@ -710,7 +695,7 @@ app.post("/api/payments/gasless/relay", async (c) => {
       nonce: body.nonce, sig: body.sig,
     });
     it.relayedBy = "gasless"; // ledger records the mode; watcher fills paid
-    await savePayments(p);
+    store.paymentIntentMarkRelayed(it.id);
     return c.json({ txHash });
   } catch (e: any) {
     return c.json({ error: "relay submit failed: " + (e?.message ?? e) }, 502);
@@ -819,18 +804,13 @@ app.post("/api/purchase/:titleId", async (c) => {
 // deterministic from email+PIN (same address on every device); wallet users
 // get their connected address. Writes are signature-gated (personal_sign
 // recovered == :addr). LocalStorage remains a merge-in cache.
-async function followsMap(): Promise<any> {
-  try { return JSON.parse(await rf(resolvePath(DATA_ROOT, "follows.json"), "utf8")); }
-  catch { return { v: 1, accounts: {} }; }
-}
-async function saveFollows(f: any) {
-  await wf(resolvePath(DATA_ROOT, "follows.json"), JSON.stringify(f, null, 2));
-}
+// followsMap/saveFollows are GONE: reads are followsFor, writes are followToggle.
 
 app.get("/api/follows/:addr", async (c) => {
   const addr = c.req.param("addr").toLowerCase();
-  const f = await followsMap();
-  return c.json({ follows: f.accounts?.[addr] ?? {} });
+  const mine: Record<string, string | null> = {};
+  for (const f of store.followsFor(addr)) mine[f.creator] = f.label ?? null;
+  return c.json({ follows: mine });
 });
 
 app.post("/api/follows/:addr", async (c) => {
@@ -853,13 +833,16 @@ app.post("/api/follows/:addr", async (c) => {
   if (recovered.toLowerCase() !== addr)
     return c.json({ error: "signature does not match account" }, 401);
 
-  const f = await followsMap();
-  f.accounts ??= {};
-  const mine = (f.accounts[addr] ?? {}) as Record<string, string | null>;
-  if (action === "follow") mine[follow.toLowerCase()] = name ?? null;
-  else delete mine[follow.toLowerCase()];
-  f.accounts[addr] = mine;
-  await saveFollows(f);
+  // Store: toggle semantics. The route still declares "follow"/"unfollow", but
+  // a repeated follow is idempotent (no-op) and unfollow deletes — matched to
+  // the JSON-era behavior where POST follow set and unfollow deleted.
+  if (action === "unfollow") store.followToggle(addr, follow);
+  else {
+    const existing = store.followsFor(addr).some((f: any) => f.creator === follow.toLowerCase());
+    if (!existing) store.followToggle(addr, follow, name ?? undefined);
+  }
+  const mine: Record<string, string | null> = {};
+  for (const f of store.followsFor(addr)) mine[f.creator] = f.label ?? null;
   return c.json({ ok: true, follows: mine });
 });
 
@@ -1071,14 +1054,7 @@ app.post("/api/creator/profile", async (c) => {
   if (tagline && tagline.length > 200)
     return c.json({ error: "tagline max 200 chars" }, 400);
 
-  const p = resolvePath(DATA_ROOT, "creators.json");
-  let list: any[] = [];
-  try { list = JSON.parse(await rf(p, "utf8")); } catch {}
-  const i = list.findIndex((e: any) =>
-    (typeof e === "string" ? e : e?.address ?? "").toLowerCase() === wallet.toLowerCase());
-  const entry = { address: wallet, name, tagline: tagline ?? null };
-  if (i >= 0) list[i] = entry; else list.push(entry);
-  await wf(p, JSON.stringify(list, null, 2));
+  store.profileUpsert(wallet, name, tagline ?? null);
   return c.json({ ok: true });
 });
 
@@ -1126,7 +1102,7 @@ app.post("/api/creator/update", async (c) => {
     changed.push("cover");
   }
   if (!changed.length) return c.json({ error: "nothing to update" }, 400);
-  await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
+  store.catalogUpsertTitle(t, t.creatorAddress);
   return c.json({ ok: true, titleId, changed });
 });
 
@@ -1144,7 +1120,7 @@ app.post("/api/creator/rename", async (c) => {
   const old = t.title;
   t.title = title;
   t.renamedAt = new Date().toISOString();
-  await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
+  store.catalogUpsertTitle(t, t.creatorAddress);
   return c.json({ ok: true, titleId, from: old, to: title });
 });
 
@@ -1161,7 +1137,7 @@ app.post("/api/creator/reprice", async (c) => {
   if (!t || (t.creatorAddress ?? "").toLowerCase() !== wallet.toLowerCase())
     return c.json({ error: "title not yours" }, 403);
   t.priceUsd = price;
-  await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
+  store.catalogUpsertTitle(t, t.creatorAddress);
   try {
     const vp = resolvePath(DATA_ROOT, t.vaultPath);
     const vault = JSON.parse(await rf(vp, "utf8"));
@@ -1276,13 +1252,10 @@ import { existsSync } from "node:fs";
 const BETA_GATE = process.env.FREHOLD_BETA_GATE !== "0";
 const code6 = () => String(Math.floor(100000 + Math.random() * 900000));
 
-async function betaDb(): Promise<{ verified: string[]; pending: Record<string, any> }> {
-  const p = resolvePath(DATA_ROOT, "beta.json");
-  try { const db = JSON.parse(await rf(p, "utf8")); db.signups ??= {}; return db; }
-  catch { return { verified: [], pending: {}, signups: {} }; }
-}
-const betaSave = (db: any) =>
-  wf(resolvePath(DATA_ROOT, "beta.json"), JSON.stringify(db, null, 2));
+// betaDb/betaSave are GONE. verified[] -> betaVerified(); pending{} ->
+// betaCodeIssue/betaConsumeCode/betaPendingList (SCRYPT-HASHED codes — a
+// security upgrade over the JSON era, which stored raw 6-digit codes);
+// signups{} -> beta_signups via signupAdd/signupGet/signupSetStatus.
 
 // Beta email-flow abuse guards: code requests are rate-limited per email
 // (60s cooldown + hourly/daily ceilings), verification hard-locks after 5
@@ -1318,12 +1291,10 @@ app.post("/api/beta/request", async (c) => {
   const ip = c.req.header("fly-client-ip") ?? c.req.header("x-forwarded-for") ?? "unknown";
   if (!betaReqOk("ip:" + ip) || !betaReqOk("em:" + email.toLowerCase().trim()))
     return c.json({ error: "too many code requests — try again later" }, 429);
-  const db = await betaDb();
-  if (db.verified.includes(email.toLowerCase().trim()))
+  if (store.betaVerified(email))
     return c.json({ ok: true, alreadyVerified: true });
   const code = code6();
-  db.pending[email.toLowerCase().trim()] = { code, ts: Date.now(), tries: 0 };
-  await betaSave(db);
+  store.betaCodeIssue(email, code);
   if (MAIL_TRANSPORT === "operator") {
     console.log(`[beta] verification code for ${email}: ${code}`);
   } else if (MAIL_TRANSPORT === "resend") {
@@ -1339,22 +1310,11 @@ app.post("/api/beta/request", async (c) => {
 
 app.post("/api/beta/verify", async (c) => {
   const { email, code } = await c.req.json<{ email?: string; code?: string }>();
-  const e = (email ?? "").toLowerCase().trim();
-  const db = await betaDb();
-  const rec = db.pending[e];
-  if (!rec) return c.json({ error: "no pending verification for this email" }, 404);
-  if (Date.now() - rec.ts > 30 * 60 * 1000) { delete db.pending[e]; await betaSave(db);
-    return c.json({ error: "code expired, request a new one" }, 410); }
-  rec.tries++;
-  if (rec.code !== String(code ?? "").trim()) {
-    const burned = rec.tries >= 5;
-    if (burned) delete db.pending[e]; // hard lock: force a fresh code, no brute-forcing
-    await betaSave(db);
-    return c.json({ error: burned ? "too many wrong codes — request a new one" : "wrong code" }, burned ? 429 : 401);
-  }
-  delete db.pending[e];
-  if (!db.verified.includes(e)) db.verified.push(e);
-  await betaSave(db);
+  const r = store.betaConsumeCode(email, String(code ?? ""));
+  if (r === "none") return c.json({ error: "no pending verification for this email" }, 404);
+  if (r === "expired") return c.json({ error: "code expired, request a new one" }, 410);
+  if (r === "locked") return c.json({ error: "too many wrong codes — request a new one" }, 429);
+  if (r === "wrong") return c.json({ error: "wrong code" }, 401);
   return c.json({ ok: true });
 });
 
@@ -1374,11 +1334,8 @@ app.post("/api/beta/signup", async (c) => {
   const ip = c.req.header("fly-client-ip") ?? c.req.header("x-forwarded-for") ?? "unknown";
   if (!betaSignupOk(ip))
     return c.json({ error: "too many signups from this connection today" }, 429);
-  const db = await betaDb();
   const refClean = (referrer ?? "").trim().slice(0, 60);
-  db.signups[e] = { penName: penName.trim(), role: roleClean, ts: Date.now(), status: "pending",
-    ...(refClean ? { referredBy: refClean } : {}) };
-  await betaSave(db);
+  store.signupAdd(e, penName.trim(), roleClean || null, refClean || null);
   return c.json({ ok: true });
 });
 
@@ -1387,21 +1344,14 @@ app.get("/api/beta/outbox", async (c) => {
   if (!BETA_OUTBOX_TOKEN) return c.json({ error: "outbox disabled" }, 404);
   if (c.req.header("authorization") !== "Bearer " + BETA_OUTBOX_TOKEN)
     return c.json({ error: "unauthorized" }, 401);
-  const db = await betaDb();
-  return c.json({ pending: db.pending });
+  return c.json({ pending: store.betaPendingList() });
 });
 
 async function betaEmailVerified(email: string): Promise<boolean> {
   if (!BETA_GATE) return true;
-  const db = await betaDb();
-  return db.verified.includes((email ?? "").toLowerCase().trim());
+  return store.betaVerified(email);
 }
 
-
-function escrowPath(email: string) {
-  const slug = email.toLowerCase().trim().replace(/[^a-z0-9@._-]/g, "");
-  return resolvePath(DATA_ROOT, "escrow", slug + ".json");
-}
 
 // Save a wallet blob for an email (create or rotate with pin-verifier proof).
 // AUDIT ROUND 4 (serious): rotation previously "proved" current-PIN knowledge
@@ -1428,26 +1378,22 @@ app.post("/api/wallet/escrow", async (c) => {
     return c.json({ error: "email, blob, checkString required" }, 400);
   if (!pinVerifier || !pinSalt)
     return c.json({ error: "pinVerifier + pinSalt required (PBKDF2(pin, pinSalt), 600k iter, SHA-256, 32B, base64)" }, 422);
-  const p = escrowPath(email);
-  await mkdir(resolvePath(DATA_ROOT, "escrow"), { recursive: true });
-  if (existsSync(p)) {
-    const existing = JSON.parse(await rf(p, "utf8"));
-    if (existing.pinVerifierHash) {
+  const existing = store.accountGet(email);
+  if (existing) {
+    if (existing.pin_verifier_hash) {
       // Modern rows: verifier must hash-match, timing-safe.
       const h = scryptSync(String(pinVerifier), String(pinSalt) + email.toLowerCase(), 64)
         .toString("base64");
-      if (!timingSafeEqualStr(h, existing.pinVerifierHash))
+      if (!timingSafeEqualStr(h, existing.pin_verifier_hash))
         return c.json({ error: "wrong PIN for this wallet" }, 401);
     } else {
       // Legacy row (pre-verifier): one-time email-code proof. If no code yet,
       // issue one (client flow re-POSTs with it) - an attacker who knows only
       // the email cannot pass the beta email gate without the victim's inbox.
       if (!rotationCode) {
-        // Issue a beta email code with the REAL machinery (shared betaDb).
-        const db = await betaDb();
+        // Issue a beta email code with the REAL machinery (hashed in beta_emails).
         const code = code6();
-        db.pending[email.toLowerCase().trim()] = { code, ts: Date.now(), tries: 0 };
-        await betaSave(db);
+        store.betaCodeIssue(email, code);
         if (MAIL_TRANSPORT === "operator")
           console.log(`[beta] rotation verification code for ${email}: ${code}`);
         else if (MAIL_TRANSPORT === "resend")
@@ -1460,22 +1406,10 @@ app.post("/api/wallet/escrow", async (c) => {
         return c.json({ needRotationCode: true, exists: true }, 401);
       }
       {
-        const db = await betaDb();
-        const rec = db.pending[email.toLowerCase().trim()];
-        if (!rec) return c.json({ error: "no pending verification for this email" }, 404);
-        if (Date.now() - rec.ts > 30 * 60 * 1000) {
-          delete db.pending[email.toLowerCase().trim()];
-          await betaSave(db);
-          return c.json({ error: "code expired, request a new one" }, 410);
-        }
-        rec.tries++;
-        if (rec.code !== String(rotationCode).trim()) {
-          if (rec.tries >= 5) { delete db.pending[email.toLowerCase().trim()]; }
-          await betaSave(db);
-          return c.json({ error: "wrong or expired code" }, 401);
-        }
-        delete db.pending[email.toLowerCase().trim()];
-        await betaSave(db);
+        const r = store.betaConsumeCode(email, String(rotationCode ?? ""));
+        if (r === "none") return c.json({ error: "no pending verification for this email" }, 404);
+        if (r === "expired") return c.json({ error: "code expired, request a new one" }, 410);
+        if (r === "locked" || r === "wrong") return c.json({ error: "wrong or expired code" }, 401);
       }
     }
   }
@@ -1483,7 +1417,7 @@ app.post("/api/wallet/escrow", async (c) => {
   // verifier, never in GET responses.
   const pinVerifierHash = scryptSync(String(pinVerifier), String(pinSalt) + email.toLowerCase(), 64)
     .toString("base64");
-  await wf(p, JSON.stringify({ v: 2, email, blob, checkString, pinVerifierHash, pinSalt }, null, 2));
+  store.accountPut(email, JSON.stringify(blob), checkString, pinVerifierHash, pinSalt);
   return c.json({ ok: true });
 }); // — v2 route ends here (old v1 fragment removed)
 
@@ -1513,10 +1447,9 @@ app.get("/api/wallet/escrow/:email", async (c) => {
     if (k.startsWith("escrow-") && Number(k.split("-")[2]) < win - 2) escrowCounts.delete(k);
   if (!(await betaEmailVerified(email)))
     return c.json({ error: "no wallet for this email" }, 404); // uniform 404 — no oracle
-  const p = escrowPath(email);
-  if (!existsSync(p)) return c.json({ error: "no wallet for this email" }, 404);
-  const j = JSON.parse(await rf(p, "utf8"));
-  return c.json({ ok: true, blob: j.blob, checkString: j.checkString });
+  const row = store.accountGet(email);
+  if (!row) return c.json({ error: "no wallet for this email" }, 404);
+  return c.json({ ok: true, blob: JSON.parse(row.blob), checkString: row.check_string });
 });
 const escrowCounts = new Map<string, number>();
 
@@ -1529,11 +1462,10 @@ import { writeFile as wf, mkdir } from "node:fs/promises";
 import { encryptForPublish, sha256Hex, recoverFromSig } from "./creator-crypto.js";
 
 async function creatorsList(): Promise<string[]> {
-  try {
-    const l = JSON.parse(await rf(resolvePath(DATA_ROOT, "creators.json"), "utf8"));
-    // Allowlist entries may be bare addresses (legacy) or {address,name,tagline}.
-    return l.map((e: any) => (typeof e === "string" ? e : e?.address ?? ""));
-  } catch { return []; }
+  // DB-era allowlist == profiles rows (plan phase-1 #6). Seed creators.json is
+  // ignored once the store is live; ops/allowlist writes profileUpsert.
+  try { return store.profilesList().map((p) => p.address); }
+  catch { return []; }
 }
 
 // ---- Usernames (platform-wide display names) ------------------------------
@@ -1541,25 +1473,16 @@ async function creatorsList(): Promise<string[]> {
 // allowlist (isAuthorizedCreator), so mixing buyer names into it would
 // authorize every buyer to publish. names.json is keyed by wallet address,
 // first-write-wins; renames happen only through a future signed flow.
-async function userNameFor(addr: string): Promise<string | null> {
-  try {
-    const n = JSON.parse(await rf(resolvePath(DATA_ROOT, "names.json"), "utf8"));
-    const e = n[(addr ?? "").toLowerCase()];
-    return e?.name ?? null;
-  } catch { return null; }
+function userNameFor(addr: string): string | null {
+  return store.userName(addr ?? "");
 }
 
 async function creatorMeta(addr: string): Promise<{ name: string | null; tagline: string | null }> {
-  try {
-    const l: any[] = JSON.parse(await rf(resolvePath(DATA_ROOT, "creators.json"), "utf8"));
-    const e = l.find((x: any) =>
-      (typeof x === "string" ? x : x?.address ?? "").toLowerCase() === addr.toLowerCase());
-    if (e && typeof e === "object" && (e.name ?? null)) return { name: e.name ?? null, tagline: e.tagline ?? null };
-  } catch {}
-  // Fallback: the usernames store (every account gets a name at onboarding,
-  // creator or not) — bylines and search resolve names for all users.
-  const un = await userNameFor(addr);
-  return { name: un, tagline: null };
+  // profiles row first (pen_name/tagline), then usernames fallback — same
+  // precedence chain as the JSON era (creators.json -> names.json).
+  const p = store.profileGet(addr ?? "");
+  if (p?.pen_name) return { name: p.pen_name, tagline: p.bio ?? null };
+  return { name: userNameFor(addr), tagline: null };
 }
 const isAuthorizedCreator = (addr: string, list: string[]) =>
   list.map((a) => a.toLowerCase()).includes(addr.toLowerCase());
@@ -1778,8 +1701,6 @@ app.post("/api/creator/upload", async (c) => {
     contentKeyBase64: Buffer.from(contentKey).toString("base64"),
     arweaveTx, storageMode }, null, 2));
 
-  const cat = await catalog();
-  cat.titles = cat.titles.filter((t: any) => t.id !== id);
   let coverUrl: string | undefined;
   if (cover && cover.size > 0 && cover.size <= 2_000_000 &&
       /^image\/(png|jpe?g|webp|gif|avif)$/.test(cover.type ?? "")) {
@@ -1789,18 +1710,26 @@ app.post("/api/creator/upload", async (c) => {
     await wf(resolvePath(covDir, `${id}.${ext}`), Buffer.from(await cover.arrayBuffer()));
     coverUrl = `/api/title/${id}/cover`;
   }
-  cat.titles.push({ id, title, blurb, priceUsd, mediaType, creatorAddress, payoutAddress, resaleRoyaltyPct,
+  const catalogTitleRow = {
+    id, title, blurb, priceUsd, mediaType, creatorAddress, payoutAddress, resaleRoyaltyPct,
     ...(mediaType === "music" && tracks.length ? { tracks } : {}),
     ...(coverUrl ? { coverUrl } : {}),
-    envelopePath: `titles/${id}/envelope.json`, vaultPath: `titles/${id}/vault.json`,
     arweaveTx, storageMode,
     // Publish timestamp: NEW publishes only. Edits (creator/update, reprice,
     // rename, edition bump) rewrite fields but never this value — it is the
     // "new from creators you follow" signal. Legacy rows backfilled to 0
     // ("not new") the first time catalog() sees them, so a re-save of an old
     // title can never masquerade as fresh.
-    publishedAt: Date.now() });
-  await wf(resolvePath(DATA_ROOT, "catalog.json"), JSON.stringify(cat, null, 2));
+    publishedAt: Date.now(),
+  };
+  store.catalogUpsertTitle(catalogTitleRow, creatorAddress);
+  // Edition 1: envelope/vault FS pointers live in editions (the catalog row
+  // is synthesized titles ⋈ current-edition at read time).
+  store.editionInsert({
+    titleId: id, n: 1, txid: null, sha256: digest.slice(2).toLowerCase(),
+    bytes: bytes.byteLength, note: null, publishedAt: Date.now(),
+    envelopePath: `titles/${id}/envelope.json`, vaultPath: `titles/${id}/vault.json`,
+  });
   return c.json({ ok: true, id, contentHashSha256: digest,
     arweaveTx, storageMode });
 });
@@ -1881,15 +1810,21 @@ app.post("/api/creator/edition/:titleId", async (c) => {
   // Re-point the listing at the new edition (old paths stay on disk + Arweave
   // for existing buyers; the catalog keeps one row so IDs, follows, receipts
   // and resale history all survive an update).
-  title.envelopePath = `titles/${title.id}/e${nextEd}/envelope.json`;
-  title.vaultPath = `titles/${title.id}/e${nextEd}/vault.json`;
   title.edition = nextEd;
   title.editionNote = note || title.editionNote;
   title.editionPublishedAt = new Date().toISOString();
   if (blurb) title.blurb = blurb;
   const price = Number(priceUsdStr);
   if (priceUsdStr !== "" && !Number.isNaN(price) && price >= 0 && price <= 1000) title.priceUsd = price;
-  await saveCatalog(cat);
+  // New edition = new editions row carrying the FS pointers; the catalog read
+  // joins on current_edition, so the listing re-points itself.
+  store.editionInsert({
+    titleId: title.id, n: nextEd, txid: null, sha256: digest,
+    bytes: bytes.byteLength, note: note || null, publishedAt: Date.now(),
+    envelopePath: `titles/${title.id}/e${nextEd}/envelope.json`,
+    vaultPath: `titles/${title.id}/e${nextEd}/vault.json`,
+  });
+  store.catalogUpsertTitle(title, title.creatorAddress);
   return c.json({ ok: true, id: title.id, edition: nextEd, contentHashSha256: digest });
 });
 
@@ -2306,17 +2241,10 @@ app.post("/api/feedback", async (c) => {
   // Throttle by source (address or IP fallback).
   const ip = c.req.header("fly-client-ip") ?? "unknown";
   const key = fromL || ip;
-  const p = resolvePath(DATA_ROOT, "feedback.json");
-  let db: any;
-  try { db = JSON.parse(await rf(p, "utf8")); } catch { db = { v: 1, reports: [] }; }
-  db.reports ??= [];
   const hourAgo = Date.now() - 3_600_000;
-  const recent = db.reports.filter((r: any) => r.key === key && r.ts > hourAgo).length;
-  if (recent >= 10) return c.json({ error: "too many reports this hour — try again later" }, 429);
-  const id = "fb-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  db.reports.push({ id, kind, text: String(text).slice(0, 2000), from: fromL || null,
-    key, ts: Date.now(), status: "new" });
-  await wf(p, JSON.stringify(db, null, 2));
+  if (store.feedbackCountRecent(key, hourAgo) >= 10)
+    return c.json({ error: "too many reports this hour — try again later" }, 429);
+  const id = store.feedbackAdd(kind ?? null, String(text).slice(0, 2000), fromL || null, key);
   return c.json({ ok: true, id });
 });
 
@@ -2446,23 +2374,18 @@ app.post("/api/user/name", async (c) => {
   const nm = (name ?? "").trim();
   if (!nm || !/^[a-zA-Z0-9 ._\-'()]{1,60}$/.test(nm))
     return c.json({ error: "username: letters/digits/spaces and ._'-(), 1-60 chars" }, 422);
-  const p = resolvePath(DATA_ROOT, "names.json");
-  let db: Record<string, any> = {};
-  try { db = JSON.parse(await rf(p, "utf8")); } catch {}
+  // Store: UNIQUE COLLATE NOCASE on usernames.name closes the race the JSON
+  // read-check-write had (round-13 audit).
   const lower = wallet.toLowerCase();
-  if (db[lower]?.name && db[lower].name !== nm)
-    return c.json({ error: "username already set for this account", name: db[lower].name }, 409);
-  // round-13 audit: a name can't be CLAIMED by a second address either —
-  // case-insensitive. This is what keeps names.json free of duplicates the
-  // migrator would otherwise choke on (checksum contract: JSON rows must
-  // equal DB rows exactly).
-  const takenBy = Object.entries(db).find(([a, rec]: [string, any]) =>
-    a !== lower && rec?.name && rec.name.toLowerCase() === nm.toLowerCase());
-  if (takenBy)
-    return c.json({ error: "username already taken", name: takenBy[1].name }, 409);
-  db[lower] = { name: nm, role: ["buyer", "creator", "both"].includes(role ?? "") ? role : (db[lower]?.role ?? ""), ts: Date.now() };
-  await mkdir(DATA_ROOT, { recursive: true });
-  await wf(p, JSON.stringify(db, null, 2));
+  const mine = store.userName(lower);
+  if (mine && mine !== nm)
+    return c.json({ error: "username already set for this account", name: mine }, 409);
+  const r = store.userNameClaim(lower, nm, role);
+  if (!r.ok) {
+    if (r.error === "already set for this account")
+      return c.json({ error: r.error, name: mine ?? undefined }, 409);
+    return c.json({ error: "username already taken" }, 409);
+  }
   return c.json({ ok: true, name: nm });
 });
 
@@ -2708,9 +2631,10 @@ app.get("/api/ops/overview", async (c) => {
     operatorWallets: OPERATOR_WALLETS,
     treasury: await treasuryWallets(),
     // Beta pipeline: pending signups + verified-email count
-    beta: { signups: Object.entries((await betaDb()).signups ?? {})
-        .map(([email, v]: any) => ({ email, ...v })),
-      verifiedCount: (await betaDb()).verified.length },
+    beta: { signups: store.opsOverview().signups
+        .map((r: any) => ({ email: r.email, penName: r.name, role: r.role,
+          status: r.status, referredBy: r.referred_by, ts: r.created_at })),
+      verifiedCount: store.opsOverview().verified.length },
     feeAddress: fd ?? null,
     feeBalancePol: feeBalWei ? Number(BigInt(feeBalWei) / 10n**12n) / 1e6 : null,
     feeUsdcPolygon: feeUsdcPolyUnits ? Number(BigInt(feeUsdcPolyUnits)) / 1e6 : null,
@@ -2722,7 +2646,7 @@ app.get("/api/ops/overview", async (c) => {
         id: t.id, title: t.title, priceUsd: t.priceUsd,
         delisted: !!t.delisted, creatorAddress: t.creatorAddress })),
     },
-    payments: { count: (payments.intents ?? []).length },
+    payments: { count: store.paymentsCount() },
     generatedAt: new Date().toISOString(),
   });
 });
@@ -2894,23 +2818,18 @@ app.post("/api/ops/signup/approve", async (c) => {
   if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
   const { email } = await c.req.json<{ email?: string }>();
   const e = (email ?? "").toLowerCase().trim();
-  const db = await betaDb();
-  if (!db.signups[e]) return c.json({ error: "no such signup" }, 404);
-  if (!db.verified.includes(e)) db.verified.push(e);
-  db.signups[e].status = "approved";
-  db.signups[e].decidedAt = Date.now();
-  await betaSave(db);
+  const su = store.signupGet(e);
+  if (!su) return c.json({ error: "no such signup" }, 404);
+  store.betaVerifiedAdd(e);
+  store.signupSetStatus(e, "approved");
   return c.json({ ok: true });
 });
 app.post("/api/ops/signup/deny", async (c) => {
   if (!opsGate(c)) return c.json({ error: "operator session required" }, 401);
   const { email } = await c.req.json<{ email?: string }>();
   const e = (email ?? "").toLowerCase().trim();
-  const db = await betaDb();
-  if (!db.signups[e]) return c.json({ error: "no such signup" }, 404);
-  db.signups[e].status = "denied";
-  db.signups[e].decidedAt = Date.now();
-  await betaSave(db);
+  if (!store.signupGet(e)) return c.json({ error: "no such signup" }, 404);
+  store.signupSetStatus(e, "denied");
   return c.json({ ok: true });
 });
 
@@ -2926,28 +2845,18 @@ app.post("/api/ops/allowlist", async (c) => {
   if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))
     return c.json({ error: "invalid email" }, 400);
   if (e) {
-    const db = await betaDb();
-    if (!db.verified.includes(e)) db.verified.push(e);
-    await betaSave(db);
+    store.betaVerifiedAdd(e);
     return c.json({ ok: true, added: "email", email: e });
   }
-  const p = resolvePath(DATA_ROOT, "creators.json");
-  let list: any[] = [];
-  try { list = JSON.parse(await rf(p, "utf8")); } catch {}
-  const norm = (x: any) => (typeof x === "string" ? x : x?.address ?? "").toLowerCase();
-  if (list.some((x) => norm(x) === a))
+  if (store.profileGet(a))
     return c.json({ ok: true, added: "address", address: a, already: true });
-  list.push(a);
-  await wf(p, JSON.stringify(list, null, 2));
+  store.profileUpsert(a, null, null);
   return c.json({ ok: true, added: "address", address: a });
 });
 
 app.get("/api/ops/feedback", async (c) => {
   if (!opsGate(c)) return c.json({ error: "not authorized" }, 401);
-  const p = resolvePath(DATA_ROOT, "feedback.json");
-  let db: any;
-  try { db = JSON.parse(await rf(p, "utf8")); } catch { db = { v: 1, reports: [] }; }
-  return c.json({ reports: (db.reports ?? []).slice(-200).reverse() });
+  return c.json({ reports: store.feedbackList().slice(0, 200) });
 });
 
 app.post("/api/ops/feedback/status", async (c) => {
@@ -2955,13 +2864,8 @@ app.post("/api/ops/feedback/status", async (c) => {
   const { id, status } = await c.req.json<{ id: string; status: string }>();
   if (!["new", "resolved", "dismissed"].includes(status ?? ""))
     return c.json({ error: "bad status" }, 422);
-  const p = resolvePath(DATA_ROOT, "feedback.json");
-  let db: any;
-  try { db = JSON.parse(await rf(p, "utf8")); } catch { db = { v: 1, reports: [] }; }
-  const r = (db.reports ?? []).find((x: any) => x.id === id);
-  if (!r) return c.json({ error: "no such report" }, 404);
-  r.status = status;
-  await wf(p, JSON.stringify(db, null, 2));
+  if (!store.feedbackSetStatus(id, status))
+    return c.json({ error: "no such report" }, 404);
   return c.json({ ok: true });
 });
 
@@ -2978,29 +2882,23 @@ app.post("/api/ops/delist", async (c) => {
   // DMCA mode: archive the notice as evidence + track repeat infringers.
   // §512(c)(3) compliance: keep the notice, record when/why, track strikes.
   if (dmca) {
-    const p = resolvePath(DATA_ROOT, "dmca-notices.json");
-    let db: any;
-    try { db = JSON.parse(await rf(p, "utf8")); } catch { db = { v: 1, notices: [], strikes: {} }; }
-    db.notices.push({
+    store.dmcaAdd({
       id: "dmca-" + Date.now().toString(36),
       titleId,
+      creator: String(t.creatorAddress ?? ""),
       complainantEmail: dmca.complainantEmail ?? null,
-      noticeText: dmca.noticeText ?? null,
-      receivedAt: new Date().toISOString(),
+      noticeText: dmca.noticeText ?? "",
+      receivedAt: Date.now(),
+      counterDeadline: dmca.counterDeadline
+        ? Date.parse(dmca.counterDeadline) || Date.now() + 14 * 86400_000
+        : Date.now() + 14 * 86400_000,
       action: "delisted",
-      counterWindowEnds: dmca.counterDeadline
-        ?? new Date(Date.now() + 14 * 86400_000).toISOString(),
     });
-    const creator = String(t.creatorAddress ?? "").toLowerCase();
-    db.strikes[creator] = (db.strikes[creator] ?? 0) + 1;
-    await wf(p, JSON.stringify(db, null, 2));
+    store.strikeIncrement(String(t.creatorAddress ?? ""));
   }
   if (!t.delisted) {
-    t.delisted = true;
-    t.delistedAt = new Date().toISOString();
-    if (reason) t.delistReason = reason;
-    if (dmca) t.delistReason = "dmca";
-    await saveCatalog(cat);
+    if (reason) store.titleDelist(titleId, reason);
+    else store.titleDelist(titleId, dmca ? "dmca" : null);
   }
   return c.json({ ok: true, titleId, delisted: true,
     doctrine: "Delisted: no longer sellable, search-visible, or listed. Buyers' libraries are permanent and cannot be revoked — that is Frehold's promise." });
@@ -3012,9 +2910,7 @@ app.post("/api/ops/undelist", async (c) => {
   const cat = await catalog();
   const t = cat.titles.find((x: any) => x.id === titleId);
   if (!t) return c.json({ error: "no such title" }, 404);
-  t.delisted = false;
-  delete t.delistedAt; delete t.delistReason;
-  await saveCatalog(cat);
+  store.titleUndelist(titleId);
   return c.json({ ok: true, titleId, delisted: false });
 });
 
