@@ -171,14 +171,19 @@ tx(db, () => {
   const insProfile = db.prepare(
     "INSERT INTO profiles (address, pen_name, bio, created_at, updated_at) VALUES (?,?,?,?,?)");
   const seenProfiles = new Set();
-  const addProfile = (addrRaw) => {
-    const addr = lower(addrRaw);
+  // creators.json entries are MIXED SHAPES: bare address strings AND
+  // objects {address, name, tagline} (the allowlist-with-byline form).
+  // lower(object) stringified to "[object object]" and dropped the byline —
+  // caught on the LIVE cutover (creator search returned nothing).
+  const addProfile = (entry) => {
+    const obj = entry && typeof entry === "object" ? entry : null;
+    const addr = lower(obj ? obj.address : entry);
     if (!addr || seenProfiles.has(addr)) return;
     seenProfiles.add(addr);
     src.profiles.push(addr);
     if (db.prepare("SELECT 1 FROM profiles WHERE address=?").get(addr))
       { bump("profiles", addr, false); return; }
-    insProfile.run(addr, null, null, NOW, NOW);
+    insProfile.run(addr, obj ? S(obj.name) : null, obj ? S(obj.tagline) : null, NOW, NOW);
     bump("profiles", addr, true);
   };
   for (const c of creatorsJson) addProfile(c);
