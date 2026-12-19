@@ -234,6 +234,46 @@ describe("buy gate", () => {
     }
   });
 
+  it("grandfathers a pre-delist paid intent: pay, delist, claim -> 200", async () => {
+    // Audit follow-up 2026-12-19: the grace window must open for buyers whose
+    // intent was created BEFORE the delist moment (delistedAt is epoch-ms —
+    // a Date.parse() regression here made createdAt < NaN always false and
+    // stranded every pre-delist buyer behind the 410).
+    await seedPaidIntent("pi-predelist", ["gate-a"], "pi-predelist");
+    // Delist AFTER the intent was created...
+    store.titleDelist("gate-a", "audit-grace-probe");
+    try {
+      const { sig, msg } = await buySig(["gate-a"], "pi-predelist");
+      const r = await purchase("gate-a", {
+        buyerPublicKeyBase64: keyB64, buyerAddress: buyer.address,
+        sig, msg, paymentRef: "pi-predelist" });
+      expect(r.status).toBe(200); // the money moved while the title was saleable
+      expect(r.json.wrappedContentKey).toBeDefined();
+    } finally {
+      store.titleUndelist("gate-a"); // leave the fixture suite clean
+    }
+  });
+
+  it("still refuses a post-delist intent on a delisted title (410)", async () => {
+    // The intent gate (#2 fix) already refuses these at /api/payments/intent;
+    // this proves the claim route ALSO rejects a somehow-existing post-delist
+    // intent (defense in depth for legacy/exotic refs).
+    store.titleDelist("gate-a", "audit-post-delist-probe");
+    try {
+      // Seed an intent with createdAt AFTER the delist moment.
+      const delistAt = store.catalogGet().titles.find((t: any) => t.id === "gate-a").delistedAt;
+      await new Promise((res) => setTimeout(res, 15));
+      await seedPaidIntent("pi-postdelist", ["gate-a"], "pi-postdelist");
+      const { sig, msg } = await buySig(["gate-a"], "pi-postdelist");
+      const r = await purchase("gate-a", {
+        buyerPublicKeyBase64: keyB64, buyerAddress: buyer.address,
+        sig, msg, paymentRef: "pi-postdelist" });
+      expect(r.status).toBe(410);
+    } finally {
+      store.titleUndelist("gate-a");
+    }
+  });
+
   it("rejects a paid intent belonging to a different buyer (403)", async () => {
     // PAID intent for gate-a, but owned by a DIFFERENT buyer wallet.
     // Store-backed seed (cutover): created + marked paid through the store.

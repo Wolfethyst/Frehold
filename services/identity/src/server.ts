@@ -775,8 +775,16 @@ app.post("/api/purchase/:titleId", async (c) => {
     // window, someone who PAID for a title could lose access to it forever
     // because ops delisted between their payment and their claim.
     const t2 = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
-    const delistAt = t2?.delistedAt ? Date.parse(t2.delistedAt) : Infinity;
-    if (t2?.delisted && !(Number(it.createdAt ?? 0) < delistAt))
+    // delistedAt is an EPOCH-MS NUMBER straight from catalogGet() (titles.
+    // delisted_at is written by NOW() = Date.now(); round-11 one-time-format
+    // rule). Date.parse() stringifies it and yields NaN → createdAt < NaN is
+    // always false → the grace window would never open for ANY pre-delist
+    // buyer. Numeric coercion only (audit follow-up 2026-12-19).
+    const delistAt = t2?.delistedAt != null ? Number(t2.delistedAt) : Infinity;
+    // Millisecond resolution; ties (delist in the same ms as intent creation)
+    // GRANT grace — the buyer saw the title listed when checkout began, and a
+    // 1ms tie is not distinguishable from "paid, then delisted" by anyone.
+    if (t2?.delisted && !(Number(it.createdAt ?? 0) <= delistAt))
       return c.json({ error: "this title is no longer for sale (existing buyers keep their copies — permanently)" }, 410);
   }
   const title = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
