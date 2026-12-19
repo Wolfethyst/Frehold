@@ -494,6 +494,11 @@ app.post("/api/payments/intent", async (c) => {
   for (const tid of titleIds) {
     const t = cat.titles.find((x: any) => x.id === tid);
     if (!t || !t.vaultPath) return c.json({ error: "no such title: " + tid }, 404);
+    // Audit 2026-12-19 #2: catalogGet() now returns delisted rows on purpose,
+    // so the intent route must gate them itself or it happily quotes and
+    // takes USDC for a title the claim route would then refuse.
+    if (t.delisted)
+      return c.json({ error: "this title is no longer for sale (existing buyers keep their copies — permanently)" }, 410);
     items.push(t);
     listPriceUsd += Number(t.priceUsd ?? 0);
   }
@@ -744,6 +749,7 @@ app.post("/api/purchase/:titleId", async (c) => {
   }>();
   const gate = await buyGate(c, buyerAddress, [c.req.param("titleId")], paymentRef ?? "direct", sig ?? "", msg ?? "");
   if (gate) return gate;
+  const cat = await catalog(); // route scope: shared by the delist-grace check and the vault lookup
   // PAYMENT VERIFICATION (audit finding #2): a valid signature alone must NEVER
   // mint a wrapped key. The paymentRef must name an intent that is PAID, the
   // buyer must be that intent's buyer, and this title must be covered by it.
@@ -761,11 +767,18 @@ app.post("/api/purchase/:titleId", async (c) => {
     // same paid intent. Allow gasless-relayed intents equally.
     if (!covered.has(c.req.param("titleId")))
       return c.json({ error: "payment does not cover this title" }, 402);
+    // Audit 2026-12-19 #3: pre-delist paid intents are GRANDFATHERED — the
+    // doctrine is "existing buyers keep their copies, permanently." Boundary
+    // = the title's delist moment: an intent created before it may claim
+    // (its money moved while the title was saleable); newer ones were
+    // already refused at /api/payments/intent (fix #2). Without the grace
+    // window, someone who PAID for a title could lose access to it forever
+    // because ops delisted between their payment and their claim.
+    const t2 = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
+    const delistAt = t2?.delistedAt ? Date.parse(t2.delistedAt) : Infinity;
+    if (t2?.delisted && !(Number(it.createdAt ?? 0) < delistAt))
+      return c.json({ error: "this title is no longer for sale (existing buyers keep their copies — permanently)" }, 410);
   }
-  const cat = await catalog();
-  const t2 = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
-  if (t2?.delisted)
-    return c.json({ error: "this title is no longer for sale (existing buyers keep their copies — permanently)" }, 410);
   const title = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
   if (!title || !title.vaultPath) return c.json({ error: "no such title" }, 404);
   let vault: any;

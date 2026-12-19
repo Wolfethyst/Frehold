@@ -7,7 +7,7 @@
 // titles ⋈ current-edition (envelope/vault FS pointers live in editions).
 
 import { DatabaseSync } from "node:sqlite";
-import { scryptSync, randomBytes } from "node:crypto";
+import { scryptSync, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname as dirOf, resolve as resolvePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -115,7 +115,8 @@ export function catalogUpsertTitle(t: CatalogTitle, creator: string): void {
        published_at, edit_allowance, created_at, updated_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,3,?,?)
      ON CONFLICT(title_id) DO UPDATE SET
-       creator=excluded.creator, medium=excluded.medium, name=excluded.name, blurb=excluded.blurb,
+       creator=titles.creator, -- ownership is IMMUTABLE through the upsert
+       medium=excluded.medium, name=excluded.name, blurb=excluded.blurb,
        price_units=excluded.price_units, current_edition=excluded.current_edition,
        payout_address=excluded.payout_address, resale_royalty_pct=excluded.resale_royalty_pct,
        cover_url=excluded.cover_url, arweave_tx=excluded.arweave_tx,
@@ -196,8 +197,14 @@ export function betaConsumeCode(email: string, code: string): "ok" | "none" | "e
     run(`UPDATE beta_emails SET code_hash=NULL, code_salt=NULL WHERE email=?`, e);
     return "expired";
   }
-  const expect = scryptSync(String(code ?? ""), row.code_salt, 64).toString("hex");
-  if (expect !== row.code_hash) {
+  // Compare in constant time (audit small-item: string !== on hex is the
+  // habit the auditor wants kept; the hash compare is the right granularity —
+  // scrypt output, never the code itself — but equal-length buffer compare
+  // removes the timing channel on the hex digest).
+  const expect = scryptSync(String(code ?? ""), row.code_salt, 64);
+  const stored = Buffer.from(row.code_hash ?? "", "hex");
+  const matched = stored.length === expect.length && timingSafeEqual(expect, stored);
+  if (!matched) {
     if (row.tries + 1 >= BETA_MAX_TRIES) {
       // hard lock: force a fresh code, no brute-forcing
       run(`UPDATE beta_emails SET code_hash=NULL, code_salt=NULL, tries=? WHERE email=?`, row.tries + 1, e);
@@ -365,7 +372,10 @@ function loadPerTitles(refs: string[]): Map<string, any[]> {
       titleId: r.title_id, title: r.title_name ?? r.title_id,
       creatorUnits: String(r.creator_units),
       creatorAddress: r.title_creator ?? null,
-      priceUsd: r.title_price_units != null ? r.title_price_units / 100 : 0,
+      // titles.price_units is µUSDC (6-dec) — /1e6 (audit 2026-12-19: the
+      // /100 here inflated every perTitle line 10,000x; intent-level
+      // price_usd_listed really IS cents, that divide stays as-is).
+      priceUsd: r.title_price_units != null ? r.title_price_units / 1e6 : 0,
     });
     map.set(r.ref, arr);
   }
