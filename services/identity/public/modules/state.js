@@ -53,11 +53,11 @@ export async function ensureIdentitySession(addr) {
   const until = Date.now() + SESSION_MS;
   const msgText = "frehold-session:v1:" + addr.toLowerCase() + ":" + until;
   // Tell the user WHY the wallet is waking up BEFORE the request hangs —
-  // hardware wallets (Tangem) surface the prompt in their own app and the
+  // hardware wallets surface the prompt in their own app and the
   // browser tab can look frozen while it waits.
   try {
     const { msg } = await import("./helpers.js?v={{BUILD_STAMP}}");
-    msg("Signing in: one confirmation in your wallet activates 12 hours of seamless access. Check the Tangem app if prompted…", true);
+    msg("Signing in — approve the request in your wallet to activate 12 hours of seamless access…", true);
   } catch { /* toast unavailable -> still sign */ }
   try {
     const sig = await provider.request({ method: "personal_sign", params: [msgText, addr] });

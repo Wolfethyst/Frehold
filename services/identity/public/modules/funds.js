@@ -144,13 +144,13 @@ export function openTopUpModal(opts = {}) {
       if (!cr.ok) return { error: cj.error ?? "Couldn't start a secure top-up request." };
       const m = cj.msg;
       let sig = null;
-      // External wallets (Tangem/injected): the request is IN THEIR APP
+      // External wallets (hardware/injected): the request is IN THEIR APP
       // right now — say so in the modal before the hang, and give it a
       // hard 60s ceiling so an ignored prompt expires visibly.
       const needsAction = !(state.invisible && state.provider);
       if (needsAction) {
         const banner = document.querySelector("#tu-card-note");
-        if (banner) banner.textContent = "Check your wallet app (Tangem) — a signature request is waiting there now.";
+        if (banner) banner.textContent = "Approve in your wallet — a signature request is waiting there now.";
       }
       sig = await Promise.race([
         state.provider.request({ method: "personal_sign", params: [m, addr] }).catch(() => null),

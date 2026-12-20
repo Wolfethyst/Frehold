@@ -49,13 +49,13 @@ function statusApproveCopy(amountHtml) {
     : "Completing your payment of <b>$" + amountHtml + "</b>…";
 }
 
-// Early-warning banner for external wallets (Tangem/injected): the wallet
+// Early-warning banner for external wallets (hardware/injected): the wallet
 // receives a signature request the instant this panel renders — before the
 // transfer — so surface it in-page rather than leaving it as a silent phone
 // prompt the user was never told to look for.
 function extWalletBanner() {
   if (!walletNeedsUserAction()) return "";
-  return "<div style=\"background:#fff8e1;border:1px solid #e0c46c;border-radius:8px;padding:.6rem .9rem;margin-bottom:.8rem;font-size:.85rem\"><b>Check your Tangem app</b> (phone notifications may be off) — a request is waiting there right now.</div>";
+  return "<div style=\"background:#fff8e1;border:1px solid #e0c46c;border-radius:8px;padding:.6rem .9rem;margin-bottom:.8rem;font-size:.85rem\"><b>Approve in your wallet</b> — the request is waiting there now (on phone apps, check notifications).</div>";
 }
 
 // Price lookups used by the pre-signature funds gate: the chain balance is
@@ -399,7 +399,7 @@ export async function buyCollection(collectionId) {
     const intent = await ir.json();
     const pi0 = await (await fetch(api("/api/payments/intent/" + intent.id))).json();
     // The signature request goes out NOW for external wallets — say so
-    // before firing it, not after (silent Tangem prompt = dead checkout).
+    // before firing it, not after (a silent wallet prompt = dead checkout).
     checkoutStatus(extWalletBanner() + statusSignCopy() +
       "<br><span style=\"font-weight:400;color:var(--soft)\">One signature covers the whole bundle.</span>");
     const { sig, msg: buyMsg } = await buySignature(addr, pi0.titleIds ?? [], intent.id);

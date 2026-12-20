@@ -98,7 +98,7 @@ export async function viewOwn(titleId) {
       // signed "all" here and the route 422'd every cold open with "bad view
       // message", invisible to the user after the 5s toast died. Title-bound
       // it is; the session-proof path remains the "no re-sign every day" door.
-      msg("One quick confirmation opens this work (check the Tangem app if prompted)…", true);
+      msg("One quick confirmation opens this work — approve the request in your wallet…", true);
       const dayWin = Math.floor(Date.now() / 86_400_000);
       vmsg = `frehold-view:v1:${titleId}:${dayWin}`;
       sig = await requestWithTimeout(state.provider, "personal_sign", [vmsg, addr], 60000,
@@ -160,7 +160,7 @@ export async function claimEdition(idx) {
     const sess = await acquireSession(addr);
     let sig = "", payloadMsg = cmsg;
     if (!sess) {
-      msg("Updating your copy — confirm the signature in your wallet (check the Tangem app if prompted)…", true);
+      msg("Updating your copy — approve the request in your wallet…", true);
       sig = await requestWithTimeout(state.provider, "personal_sign", [cmsg, addr], 60000,
         "confirmation");
     }

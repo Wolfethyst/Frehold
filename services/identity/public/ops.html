@@ -51,7 +51,7 @@
   <h1>Frehold Ops</h1>
   <p class="sub" style="margin-bottom:2rem">Operator access only. Sign in with the operator wallet.</p>
   <button onclick="opsSignIn()">Connect wallet &amp; sign in</button>
-  <p style="font-size:.78rem;color:#8f88a3;margin-top:.8rem">Tangem / hardware wallet? <a href="#" onclick="window.__opsForceWC=true;opsSignIn();return false" style="color:#8b78ff">Pair via WalletConnect QR</a></p>
+  <p style="font-size:.78rem;color:#8f88a3;margin-top:.8rem">Hardware wallet? <a href="#" onclick="window.__opsForceWC=true;opsSignIn();return false" style="color:#8b78ff">Pair via WalletConnect QR</a></p>
   <p id="err"></p>
 </div>
 <div id="panel" class="wrap" hidden>
@@ -151,17 +151,17 @@ const API = window.location.hostname === "frehold.fly.dev" ||
   ? "" : "https://frehold.fly.dev";
 let TOKEN = null;
 
-// EIP-6963 multi-wallet discovery: hardware wallets (Tangem extension) and any
+// EIP-6963 multi-wallet discovery: hardware wallet extensions and any
 // injected wallet announce themselves here. Falls back to window.ethereum
-// (covers Tangem's mobile in-app browser and classic injections).
+// (covers hardware wallets' mobile in-app browsers and classic injections).
 const OPS_PROVIDERS = [];
 window.addEventListener("eip6963:announceProvider", (e) => {
   OPS_PROVIDERS.push(e.detail);
 });
 window.dispatchEvent(new Event("eip6963:requestProvider"));
 
-// ---- WalletConnect (hardware wallets like Tangem pair via QR from the
-// mobile app; Tangem has no browser extension). Uses the same relay/project
+// ---- WalletConnect (hardware wallets pair via QR from the
+// mobile app when no extension exists). Uses the same relay/project
 // as the storefront. Provider adapter matches the storefront's wcProvider. ----
 let WC_CLIENT = null, WC_TOPIC = null;
 async function initOpsWC() {
@@ -201,7 +201,7 @@ async function pairWalletConnect() {
     qrBox.style.cssText = "margin-top:1rem;display:flex;flex-direction:column;align-items:center;gap:.4rem";
     err.after(qrBox);
   }
-  qrBox.innerHTML = '<p style="color:#8f88a3;font-size:.82rem">Open the Tangem app (or any WalletConnect wallet) and scan:</p>';
+  qrBox.innerHTML = '<p style="color:#8f88a3;font-size:.82rem">Open your WalletConnect wallet app and scan:</p>';
   const { default: QRCode } = await import("https://esm.sh/qrcode@1.5.4");
   const cv = document.createElement("canvas");
   await QRCode.toCanvas(cv, uri, { width: 220, margin: 1, color: { dark: "#0f0d16", light: "#ffffff" } });
@@ -226,7 +226,7 @@ async function opsSignIn() {
   err.textContent = "";
   try {
     let addr = null, provider = null;
-    // Hardware wallets (Tangem) have no extension: pair via WalletConnect QR.
+    // Hardware wallets without a browser extension: pair via WalletConnect QR.
     // Preference order: injected/EIP-6963 if present, else WC with a clear label.
     const injected = pickProvider();
     const useWC = !injected || (window.__opsForceWC === true);

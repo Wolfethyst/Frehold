@@ -439,7 +439,7 @@ export async function renderAccount() {
       <div class="statcard"><div class="statcard-head">Using an existing wallet?</div>
         <p>Any standard wallet works here: browser extensions, mobile apps, hardware wallets. You're never locked into one.</p></div>
       <div class="statcard"><div class="statcard-head">Switch wallet</div>
-        <p>Want to move to your own wallet — a browser extension, Tangem, or anything else? Your purchases travel with you: they're tied to your Frehold keys, not this wallet. Connecting a new wallet here keeps your library and migrates your account.</p>
+        <p>Want to move to your own wallet — a browser extension, a hardware wallet, or anything else? Your purchases travel with you: they're tied to your Frehold keys, not this wallet. Connecting a new wallet here keeps your library and migrates your account.</p>
         <button class="ghost" id="btn-switch-wallet">Switch to another wallet…</button>
         <p class="hint" id="switch-result" style="display:none"></p>
       </div>
