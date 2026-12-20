@@ -1015,9 +1015,10 @@ function buyerSigCacheGet(wallet: string, challenge: string) {
 // it to the cache. Subsequent reads of the same book verify WITHOUT a prompt;
 // fresh books still need their one-time signature (see /api/read/check).
 app.post("/api/read/blessed", async (c) => {
-  const { challenge, buyerSignature, ownerAddress } = await c.req.json<{
-    challenge: string; buyerSignature: string; ownerAddress: string;
-  }>();
+  const body1 = await c.req.json().catch(() => ({} as any));
+  const { challenge, buyerSignature, ownerAddress } = body1 as {
+    challenge?: string; buyerSignature?: string; ownerAddress?: string;
+  };
   if (!/^0x[0-9a-f]{40}$/.test((ownerAddress ?? "").toLowerCase()))
     return c.json({ error: "valid wallet address required" }, 422);
   if (!/^0x[0-9a-fA-F]{64}$/.test(challenge ?? "") || !buyerSignature)
@@ -1036,9 +1037,10 @@ app.post("/api/read/blessed", async (c) => {
 // Buyer read check: is this receipt's challenge already blessed for this
 // wallet? The reader asks BEFORE prompting; a 200 means open silently.
 app.post("/api/read/check", async (c) => {
-  const { challenge, ownerAddress } = await c.req.json<{
-    challenge: string; ownerAddress: string;
-  }>();
+  const body2 = await c.req.json().catch(() => ({} as any));
+  const { challenge, ownerAddress } = body2 as {
+    challenge?: string; ownerAddress?: string;
+  };
   if (!/^0x[0-9a-f]{40}$/.test((ownerAddress ?? "").toLowerCase()))
     return c.json({ error: "valid wallet address required" }, 422);
   if (!/^0x[0-9a-fA-F]{64}$/.test(challenge ?? ""))
