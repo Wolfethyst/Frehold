@@ -99,6 +99,12 @@ export async function viewOwn(titleId) {
     if (!await V.verifyIntegrity(plaintext, j.license))
       throw new Error("integrity check failed — envelope does not match this work");
     msg("Verified. Opening…", true);
+    // BUGFIX (creator View button): the dashboard's View button renders the
+    // reader into #view-library — but we're standing in the DASHBOARD view,
+    // so the freshly-rendered reader sat inside a hidden section and the
+    // click looked dead. Switch to the library view BEFORE rendering, exactly
+    // what the buy path's surroundings guarantee implicitly.
+    show("library");
     const receipt = { titleId: j.titleId, title: j.title, mediaType: j.mediaType, license: j.license };
     if ((j.mediaType ?? "book") === "music" || j.mediaType === "video") {
       await openMediaPlayer(el, receipt, plaintext);
