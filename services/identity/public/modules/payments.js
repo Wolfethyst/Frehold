@@ -41,7 +41,7 @@ function walletNeedsUserAction() {
 function statusSignCopy() {
   return walletNeedsUserAction()
     ? "<b>Action needed in your wallet:</b><br>Open your wallet and SIGN the purchase authorization."
-    : "Authorizing your purchase securely — no action needed.";
+    : "Authorizing your purchase securely, no action needed.";
 }
 function statusApproveCopy(amountHtml) {
   return walletNeedsUserAction()
@@ -55,7 +55,7 @@ function statusApproveCopy(amountHtml) {
 // prompt the user was never told to look for.
 function extWalletBanner() {
   if (!walletNeedsUserAction()) return "";
-  return "<div style=\"background:#fff8e1;border:1px solid #e0c46c;border-radius:8px;padding:.6rem .9rem;margin-bottom:.8rem;font-size:.85rem\"><b>Approve in your wallet</b> — the request is waiting there now (on phone apps, check notifications).</div>";
+  return "<div style=\"background:#fff8e1;border:1px solid #e0c46c;border-radius:8px;padding:.6rem .9rem;margin-bottom:.8rem;font-size:.85rem\"><b>Approve in your wallet</b>, the request is waiting there now (on phone apps, check notifications).</div>";
 }
 
 // Price lookups used by the pre-signature funds gate: the chain balance is
@@ -177,7 +177,7 @@ export async function checkoutCart() {
     // balance is read fresh from the chain here, not trusted from a pill.
     {
       const funded = await ensureFunds(addr, await cartTotal(ids));
-      if (!funded) { checkoutStatusClose(); msg("Checkout paused — add funds and try again. Your cart is saved."); return; }
+      if (!funded) { checkoutStatusClose(); msg("Checkout paused, add funds and try again. Your cart is saved."); return; }
     }
     // Funds confirmed: NOW ensure library keys (may derive a wallet sig —
     // invisible wallets sign silently; external ones see the derivation
@@ -190,7 +190,7 @@ export async function checkoutCart() {
     // EU consent (blocking): instant-supply waiver before any payment.
     checkoutStatus(extWalletBanner() + "One final confirmation before payment…");
     const euOk = await requireEuConsent();
-    if (!euOk) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
+    if (!euOk) { checkoutStatusClose(); msg("Purchase paused, you can try again anytime."); return; }
     window.__freholdEuConsent = { version: EU_CONSENT_VERSION, at: new Date().toISOString() };
 
     // 1. One intent covering all cart titles.
@@ -253,7 +253,7 @@ export async function checkoutCart() {
     msg("Cart purchased. Receipts are downloading for every work, and they never expire.");
     } else {
       checkoutStatusClose();
-      msg("Partially delivered — the remaining titles can be retried from your cart.");
+      msg("Partially delivered, the remaining titles can be retried from your cart.");
     }
     show("library");
   } catch (e) { checkoutStatusClose(); msg(e.message); }
@@ -273,7 +273,7 @@ export async function buyWithPayment(titleId) {
     {
       const price = await titlePrice(titleId);
       const funded = await ensureFunds(addr, price);
-      if (!funded) { checkoutStatusClose(); msg("Purchase paused — add funds and try again anytime."); return; }
+      if (!funded) { checkoutStatusClose(); msg("Purchase paused, add funds and try again anytime."); return; }
     }
     // Funds confirmed: NOW ensure library keys (may derive a wallet sig —
     // invisible wallets sign silently; external ones see the derivation
@@ -286,7 +286,7 @@ export async function buyWithPayment(titleId) {
     // EU consent (blocking): instant-supply waiver before any payment.
     checkoutStatus(extWalletBanner() + "One final confirmation before payment…");
     const euOk = await requireEuConsent();
-    if (!euOk) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
+    if (!euOk) { checkoutStatusClose(); msg("Purchase paused, you can try again anytime."); return; }
     window.__freholdEuConsent = { version: EU_CONSENT_VERSION, at: new Date().toISOString() };
 
     // 1. Intent: server computes the split and returns pay-to addresses.
@@ -376,7 +376,7 @@ export async function buyCollection(collectionId) {
     {
       const price = await collectionPrice(collectionId);
       const funded = await ensureFunds(addr, price);
-      if (!funded) { checkoutStatusClose(); msg("Purchase paused — add funds and try again anytime."); return; }
+      if (!funded) { checkoutStatusClose(); msg("Purchase paused, add funds and try again anytime."); return; }
     }
     // Funds confirmed: NOW ensure library keys (may derive a wallet sig —
     // invisible wallets sign silently; external ones see the derivation
@@ -389,7 +389,7 @@ export async function buyCollection(collectionId) {
     // EU consent (blocking): instant-supply waiver before any payment.
     checkoutStatus(extWalletBanner() + "One final confirmation before payment…");
     const euOk = await requireEuConsent();
-    if (!euOk) { checkoutStatusClose(); msg("Purchase paused — you can try again anytime."); return; }
+    if (!euOk) { checkoutStatusClose(); msg("Purchase paused, you can try again anytime."); return; }
     window.__freholdEuConsent = { version: EU_CONSENT_VERSION, at: new Date().toISOString() };
     const ir = await fetch(api("/api/payments/intent"), {
       method: "POST", headers: { "content-type": "application/json" },

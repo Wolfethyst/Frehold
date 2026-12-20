@@ -57,7 +57,7 @@ export async function ensureIdentitySession(addr) {
   // browser tab can look frozen while it waits.
   try {
     const { msg } = await import("./helpers.js?v={{BUILD_STAMP}}");
-    msg("Signing in — approve the request in your wallet to activate 12 hours of seamless access…", true);
+    msg("Signing in, approve the request in your wallet…", true);
   } catch { /* toast unavailable -> still sign */ }
   try {
     const sig = await provider.request({ method: "personal_sign", params: [msgText, addr] });

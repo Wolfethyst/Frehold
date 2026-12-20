@@ -284,7 +284,7 @@ export async function emailDoorGo() {
     // instead: a correct short PIN unlocks once, then forces a re-seal
     // under a modern 8+ PIN before continuing (migration, not lockout).
     if (!existing && pin.length < 8) {
-      hint.textContent = "PIN needs at least 8 characters — a memorable phrase works great (it guards your whole account).";
+      hint.textContent = "PIN needs at least 8 characters, a memorable phrase works great (it guards your whole account).";
       return;
     }
     if (existing) {
@@ -298,8 +298,8 @@ export async function emailDoorGo() {
       if (pin.length < 8) {
         let newPin = "";
         while (newPin.length < 8) {
-          newPin = prompt("Your PIN is from before the new security rules. Choose a replacement — at least 8 characters; a memorable phrase works great:") ?? "";
-          if (newPin.length < 8) alert("Needs at least 8 characters. Try again — a phrase like 'correct horse battery' is easier than it sounds.");
+          newPin = prompt("Your PIN is from before the new security rules. Choose a replacement, at least 8 characters; a memorable phrase works great:") ?? "";
+          if (newPin.length < 8) alert("Needs at least 8 characters. Try again, a phrase like 'correct horse battery' is easier than it sounds.");
         }
         hint.textContent = "Re-sealing your wallet with the new PIN…";
         const newBlob = await encryptWithPin(keyObj, newPin);
@@ -452,7 +452,7 @@ export function openOnboarding(opts = {}) {
     const name = bg.querySelector("#ob-name").value.trim();
     const hint = bg.querySelector("#ob-hint");
     if (!picked.buyer && !picked.creator) { hint.textContent = "Pick one to start (you can do both later)."; return; }
-    if (!name || !/^[a-zA-Z0-9 ._\-'()]{1,60}$/.test(name)) { hint.textContent = "Pick a username — letters, digits, spaces and ._'-(), up to 60."; return; }
+    if (!name || !/^[a-zA-Z0-9 ._\-'()]{1,60}$/.test(name)) { hint.textContent = "Pick a username, letters, digits, spaces and ._'-(), up to 60."; return; }
     const role = picked.buyer ? "buyer" : "creator";
     hint.style.color = "var(--soft,#666)"; hint.textContent = "Setting up…";
     try {
@@ -486,7 +486,7 @@ export function openOnboarding(opts = {}) {
       bg.remove();
       msg("Welcome, " + name + "!");
     } catch (e) {
-      hint.style.color = "#b00"; hint.textContent = "Something went wrong — try again.";
+      hint.style.color = "#b00"; hint.textContent = "Something went wrong, try again.";
     }
   };
   setTimeout(() => bg.querySelector("#ob-name").focus(), 50);

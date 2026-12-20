@@ -47,7 +47,7 @@ export async function openReader(el, receipt, plaintext) {
   const totalWords = text.split(/\s+/).length;
 
   el.innerHTML = `
-    <div class="reader-shell" style="background:${t.bg};color:${t.fg}">
+    <div class="reader-shell" style="--r-bg:${t.bg};--r-fg:${t.fg};--r-soft:${t.soft};--r-col:${widthRem / 2}rem;background:${t.bg};color:${t.fg}">
       <div class="readertop" id="reader-chrome">
         <h1 style="margin:0;color:${t.fg};font-size:1.05rem">${esc(receipt.title ?? "Untitled")}</h1>
         <div class="reader-tools" style="color:${t.fg}">
@@ -77,22 +77,30 @@ export async function openReader(el, receipt, plaintext) {
 
   const wordsToMin = (w) => Math.max(1, Math.round(w / 220));
 
+  // Page-level scrolling: the article scrolls WITH the page (like every
+  // major ereader web app). A nested scrollbar inside the shell read as
+  // "strange format" — two scrollbars, thumb confusion, mobile jank.
+  const readSpan = () => Math.max(1, body.offsetHeight - window.innerHeight);
+  const readFrac = () => {
+    const top = body.getBoundingClientRect().top;
+    return Math.min(1, Math.max(0, -top / readSpan()));
+  };
   const syncProgress = () => {
-    const max = body.scrollHeight - body.clientHeight;
-    const frac = max > 0 ? Math.min(1, body.scrollTop / max) : 1;
+    const frac = readFrac();
     fill.style.width = (frac * 100).toFixed(1) + "%";
     const left = Math.round(totalWords * (1 - frac));
-    pctEl.textContent = max <= 0 ? "" :
+    pctEl.textContent =
       Math.round(frac * 100) + "%" + (left > 200 ? " \u00b7 " + wordsToMin(left) + " min left" : "");
     // Fraction-anchored position memory (survives font-size/screen changes)
-    localStorage.setItem(POS_KEY(tid), String(max > 0 ? frac.toFixed(4) : 1));
+    localStorage.setItem(POS_KEY(tid), String(frac.toFixed(4)));
   };
-  body.addEventListener("scroll", throttle(syncProgress, 150));
+  window.addEventListener("scroll", throttle(syncProgress, 150), { passive: true });
+  window.addEventListener("resize", throttle(syncProgress, 200));
 
-  const scrollTo = (top) => body.scrollTo({ top, behavior: "smooth" });
+  const scrollTo = (top) => window.scrollTo({ top, behavior: "smooth" });
   const pageBy = (dir) => {
-    const step = body.clientHeight * 0.92;
-    scrollTo(Math.max(0, Math.min(body.scrollHeight - body.clientHeight, body.scrollTop + dir * step)));
+    const step = window.innerHeight * 0.9;
+    window.scrollBy({ top: dir * step, behavior: "smooth" });
   };
 
   // ---- drawers: contents / bookmarks / settings ----
@@ -119,23 +127,42 @@ export async function openReader(el, receipt, plaintext) {
           : `<div class="rd-empty" style="color:${soft}">No bookmarks yet \u2014 tap the star button while reading to add one at your place.</div>`);
     }
     if (which === "settings") {
-      const themeBtns = Object.entries(THEMES).map(([k, th]) =>
-        `<button class="rd-theme${(prefs.theme ?? "paper") === k ? " rd-on" : ""}" data-theme="${k}" title="${k}"
-           style="background:${th.swatch};border:1px solid ${soft};width:2.1rem;height:2.1rem;border-radius:8px;cursor:pointer"></button>`).join("");
+      // Settings render IN the reading theme (colors invert with night mode),
+      // with big tap targets, live previews, and human names. Values save on
+      // tap; the reader repaints around you without losing your place.
+      const seg = (group, cur, opts) => opts.map(([v, label, style]) =>
+        `<button class="rd-seg${String(cur) === String(v) ? " rd-on" : ""}" data-${group}="${v}"
+          style="${style || ""}">${label}</button>`).join("");
+      const sizeLabel = fontSize <= 16 ? "Small" : fontSize >= 24 ? "Large" : "Medium";
       drawer.innerHTML = `
-        <div class="rd-h">Display</div>
-        <div class="rd-row"><span>Text size</span>
-          <span><button class="ghost" data-act="size-down" style="font:inherit">A\u2212</button>
-          <span style="font-size:${Math.min(fontSize, 20)}px;font-weight:700">&nbsp;${fontSize}&nbsp;</span>
-          <button class="ghost" data-act="size-up" style="font:inherit">A+</button></span></div>
-        <div class="rd-row"><span>Line spacing</span><span>
-          ${[1.5, 1.7, 1.9, 2.1].map(l => `<button class="ghost rd-lh${lineHeight === l ? " rd-on" : ""}" data-lh="${l}" style="font:inherit;font-size:.8rem">${l}</button>`).join("")}</span></div>
-        <div class="rd-row"><span>Page width</span><span>
-          ${[[34, "Narrow"], [42, "Normal"], [52, "Wide"]].map(([w, n]) => `<button class="ghost rd-w${widthRem === w ? " rd-on" : ""}" data-w="${w}" style="font:inherit;font-size:.8rem">${n}</button>`).join("")}</span></div>
-        <div class="rd-row"><span>Typeface</span><span>
-          <button class="ghost rd-font${serif ? " rd-on" : ""}" data-serif="1" style="font:inherit;font-family:Georgia,serif">Serif</button>
-          <button class="ghost rd-font${!serif ? " rd-on" : ""}" data-serif="0" style="font:inherit">Sans</button></span></div>
-        <div class="rd-row"><span>Theme</span><span>${themeBtns}</span></div>`;
+        <div class="rd-h">Reading settings</div>
+        <div class="rd-block">
+          <div class="rd-lab">Text size</div>
+          <div class="rd-segrow">
+            ${seg("act", "", [["size-down", "A\u2212"]])}
+            <span class="rd-val" style="font-size:${Math.min(fontSize, 22)}px">${sizeLabel}</span>
+            ${seg("act", "", [["size-up", "A+"]])}
+          </div>
+        </div>
+        <div class="rd-block">
+          <div class="rd-lab">Line spacing</div>
+          <div class="rd-segrow">${seg("lh", lineHeight, [[1.5, "Tight"], [1.7, "Normal"], [1.9, "Relaxed"], [2.1, "Airy"]])}</div>
+        </div>
+        <div class="rd-block">
+          <div class="rd-lab">Text width</div>
+          <div class="rd-segrow">${seg("w", widthRem, [[34, "Narrow"], [42, "Normal"], [56, "Wide"]])}</div>
+        </div>
+        <div class="rd-block">
+          <div class="rd-lab">Typeface</div>
+          <div class="rd-segrow">${seg("serif", serif ? "1" : "0", [[1, "Serif", "font-family:Georgia,serif"], [0, "Sans-serif"]])}</div>
+        </div>
+        <div class="rd-block">
+          <div class="rd-lab">Color</div>
+          <div class="rd-segrow">${Object.entries(THEMES).map(([k, th]) =>
+            `<button class="rd-theme${(prefs.theme ?? "paper") === k ? " rd-on" : ""}" data-theme="${k}"
+               style="background:${th.bg};color:${th.fg};border:1px solid ${fg === th.fg ? soft : "transparent"}">${k === "night" ? "Night" : k === "sepia" ? "Sepia" : "Paper"}</button>`).join("")}</div>
+        </div>
+        <div class="rd-note" style="color:${soft}">Changes save as you tap.</div>`;
     }
   };
 
@@ -144,10 +171,10 @@ export async function openReader(el, receipt, plaintext) {
   drawer.addEventListener("click", (ev) => {
     const j = ev.target.closest("[data-jump]");
     if (j) { const h = body.querySelector("#" + j.dataset.jump); closeDrawer();
-      scrollTo(h ? h.offsetTop - 12 : 0); return; }
+      scrollTo(h ? window.scrollY + h.getBoundingClientRect().top - 12 : window.scrollY); return; }
     const bj = ev.target.closest("[data-bjump]");
     if (bj) { const b = loadBm()[Number(bj.dataset.bjump)]; closeDrawer();
-      if (b) body.scrollTop = b.frac * (body.scrollHeight - body.clientHeight); return; }
+      if (b) window.scrollTo({ top: body.offsetTop + b.frac * readSpan(), behavior: "smooth" }); return; }
     const bd = ev.target.closest("[data-bdel]");
     if (bd) { const bms = loadBm(); bms.splice(Number(bd.dataset.bdel), 1);
       localStorage.setItem(bmKey, JSON.stringify(bms)); renderDrawer("bookmarks"); return; }
@@ -162,12 +189,12 @@ export async function openReader(el, receipt, plaintext) {
 
   // ---- bookmark the current spot (star button re-used: drawer toggle + long? no — dedicated quick action) ----
   const addBookmarkHere = () => {
-    const max = body.scrollHeight - body.clientHeight;
-    const frac = max > 0 ? body.scrollTop / max : 0;
+    const frac = readFrac();
     // Snippet: nearest paragraph text at viewport top
     const paras = [...body.children];
     let snip = receipt.title ?? "";
-    for (const p of paras) { if (p.offsetTop + p.offsetHeight > body.scrollTop) { snip = p.textContent.trim().slice(0, 80); break; } }
+    const viewBottom = window.scrollY + window.innerHeight * 0.35;
+    for (const p of paras) { if (p.offsetTop + body.offsetTop + p.offsetHeight > viewBottom) { snip = p.textContent.trim().slice(0, 80); break; } }
     const bms = loadBm();
     if (bms.some((b) => Math.abs(b.frac - frac) < 0.002)) return; // already marked
     bms.push({ frac, snippet: snip, at: new Date().toISOString() });
@@ -182,14 +209,19 @@ export async function openReader(el, receipt, plaintext) {
     if (["ArrowUp", "PageUp", "k"].includes(ev.key)) { ev.preventDefault(); pageBy(-1); }
     if (ev.key === "Escape") closeDrawer();
   });
+  // Bookmark shortcut: "b".
+  body.addEventListener("keydown", (ev) => {
+    if (ev.key === "b" && !ev.metaKey && !ev.ctrlKey) addBookmarkHere();
+  });
 
   // ---- tap zones: left/right edges page, center shows bookmarks drawer star? ----
   // Left/right 18% edges = page turn; tap-to-bookmark is the star button.
   body.addEventListener("click", (ev) => {
+    if (ev.target.closest("a, button, img, blockquote, code")) return; // don't page on interactive taps
     const r = body.getBoundingClientRect();
     const x = ev.clientX - r.left;
-    if (x < r.width * 0.18) pageBy(-1);
-    else if (x > r.width * 0.82) pageBy(1);
+    if (x < r.width * 0.15) pageBy(-1);
+    else if (x > r.width * 0.85) pageBy(1);
   });
 
   // toolbar double-duty: star in the title adds a bookmark at current spot
@@ -198,7 +230,7 @@ export async function openReader(el, receipt, plaintext) {
 
   // restore position (fraction-anchored) then paint progress
   if (posFrac !== null) {
-    body.scrollTop = posFrac * (body.scrollHeight - body.clientHeight);
+    window.scrollTo({ top: body.offsetTop + posFrac * readSpan() });
   }
   syncProgress();
   body.focus({ preventScroll: true });
@@ -374,7 +406,7 @@ export async function openMediaPlayer(el, receipt, plaintext) {
         vid.currentTime = savedPos;
         restored = true;
         const note = el.querySelector("#v-resume-note");
-        if (note) note.textContent = "Resumed at " + fmtTime(savedPos) + " — your copy, permanent and offline-playable.";
+        if (note) note.textContent = "Resumed at " + fmtTime(savedPos) + ", your copy, permanent and offline-playable.";
       }
     });
     const save = () => {
@@ -409,7 +441,7 @@ export async function openMediaPlayer(el, receipt, plaintext) {
             <div class="hint">${tracks.length ? tracks.length + " tracks" : "Your copy, permanent and offline-playable"}</div>
           </div>
         </div>
-        <p class="hint" style="margin:.6rem 0 .2rem">Playback keeps going while you browse — controls live in the mini-player.</p>
+        <p class="hint" style="margin:.6rem 0 .2rem">Playback keeps going while you browse, controls live in the mini-player.</p>
         ${tracks.length ? `<div class="tracklist player-tracks" id="playlist">${tracks.map((tr, i) =>
           `<div class="trow" data-i="${i}" data-name="${esc(tr.name)}"><span class="tnum">${i + 1}</span>
            <span class="tname">${esc(tr.name)}</span></div>`).join("")}</div>
@@ -430,7 +462,7 @@ export async function openMediaPlayer(el, receipt, plaintext) {
   root.querySelector("#dock-title").textContent = title;
   root.querySelector("#dock-art").textContent = title.charAt(0);
   const sub = root.querySelector("#dock-sub");
-  sub.textContent = tracks.length ? tracks[0].name : "—";
+  sub.textContent = tracks.length ? tracks[0].name : "";
   root.hidden = false;
 
   const playBtn = root.querySelector('[data-dact="play"]');
@@ -452,7 +484,7 @@ export async function openMediaPlayer(el, receipt, plaintext) {
       audio.currentTime = savedPos;
       resumedNote = true;
       sub.textContent = "Resumed at " + fmtTime(savedPos);
-      setTimeout(() => { if (dock && dock.audio === audio) sub.textContent = tracks[dock.trackIdx]?.name ?? "—"; }, 3500);
+      setTimeout(() => { if (dock && dock.audio === audio) sub.textContent = tracks[dock.trackIdx]?.name ?? ""; }, 3500);
     }
   });
 
@@ -494,7 +526,7 @@ export async function openMediaPlayer(el, receipt, plaintext) {
     rows.forEach((r, k) => r.classList.toggle("playing", k === dock.trackIdx));
     const frac = dock.trackIdx / rows.length;
     audio.currentTime = frac * audio.duration;
-    sub.textContent = "Playing: " + (rows[dock.trackIdx]?.dataset.name ?? "—");
+    sub.textContent = "Playing: " + (rows[dock.trackIdx]?.dataset.name ?? "");
     audio.play().catch(() => {});
   }
   root.querySelector('[data-dact="prev"]').onclick = () => jumpTo((dock?.trackIdx ?? 0) <= 0 ? 0 : dock.trackIdx - 1);

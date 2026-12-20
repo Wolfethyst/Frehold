@@ -102,7 +102,7 @@ export async function backupOwn(titleId) {
     const sess = await acquireSession(addr);
     if (sess) { sig = sess.sig; vmsg = sess.msg; }
     else {
-      msg("Confirm the signature in your wallet — approve the request if it doesn't appear here…", true);
+      msg("Confirm the signature in your wallet, approve the request if it doesn't appear here…", true);
       sig = await requestWithTimeout(state.provider, "personal_sign", [vmsg, addr], 60000,
         "confirmation");
     }
@@ -121,7 +121,7 @@ export async function backupOwn(titleId) {
     a.href = URL.createObjectURL(blob);
     a.download = (j.title ?? titleId).replace(/\W+/g, "-").toLowerCase() + ".frehold-master.json";
     a.click();
-    msg("Master copy downloaded. Keep it safe — your wallet can decrypt it anywhere, even without Frehold.");
+    msg("Master copy downloaded. Keep it safe, your wallet can decrypt it anywhere, even without Frehold.");
   } catch (e) { msg("Backup failed: " + e.message); }
 }
 window.backupOwn = backupOwn;
@@ -154,7 +154,7 @@ export async function updateEditionUI(titleId) {
         form.append("creatorSig", sess.sig);
         form.append("sigMsg", sess.msg);
       } else {
-        msg("Confirm the edition signature in your wallet — approve the request if it doesn't appear here…", true);
+        msg("Confirm the edition signature in your wallet, approve the request if it doesn't appear here…", true);
         sig = await requestWithTimeout(state.provider, "personal_sign", [emsg, addr], 60000,
           "confirmation");
         form.append("creatorSig", sig);

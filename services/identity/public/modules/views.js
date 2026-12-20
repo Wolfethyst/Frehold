@@ -35,7 +35,7 @@ export async function renderCart() {
     el.innerHTML = `<div class="hero"><h1>Cart</h1><p>${items.length} work${items.length===1?"":"s"} · $${total.toFixed(2)} total</p></div>
       ${rows}
       <div style="margin-top:1rem;display:flex;gap:.8rem">
-        <button class="primary" onclick="window.checkoutCart()">Check out (${items.length}) — $${total.toFixed(2)}</button>
+        <button class="primary" onclick="window.checkoutCart()">Check out (${items.length}), $${total.toFixed(2)}</button>
         <button class="ghost" onclick="window.clearCartUI()">Clear cart</button>
       </div>`;
   } catch (e) { el.innerHTML = "<p>Could not load cart: " + escapeHtml(e.message ?? String(e)) + "</p>"; }
@@ -73,7 +73,7 @@ window.restoreLibraryFromArweave = async () => {
 
 window.confirmBuy = async (id, title, price) => {
   const ok = await themedConfirm("Buy \"" + title + "\"?", {
-    body: "$" + price.toFixed(2) + " goes straight to the creator (held as USDC, a digital dollar — 1 USDC = $1). One payment · yours to keep forever. All sales final.",
+    body: "$" + price.toFixed(2) + " goes straight to the creator (held as USDC, a digital dollar, 1 USDC = $1). One payment · yours to keep forever. All sales final.",
     okText: "Buy now", cancelText: "Cancel" });
   if (ok) window.buy(id);
 };
@@ -338,7 +338,7 @@ function titleCard(t) {
             ${t.priceUsd > 0 && !inCart(t.id)
               ? `<button class="ghost" onclick="window.addCart('${t.id}')">Add to cart</button>`
               : t.priceUsd > 0 && inCart(t.id)
-              ? `<button class="ghost" onclick="window.rmCartAnywhere('${t.id}')">In cart ✓ — remove</button>`
+              ? `<button class="ghost" onclick="window.rmCartAnywhere('${t.id}')">In cart ✓, remove</button>`
               : ""}
             <button class="primary" onclick="window.confirmBuy('${t.id}', '${t.title.replace(/'/g, "&#39;").replace(/"/g, "&quot;")}', ${t.priceUsd})">Buy</button>
           </div>
@@ -396,9 +396,9 @@ export async function renderLibrary() {
       <div class="thumb" style="${coverStyle(r.title)}">${initial(r.title)}</div>
       <div class="meta"><b>${escapeHtml(r.title)}</b>
         <span>${r.edition ? `edition ${r.edition} · ` : ""}purchased · yours forever</span>
-        ${newer ? `<span style="color:var(--accent)">⟳ Update available — edition ${editions[r.titleId].n}${editions[r.titleId].note ? ": " + escapeHtml(editions[r.titleId].note) : ""}</span>` : ""}</div>
+        ${newer ? `<span style="color:var(--accent)">⟳ Update available, edition ${editions[r.titleId].n}${editions[r.titleId].note ? ": " + escapeHtml(editions[r.titleId].note) : ""}</span>` : ""}</div>
       <div class="rowbtns">
-        ${newer ? `<button class="ghost" onclick="window.claimEdition(${i})" title="Get the new edition free — you own this work">Update</button>` : ""}
+        ${newer ? `<button class="ghost" onclick="window.claimEdition(${i})" title="Get the new edition free, you own this work">Update</button>` : ""}
         ${newer && !isHidden ? `<button class="ghost" onclick="window.hideOldEdition(${i})" title="Tidy this row until you update">Hide</button>` : ""}
         <button class="ghost" onclick="window.downloadReceipt(${i})">Receipt</button>
         <button class="primary" onclick="window.read(${i})">${({music:"Listen", video:"Watch"}[r.mediaType] ?? "Read")}</button>
@@ -424,7 +424,7 @@ export async function renderAccount() {
   if (!el) return;
   const invisibleEmail = state.invisible ? state.invisible.email : null;
   el.innerHTML = `
-    <p class="sub" style="margin-bottom:1.2rem">Your account follows you: sign in anywhere with the same email and PIN — or the same wallet — and your keys and library regenerate. Your purchases live where no company can reach them.</p>
+    <p class="sub" style="margin-bottom:1.2rem">Your account follows you: sign in anywhere with the same email and PIN, or the same wallet, and your keys and library regenerate. Your purchases live where no company can reach them.</p>
     <div class="acct-grid">
       <div class="statcard"><div class="statcard-head">Signed in as</div>
         <div class="kv" id="acct-wallet">not signed in</div>
@@ -434,12 +434,12 @@ export async function renderAccount() {
         <div class="kv" id="acct-profile">checking chain…</div></div>
       <div class="statcard"><div class="statcard-head">Security</div>
         <p>${SESSION_PROOF && sessionProofValid(state.walletAddr)
-          ? "Identity session active — no signature needed for browsing, reading, follows or creator tools until it expires. Purchases and card top-ups always confirm separately."
-          : "No active identity session — the next action that needs one will ask for a single wallet confirmation (valid 12 hours)."}</p></div>
+          ? "Identity session active, no signature needed for browsing, reading, follows or creator tools until it expires. Purchases and card top-ups always confirm separately."
+          : "No active identity session, the next action that needs one will ask for a single wallet confirmation (valid 12 hours)."}</p></div>
       <div class="statcard"><div class="statcard-head">Using an existing wallet?</div>
         <p>Any standard wallet works here: browser extensions, mobile apps, hardware wallets. You're never locked into one.</p></div>
       <div class="statcard"><div class="statcard-head">Switch wallet</div>
-        <p>Want to move to your own wallet — a browser extension, a hardware wallet, or anything else? Your purchases travel with you: they're tied to your Frehold keys, not this wallet. Connecting a new wallet here keeps your library and migrates your account.</p>
+        <p>Want to move to your own wallet, a browser extension, a hardware wallet, or anything else? Your purchases travel with you: they're tied to your Frehold keys, not this wallet. Connecting a new wallet here keeps your library and migrates your account.</p>
         <button class="ghost" id="btn-switch-wallet">Switch to another wallet…</button>
         <p class="hint" id="switch-result" style="display:none"></p>
       </div>
@@ -455,7 +455,7 @@ export async function renderAccount() {
         <div id="import-status" class="hint" style="margin-top:.6rem"></div>
       </div>
       <div class="statcard"><div class="statcard-head">Restore library from Arweave</div>
-        <p>New device? Your decryption keys regenerate from your wallet signature — and this pulls your purchase list back from the permanent wrapped-key backups recorded with each sale.</p>
+        <p>New device? Your decryption keys regenerate from your wallet signature, and this pulls your purchase list back from the permanent wrapped-key backups recorded with each sale.</p>
         <button class="ghost" style="margin-top:.6rem" onclick="window.restoreLibraryFromArweave()">Restore my purchases…</button>
         <div id="restore-status" class="hint" style="margin-top:.6rem"></div>
       </div>
@@ -467,7 +467,7 @@ export async function renderAccount() {
              <button class="ghost" style="margin-top:.6rem" onclick="window.lockLibrary()">Lock library</button>`}
       </div>
       <div class="statcard"><div class="statcard-head">Creators you follow</div>
-        <p class="sub" style="margin:.3rem 0 .5rem">Following has its own tab now — your creators and their newest work live there.</p>
+        <p class="sub" style="margin:.3rem 0 .5rem">Following has its own tab now, your creators and their newest work live there.</p>
         <button class="ghost" style="font:inherit" onclick="window.show('following')">Open Following</button></div>
     </div>`;
   const sw = el.querySelector("#btn-switch-wallet");
@@ -499,7 +499,7 @@ export async function renderDashboard() {
   const el = document.getElementById("dashboard");
   if (!state.walletAddr) {
     el.innerHTML = `<h1>Creator Studio</h1>
-      <p class="sub">Sign in to use the studio — publishing is invite-only during beta, everything else is yours.</p>
+      <p class="sub">Sign in to use the studio, publishing is invite-only during beta, everything else is yours.</p>
       <button class="primary" style="margin-top:1rem" onclick="window.show('store')">Back to the store</button>`;
     return;
   }
@@ -541,7 +541,7 @@ export async function renderDashboard() {
     <div class="tabpane" id="pane-publish" hidden>
       <div id="pub-beta-gate" style="display:none;border:1px solid var(--border);border-radius:10px;padding:1.2rem 1.4rem;background:var(--surface)">
         <h2 style="font-size:1.05rem;margin:0 0 .4rem">Publishing is invite-only during beta</h2>
-        <p class="sub" style="margin:0 0 .9rem">Your account, settings, library, and follows all work now. To publish your own work, request creator access — we review these daily during beta.</p>
+        <p class="sub" style="margin:0 0 .9rem">Your account, settings, library, and follows all work now. To publish your own work, request creator access, we review these daily during beta.</p>
         <button id="pub-apply-btn" class="primary" style="font:inherit" onclick="window.applyBetaCreator()">Apply for beta publishing</button>
         <span id="pub-apply-note" style="font-size:.78rem;color:var(--soft);margin-left:.6rem"></span>
       </div>
@@ -571,8 +571,8 @@ export async function renderDashboard() {
           <label>Tracklist <span class="opt">(one per line: filename::Track Name)</span></label>
           <textarea id="pub-tracks" rows="4" placeholder="01-intro.mp3::Intro&#10;02-hollow.mp3::Hollow"></textarea>
         </div>
-        <label>Cover image <span class="opt">(optional — shown on your store listing)</span></label>
-        <div id="pub-coverbox">No cover chosen — your work gets a generated gradient. Click to pick an image.</div>
+        <label>Cover image <span class="opt">(optional, shown on your store listing)</span></label>
+        <div id="pub-coverbox">No cover chosen, your work gets a generated gradient. Click to pick an image.</div>
         <input type="file" id="pub-cover" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" style="display:none">
 
         <div id="pub-feebox" style="border:1px solid var(--border);border-radius:10px;padding:.8rem 1rem;margin:.4rem 0;background:var(--wash);font-size:.9rem">
@@ -592,7 +592,7 @@ export async function renderDashboard() {
         <span id="pub-status" style="font-size:.82rem;color:var(--soft)"></span>
       </div>
       <div id="pub-preview" hidden>
-        <h3 style="font-size:.95rem;margin:1.2rem 0 .4rem">Preview — exactly what buyers will see</h3>
+        <h3 style="font-size:.95rem;margin:1.2rem 0 .4rem">Preview, exactly what buyers will see</h3>
         <p class="hint" style="margin-bottom:.8rem">Rendered by the same markdown engine as the viewer: headings, bold/italic, lists, quotes, scene breaks (<code>---</code>). <code>[[Wikilinks]]</code> show as plain text. Edit the paragraphs below and the preview updates live.</p>
         <textarea id="pub-preview-edit" spellcheck="false"
           style="width:100%;min-height:12rem;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;padding:.7rem;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--ink);resize:vertical"></textarea>
@@ -636,25 +636,25 @@ export async function renderDashboard() {
     <div class="tabpane" id="pane-taxes" hidden>
       <div class="dash-form">
         <div class="dash-title-row"><h2 style="font-size:1.05rem;margin:0">Taxes &amp; your earnings</h2></div>
-        <p class="sub" style="margin-bottom:.9rem">You get paid in USDC. In most countries that changes how earnings are taxed compared with bank deposits. Here's what we can honestly tell you — and what only a professional can.</p>
+        <p class="sub" style="margin-bottom:.9rem">You get paid in USDC. In most countries that changes how earnings are taxed compared with bank deposits. Here's what we can honestly tell you, and what only a professional can.</p>
 
         <label>The honest summary</label>
-        <p class="sub" style="line-height:1.5">USDC is a stablecoin — its dollar value barely moves — but tax authorities generally treat it as <b>property, not currency</b>. Selling your work for USDC can be a taxable event in itself (you received property worth the sale price), and <i>spending or converting</i> USDC later (to dollars, to another token, on a card) can be a second one, with gain or loss measured from when you received it. For a stablecoin that's usually pennies of difference — but it's paperwork.</p>
+        <p class="sub" style="line-height:1.5">USDC is a stablecoin, its dollar value barely moves, but tax authorities generally treat it as <b>property, not currency</b>. Selling your work for USDC can be a taxable event in itself (you received property worth the sale price), and <i>spending or converting</i> USDC later (to dollars, to another token, on a card) can be a second one, with gain or loss measured from when you received it. For a stablecoin that's usually pennies of difference, but it's paperwork.</p>
 
         <label style="margin-top:1rem">What this means in practice (US example)</label>
-        <p class="sub" style="line-height:1.5">A $10 sale is generally ~$10 of ordinary income at the moment you're paid in USDC. If you hold the USDC for a year and it drifts to $10.02, cashing out may produce a ~$0.02 capital gain. Track: (1) date received, (2) USDC amount, (3) dollar value at receipt — your <a href="#" onclick="return false" id="tax-ledger-link">earnings ledger</a> records all three. Tools like CoinTracker, Koinly or TokTax ingest those records directly.</p>
+        <p class="sub" style="line-height:1.5">A $10 sale is generally ~$10 of ordinary income at the moment you're paid in USDC. If you hold the USDC for a year and it drifts to $10.02, cashing out may produce a ~$0.02 capital gain. Track: (1) date received, (2) USDC amount, (3) dollar value at receipt, your <a href="#" onclick="return false" id="tax-ledger-link">earnings ledger</a> records all three. Tools like CoinTracker, Koinly or TokTax ingest those records directly.</p>
 
         <label style="margin-top:1rem">What Frehold does &amp; doesn't do</label>
         <p class="sub" style="line-height:1.5">
-          &#10003;&nbsp; Every payout is recorded permanently, with timestamps and amounts, in your earnings ledger — exportable.<br>
-          &#10003;&nbsp; Payments go straight from buyer to you. Frehold never holds your money (and takes its fee at the moment of sale), so there's no platform 1099-K position to worry about from us — the chain is your record.<br>
+          &#10003;&nbsp; Every payout is recorded permanently, with timestamps and amounts, in your earnings ledger, exportable.<br>
+          &#10003;&nbsp; Payments go straight from buyer to you. Frehold never holds your money (and takes its fee at the moment of sale), so there's no platform 1099-K position to worry about from us, the chain is your record.<br>
           &#10007;&nbsp; We are not tax advisors. This is general information, not advice. Rules vary by country, change often, and stablecoin-specific guidance is actively evolving — hopefully toward simplicity. For anything material, talk to an accountant who has seen crypto before.
         </p>
 
         <label style="margin-top:1rem">Keeping clean records (the 10-minute habit)</label>
-        <p class="sub" style="line-height:1.5">Once a month: export your earnings ledger (Royalties tab), note the USDC price that day (for stablecoins, the dollar value you received is the anchor number), save both. That's the entire burden. At year-end, hand the file to your accountant or upload it to a crypto tax tool. Because your earnings are on-chain, <b>you can always reconstruct history even if you lose your local files</b> — permanence is good bookkeeping.</p>
+        <p class="sub" style="line-height:1.5">Once a month: export your earnings ledger (Royalties tab), note the USDC price that day (for stablecoins, the dollar value you received is the anchor number), save both. That's the entire burden. At year-end, hand the file to your accountant or upload it to a crypto tax tool. Because your earnings are on-chain, <b>you can always reconstruct history even if you lose your local files</b>, permanence is good bookkeeping.</p>
         <div class="statcard"><div class="statcard-head">Revenue records (CSV)</div>
-          <p class="hint" style="margin-bottom:.6rem">Every completed sale — date, work, gross, platform fee, net, and the on-chain transaction. Downloadable for your accountant or any crypto tax tool. Records come straight from the payment ledger; nothing is estimated.</p>
+          <p class="hint" style="margin-bottom:.6rem">Every completed sale, date, work, gross, platform fee, net, and the on-chain transaction. Downloadable for your accountant or any crypto tax tool. Records come straight from the payment ledger; nothing is estimated.</p>
           <button class="ghost" onclick="window.exportRevenue()">Download revenue CSV</button>
         </div>
       </div>
@@ -707,8 +707,8 @@ export async function renderDashboard() {
     coverbox.classList.toggle("has", !!f);
     if (f) {
       const url = URL.createObjectURL(f);
-      coverbox.innerHTML = `<img src="${url}" alt="cover preview" style="max-height:56px;max-width:100%;border-radius:6px"> <b>${escapeHtml(f.name)}</b> <small>(${(f.size/1024).toFixed(0)} KB — click to change)</small>`;
-    } else coverbox.textContent = "No cover chosen — your work gets a generated gradient. Click to pick an image.";
+      coverbox.innerHTML = `<img src="${url}" alt="cover preview" style="max-height:56px;max-width:100%;border-radius:6px"> <b>${escapeHtml(f.name)}</b> <small>(${(f.size/1024).toFixed(0)} KB, click to change)</small>`;
+    } else coverbox.textContent = "No cover chosen, your work gets a generated gradient. Click to pick an image.";
   };
   coverbox.onclick = () => coverInput.click();
   coverbox.ondragover = (e) => { e.preventDefault(); coverbox.classList.add("drag"); };
@@ -717,12 +717,12 @@ export async function renderDashboard() {
     e.preventDefault(); coverbox.classList.remove("drag");
     const f = e.dataTransfer.files[0] ?? null;
     if (!f) return;
-    if (f.size > 2_000_000) { msg("Cover too large — 2 MB max."); return; }
+    if (f.size > 2_000_000) { msg("Cover too large, 2 MB max."); return; }
     window.PENDING_COVER = f; syncCoverbox();
   };
   coverInput.addEventListener("change", (e) => {
     const f = e.target.files[0] ?? null;
-    if (f && f.size > 2_000_000) { msg("Cover too large — 2 MB max."); e.target.value = ""; return; }
+    if (f && f.size > 2_000_000) { msg("Cover too large, 2 MB max."); e.target.value = ""; return; }
     window.PENDING_COVER = f; syncCoverbox();
   });
   syncCoverbox();
@@ -753,7 +753,7 @@ export async function renderDashboard() {
     el.innerHTML =
       `Storage: $${estUsd.toFixed(2)} · Frehold covers: −$${(estUsd - you).toFixed(2)} · You pay: ` +
       (you === 0
-        ? `<b style="color:#2e7d4f">$0.00</b> <span style="color:var(--soft)">— one-time, stored forever</span>`
+        ? `<b style="color:#2e7d4f">$0.00</b> <span style="color:var(--soft)">one-time, stored forever</span>`
         : `<b>$${you.toFixed(2)}</b>`);
   };
   syncFeeReceipt();
@@ -840,10 +840,10 @@ export async function renderDashboard() {
       });
       const j = await r.json().catch(() => ({}));
       if (note) note.textContent = r.ok
-        ? "Applied ✓ — we'll email " + reqEmail + " when publishing is enabled for your account."
-        : "Couldn't submit (" + (j.error ?? r.status) + ") — try again in a moment.";
+        ? "Applied ✓, we'll email " + reqEmail + " when publishing is enabled for your account."
+        : "Couldn't submit (" + (j.error ?? r.status) + "), try again in a moment.";
       if (!r.ok && btn) btn.disabled = false;
-    } catch { if (note) note.textContent = "Couldn't reach the server — try again in a moment."; if (btn) btn.disabled = false; }
+    } catch { if (note) note.textContent = "Couldn't reach the server, try again in a moment."; if (btn) btn.disabled = false; }
   };
 
   // First-time creators get the guided tour.
@@ -883,9 +883,9 @@ async function studioTitles() {
           <span>$${t.priceUsd.toFixed(2)} · live on the store${t.edition ? ` · edition ${t.edition}` : ""}</span></div>
         <div class="rowbtns">
           <button class="primary" onclick="window.editUI('${t.id}')">Edit</button>
-          <button class="ghost" onclick="window.viewOwn('${t.id}')" title="Open your own work — no purchase, no library entry">View</button>
-          <button class="ghost" onclick="window.backupOwn('${t.id}')" title="Download an encrypted master copy — decryptable by your wallet anywhere">Backup</button>
-          <button class="ghost" onclick="window.updateEditionUI('${t.id}')" title="Publish a new edition — buyers keep old copies and can update free">Update</button>
+          <button class="ghost" onclick="window.viewOwn('${t.id}')" title="Open your own work, no purchase, no library entry">View</button>
+          <button class="ghost" onclick="window.backupOwn('${t.id}')" title="Download an encrypted master copy, decryptable by your wallet anywhere">Backup</button>
+          <button class="ghost" onclick="window.updateEditionUI('${t.id}')" title="Publish a new edition, buyers keep old copies and can update free">Update</button>
           <button class="ghost" onclick="window.creatorPage('${(t.creatorAddress ?? state.walletAddr).toLowerCase()}')">Public page</button>
         </div>
       </div>`).join("");
@@ -934,7 +934,7 @@ window.editUI = async (id) => {
     if (!t) { msg("Could not load that work."); return; }
     const res = await themedForm({
       heading: "Edit work",
-      doctrine: "Buyers' copies are untouched — edits change the store listing only.",
+      doctrine: "Buyers' copies are untouched, edits change the store listing only.",
       submitLabel: "Save changes",
       coverPreviewUrl: t.coverUrl ? api("/api/title/" + id + "/cover") : null,
       fields: [
@@ -993,7 +993,7 @@ window.switchWalletFlow = async () => {
           // 5. Refresh UI.
           refreshHeaderIdentity();
           const hint = document.getElementById("switch-result");
-          if (hint) { hint.style.display = ""; hint.textContent = "Migration complete — your purchases and library came with you."; }
+          if (hint) { hint.style.display = ""; hint.textContent = "Migration complete, your purchases and library came with you."; }
           msg("Wallet switched. Your library travels with you.");
         })();
       }
@@ -1037,7 +1037,7 @@ window.renameUI = async (id) => {
   const row = await (await fetch(api("/api/creator/titles/" + state.walletAddr))).json().catch(() => ({ titles: [] }));
   const t = (row.titles ?? []).find((x) => x.id === id);
   const current = t?.title ?? "";
-  const nt = await themedPrompt("", current, { label: "Rename title", hint: "Buyers' copies are untouched — this changes the store listing.", okText: "Rename" });
+  const nt = await themedPrompt("", current, { label: "Rename title", hint: "Buyers' copies are untouched, this changes the store listing.", okText: "Rename" });
   if (!nt || nt === current) return;
   try {
     await renameTitle(id, nt);
@@ -1048,7 +1048,7 @@ window.renameUI = async (id) => {
 window.repriceUI = async (titleId, current) => {
   const inp = await themedPrompt("", String(current), {
     label: "New price (USD)",
-    hint: "You can reprice anytime — prices only ever change because you changed them.",
+    hint: "You can reprice anytime, prices only ever change because you changed them.",
     okText: "Set price", type: "number" });
   if (inp === null) return;
   const price = Number(inp);

@@ -69,7 +69,7 @@ export function refreshFundsPill(addr) {
         card.id = "funds-info-card";
         card.setAttribute("role", "tooltip");
         card.style.cssText = "position:fixed;z-index:999;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:.85rem 1rem;max-width:17rem;font-size:.82rem;line-height:1.5;box-shadow:0 12px 40px rgba(0,0,0,.3)";
-        card.innerHTML = `Your balance is held as <b>USDC</b> — a digital dollar, always worth exactly <b>$1</b>.<br><span style="color:var(--soft)">It is not a bank account, so it is not FDIC insured.</span>`;
+        card.innerHTML = `Your balance is held as <b>USDC</b>, a digital dollar, always worth exactly <b>$1</b>.<br><span style="color:var(--soft)">It is not a bank account, so it is not FDIC insured.</span>`;
         document.body.appendChild(card);
         // Viewport-anchored (fixed) to the ⓘ's own rect
         const r = info.getBoundingClientRect();
@@ -104,7 +104,7 @@ export function openTopUpModal(opts = {}) {
       <p style="color:var(--soft);font-size:.88rem;line-height:1.5;margin:0 0 1rem" id="tu-sub">
         ${opts.needUsd
           ? "You need <b>$" + Number(opts.needUsd).toFixed(2) + "</b> more to complete this purchase."
-          : "Balance is held as a digital dollar — always worth exactly $1."}
+          : "Balance is held as a digital dollar, always worth exactly $1."}
         <div style="font-size:.78rem;color:var(--ink-soft,#666);margin-top:.35rem">
           Balance shows spendable funds in your wallet — funds in yield or staking positions
           don't count until withdrawn.
@@ -150,13 +150,13 @@ export function openTopUpModal(opts = {}) {
       const needsAction = !(state.invisible && state.provider);
       if (needsAction) {
         const banner = document.querySelector("#tu-card-note");
-        if (banner) banner.textContent = "Approve in your wallet — a signature request is waiting there now.";
+        if (banner) banner.textContent = "Approve in your wallet, a signature request is waiting there now.";
       }
       sig = await Promise.race([
         state.provider.request({ method: "personal_sign", params: [m, addr] }).catch(() => null),
         new Promise((r) => setTimeout(() => r(null), 60000)),
       ]);
-      if (!sig) return { error: "Signature request expired or declined — tap Add money with card to try again." };
+      if (!sig) return { error: "Signature request expired or declined, tap Add money with card to try again." };
       const r = await fetch(api("/api/onramp/session"), {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ walletAddress: addr, fiatAmount: padded, sig, challengeId: cj.challengeId }),
@@ -175,8 +175,8 @@ export function openTopUpModal(opts = {}) {
       body.innerHTML = `
         <a href="${b.onramp.url}" target="_blank" rel="noopener"
            style="display:block;padding:.8rem;border:1px solid var(--accent);border-radius:10px;color:var(--accent);font-weight:600;text-decoration:none">
-          Add money with your card — ${(b.onramp.provider ?? "your provider")} converts it automatically</a>
-        <p style="color:var(--soft);font-size:.8rem;margin-top:.6rem">A one-time identity check (similar to verifying a PayPal account — most buyers finish in about five minutes), then a quick top-up with your saved card whenever your balance runs low.</p>`;
+          Add money with your card, ${(b.onramp.provider ?? "your provider")} converts it automatically</a>
+        <p style="color:var(--soft);font-size:.8rem;margin-top:.6rem">A one-time identity check (similar to verifying a PayPal account, most buyers finish in about five minutes), then a quick top-up with your saved card whenever your balance runs low.</p>`;
     } else {
       const cardBtn = `
         <button id="tu-card" style="font:inherit;width:100%;margin-bottom:.9rem;background:var(--accent);color:var(--paper);border:1px solid var(--accent);border-radius:10px;padding:.7rem 1rem;cursor:pointer;font-weight:600">Add money with card</button>
@@ -185,7 +185,7 @@ export function openTopUpModal(opts = {}) {
         <p style="font-size:.85rem;margin:0 0 .6rem">Or send funds (USDC on Polygon) to your wallet:</p>
         <div style="font-family:ui-monospace,monospace;font-size:.78rem;background:var(--paper);border:1px solid var(--border);border-radius:8px;padding:.6rem;word-break:break-all;cursor:pointer" title="Click to copy" onclick="navigator.clipboard.writeText('${addr}');this.nextElementSibling.textContent='Copied ✓'">
           ${addr}</div>
-        <div style="font-size:.75rem;color:var(--soft);margin-top:.3rem">Click the address to copy it. Works from any exchange or wallet — the transfer arrives as USDC on Polygon.</div>`;
+        <div style="font-size:.75rem;color:var(--soft);margin-top:.3rem">Click the address to copy it. Works from any exchange or wallet, the transfer arrives as USDC on Polygon.</div>`;
     }
   };
 
@@ -220,7 +220,7 @@ export function openTopUpModal(opts = {}) {
       console.warn("[onramp]", res.error);
       return;
     }
-    if (errEl) errEl.textContent = "Opening Coinbase — complete your card payment there; funds land in your balance automatically.";
+    if (errEl) errEl.textContent = "Opening Coinbase, complete your card payment there; funds land in your balance automatically.";
     if (tab) tab.location.href = res.url;
     else window.open(res.url, "_blank", "noopener"); // fallback: some browsers/policies
   });
@@ -240,7 +240,7 @@ export function openTopUpModal(opts = {}) {
           setTimeout(() => done(true), 600);
           return;
         }
-        status.textContent = "Balance: $" + b.balanceUsd + ". Keep going — we'll check automatically too.";
+        status.textContent = "Balance: $" + b.balanceUsd + ". Keep going, we'll check automatically too.";
       } catch { status.textContent = "Couldn't reach the balance service. Try again in a moment."; }
     };
     // Auto-poll every 15s so an incoming transfer finishes the flow hands-free.
@@ -249,7 +249,7 @@ export function openTopUpModal(opts = {}) {
       try {
         const b = await fetchUsdcBalance(addr);
         if (opts.needUsd && Number(b.balanceUsd) >= Number(opts.needUsd)) {
-          status.textContent = "Received — resuming your checkout…";
+          status.textContent = "Received, resuming your checkout…";
           setTimeout(() => done(true), 500);
         }
       } catch { /* transient */ }
@@ -263,6 +263,6 @@ export async function ensureFunds(addr, needUsd) {
   try {
     const b = await fetchUsdcBalance(addr);
     if (Number(b.balanceUsd) >= Number(needUsd)) return true;
-  } catch { /* can't verify balance — let the wallet try the transfer anyway */ return true; }
+  } catch { /* can't verify balance, let the wallet try the transfer anyway */ return true; }
   return await openTopUpModal({ needUsd });
 }

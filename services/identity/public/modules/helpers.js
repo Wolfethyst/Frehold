@@ -118,7 +118,7 @@ let _tpResolve = null;
 export async function feedbackDialog(state) {
   const res = await themedForm({
     heading: "Report a bug or suggest a feature",
-    doctrine: "Beta feedback goes straight to the team. If you're signed in, we'll know it's you (so we can follow up) — nothing else is collected.",
+    doctrine: "Beta feedback goes straight to the team. If you're signed in, we'll know it's you (so we can follow up), nothing else is collected.",
     submitLabel: "Send",
     fields: [
       { name: "kind", label: "Type", type: "text", value: "bug",
@@ -348,7 +348,7 @@ export function renderCartBadge() {
 // consented, BEFORE the sale, to instant supply. So: unchecked box blocks
 // payment; ticking it records consent + evidence text on the payment intent.
 export const EU_CONSENT_TEXT =
-  "Start my download immediately — I understand I'll get instant permanent " +
+  "Start my download immediately, I understand I'll get instant permanent " +
   "access and waive my 14-day EU right of withdrawal for this purchase.";
 export const EU_CONSENT_VERSION = "eu-consent-v1-2026-12-09";
 let euConsentedThisSession = false;

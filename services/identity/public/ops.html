@@ -76,13 +76,13 @@
     <div class="card"><div class="head">Titles listed</div>
       <div class="val" id="cat-listed">—</div><div class="note" id="cat-total"></div></div>
     <div class="card"><div class="head">Delisted</div>
-      <div class="val" id="cat-delisted">—</div><div class="note">libraries unaffected — permanent</div></div>
+      <div class="val" id="cat-delisted">—</div><div class="note">libraries unaffected, permanent</div></div>
     <div class="card"><div class="head">Payment intents</div>
       <div class="val" id="pay-count">—</div><div class="note">recorded in payments.json</div></div>
   </div>
 
   <div class="doctrine">
-    <b>Delist doctrine:</b> delisting turns commerce off — the title stops being sellable, searchable, or listed.
+    <b>Delist doctrine:</b> delisting turns commerce off, the title stops being sellable, searchable, or listed.
     It can never touch a buyer's library: keys are held client-side and purchased copies live immutably on Arweave.
     <b>Delisted is not removed, and never can be.</b> That is the point of Frehold.
   </div>
@@ -309,7 +309,7 @@ async function loadPanel() {
   // TRUE fee destination from the server (feeDestination()), not the operator
   // auth wallet — those are different wallets and used to be conflated here.
   document.getElementById("fee-addr").textContent =
-    j.feeAddress ? j.feeAddress : "no fee wallet configured — 0% interim";
+    j.feeAddress ? j.feeAddress : "no fee wallet configured, 0% interim";
   document.getElementById("fee-bal").textContent =
     j.feeBalancePol != null ? Number(j.feeBalancePol).toFixed(4) + " POL" : "RPC unavailable";
   document.getElementById("fee-usdc-poly").textContent =
@@ -332,13 +332,13 @@ async function loadPanel() {
     // silently when this hits zero, so surface it loudly instead.
     let warn = "";
     if (w.id === "publisher" && typeof bal === "number" && bal < 0.5)
-      warn = `<br><small style="color:#b45309;font-weight:600">⚠ relayer gas low (${bal.toFixed(3)} POL) — top up soon</small>`;
+      warn = `<br><small style="color:#b45309;font-weight:600">⚠ relayer gas low (${bal.toFixed(3)} POL), top up soon</small>`;
     return `
     <tr>
       <td>${w.label}</td>
       <td style="max-width:22rem"><span style="opacity:.75">${w.purpose}</span></td>
       <td><code style="font-size:.72rem">${String(w.address).slice(0, 8)}…${String(w.address).slice(-6)}</code></td>
-      <td><b>${bal !== null && bal !== undefined ? bal.toFixed(4) + " " + w.unit : "—"}</b>
+      <td><b>${bal !== null && bal !== undefined ? bal.toFixed(4) + " " + w.unit : ""}</b>
           ${w.usdcBase !== undefined && w.usdcBase !== null ? `<br><small style="opacity:.7">${w.usdcBase.toFixed(2)} USDC (Base)</small>` : ""}
           ${w.id === "publisher" ? `<br><small style="opacity:.7">relayer gas: POL on Polygon</small>` : ""}${warn}</td>
     </tr>`;
@@ -347,9 +347,9 @@ async function loadPanel() {
   document.getElementById("beta-count").textContent = (j.beta?.signups ?? []).length;
   rows.innerHTML = (j.beta?.signups ?? []).map((su) => `
     <tr>
-      <td>${su.email}</td><td>${su.penName ?? "—"}</td>
+      <td>${su.email}</td><td>${su.penName ?? ""}</td>
       <td><span class="pill ${su.status}">${su.status}</span></td>
-      <td>${su.ts ? new Date(su.ts).toLocaleDateString() : "—"}</td>
+      <td>${su.ts ? new Date(su.ts).toLocaleDateString() : ""}</td>
       <td>${su.status === "pending"
         ? `<button class="mini" onclick="opsApprove('${su.email}')">Approve</button>
            <button class="mini" onclick="opsDeny('${su.email}')">Deny</button>`
@@ -370,7 +370,7 @@ async function loadPanel() {
 
 async function delist(id) {
   if (!confirm("Delist this title? It stops being sellable immediately. " +
-    "Existing buyers keep their copies — permanently. This cannot and will not touch any library.")) return;
+    "Existing buyers keep their copies, permanently. This cannot and will not touch any library.")) return;
   const r = await opsFetch("/api/ops/delist", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ titleId: id }),
