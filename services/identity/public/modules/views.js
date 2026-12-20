@@ -434,8 +434,8 @@ export async function renderAccount() {
         <div class="kv" id="acct-profile">checking chain…</div></div>
       <div class="statcard"><div class="statcard-head">Security</div>
         <p>${SESSION_PROOF && sessionProofValid(state.walletAddr)
-          ? "Library unlocked for this session. Reading stays smooth until you close your browser."
-          : "Extra security is on. Your first open this session will ask for one quick confirmation."}</p></div>
+          ? "Identity session active — no signature needed for browsing, reading, follows or creator tools until it expires. Purchases and card top-ups always confirm separately."
+          : "No active identity session — the next action that needs one will ask for a single wallet confirmation (valid 12 hours)."}</p></div>
       <div class="statcard"><div class="statcard-head">Using an existing wallet?</div>
         <p>Any standard wallet works here: browser extensions, mobile apps, hardware wallets. You're never locked into one.</p></div>
       <div class="statcard"><div class="statcard-head">Switch wallet</div>
@@ -1008,6 +1008,7 @@ window.exportRevenue = async () => {
     const { requestWithTimeout } = await import("./wallet.js?v={{BUILD_STAMP}}");
     let sess = null;
     try { sess = await acquireSession(state.walletAddr); } catch {}
+    // (acquireSession rides the unified 12h identity session — silent when alive.)
     let url = api("/api/creator/revenue/" + state.walletAddr);
     const params = [];
     if (sess) {

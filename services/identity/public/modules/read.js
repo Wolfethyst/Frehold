@@ -2,7 +2,7 @@
 // happens in the buyer's browser against the receipt's license record.
 import { msg, b64d, verifier, escapeHtml, api} from "./helpers.js?v={{BUILD_STAMP}}";
 import { acquireSession } from "./followsync.js?v={{BUILD_STAMP}}";
-import { state, sessionProofValid, saveSessionProof, SESSION_PROOF } from "./state.js?v={{BUILD_STAMP}}";
+import { state, ensureIdentitySession, sessionProofValid, saveSessionProof, SESSION_PROOF } from "./state.js?v={{BUILD_STAMP}}";
 import { connectWallet, requestWithTimeout } from "./wallet.js?v={{BUILD_STAMP}}";
 import { show } from "./views.js?v={{BUILD_STAMP}}";
 import { ensureKeyPair } from "./keys.js?v={{BUILD_STAMP}}";
@@ -24,14 +24,34 @@ export async function read(idx) {
     // (Double-encoding here signs the hex string's characters; verification
     // correctly rejects that. Regression from the SIWE hex-fix era.)
     if (!state.provider) { connectWallet(); throw new Error("Sign in to open your library."); }
-    let sig;
-    if (sessionProofValid(addr)) {
-      sig = SESSION_PROOF.sig; // verified this session already — no re-prompt
-    } else {
-      msg("Quick security check: one confirmation unlocks your whole library for this session…", true);
+    // Signing-cache doctrine: the ownership challenge is deterministic and
+    // signing proves possession (it authorizes nothing), so ONE signature per
+    // book EVER. Lookup order: local cache -> server blessing cache (returns
+    // the stored signature) -> prompt once, then cache everywhere.
+    const sigCacheKey = challenge.toLowerCase();
+    let sigStore = {};
+    try { sigStore = JSON.parse(localStorage.getItem("frehold.booksigs") ?? "{}"); } catch {}
+    let sig = sigStore[sigCacheKey] ?? null;
+    if (!sig) {
+      try {
+        const chk = await (await fetch(api("/api/read/check"), {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ challenge, ownerAddress: addr }) })).json();
+        if (chk.ok && chk.sig) sig = chk.sig; // silent restore (new device, cleared cache)
+      } catch { /* server unreachable -> prompt below */ }
+    }
+    if (!sig) {
+      msg("One-time activation: confirm in your wallet to open this title (you won't be asked again for it)…", true);
       sig = await requestWithTimeout(state.provider, "personal_sign", [challenge, addr], 60000,
         "confirmation");
-      saveSessionProof({ wallet: addr, sig, ts: Date.now() });
+      // Cache locally + register server-side blessing so future opens —
+      // including on other devices — never prompt again for this title.
+      try { sigStore[sigCacheKey] = sig; localStorage.setItem("frehold.booksigs", JSON.stringify(sigStore)); } catch {}
+      try {
+        await fetch(api("/api/read/blessed"), {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ challenge, buyerSignature: sig, ownerAddress: addr }) });
+      } catch { /* offline: still open; blessing retries next successful open */ }
     }
     msg("Verified. Opening your copy…", true);
     const plaintext = await V.verifyAndDecrypt({
@@ -68,6 +88,7 @@ export async function viewOwn(titleId) {
     // Signed in recently? The cached session proof covers creator actions —
     // viewing your own work shouldn't demand a fresh signature every day.
     let sig, vmsg;
+    // Unified identity session (12h, shared with the buyer library path).
     const sess = await acquireSession(addr);
     if (sess) {
       sig = sess.sig; vmsg = sess.msg;
@@ -132,16 +153,24 @@ export async function claimEdition(idx) {
   try {
     await ensureKeyPair();
     const addr = await connectWallet();
-    msg("Updating your copy — confirm the signature in your wallet (check the Tangem app if prompted)…", true);
+    // Friction doctrine: claiming a free update rides the 12h identity
+    // session when alive; per-action signature only as fallback.
     const dayWin = Math.floor(Date.now() / 86_400_000);
     const cmsg = `frehold-claim:v1:${receipt.titleId ?? receipt.title}:${dayWin}`;
-    const sig = await requestWithTimeout(state.provider, "personal_sign", [cmsg, addr], 60000,
-      "confirmation");
+    const sess = await acquireSession(addr);
+    let sig = "", payloadMsg = cmsg;
+    if (!sess) {
+      msg("Updating your copy — confirm the signature in your wallet (check the Tangem app if prompted)…", true);
+      sig = await requestWithTimeout(state.provider, "personal_sign", [cmsg, addr], 60000,
+        "confirmation");
+    }
     const r = await fetch(api("/api/claim/" + encodeURIComponent(receipt.titleId ?? receipt.title)), {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        publicKeyBase64: btoa(String.fromCharCode(...state.keypair.publicKey)),
-        buyerAddress: addr, sig, msg: cmsg, license: receipt.license }),
+      body: JSON.stringify(sess
+        ? { publicKeyBase64: btoa(String.fromCharCode(...state.keypair.publicKey)),
+            buyerAddress: addr, sessionSig: sess.sig, sessionMsg: sess.msg, license: receipt.license }
+        : { publicKeyBase64: btoa(String.fromCharCode(...state.keypair.publicKey)),
+            buyerAddress: addr, sig, msg: payloadMsg, license: receipt.license }),
     });
     const j = await r.json();
     if (!r.ok) { msg("Could not update: " + (j.error ?? r.status)); return; }

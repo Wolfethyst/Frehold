@@ -1048,4 +1048,52 @@ describe("escrow rotation (audit round 4)", () => {
       pinVerifier: gj.checkString, pinSalt: "guess" }); // checkString as "verifier"
     expect(attack.status).toBe(401);
   });
+
+  // ---- Friction doctrine: unified 12h identity session + per-book sig cache --
+
+  it("follows accept the 12h session proof (no per-action prompt needed)", async () => {
+    const sf = privateKeyToAccount(("0x" + "55".repeat(32)) as `0x${string}`);
+    const t3 = ("0x" + "99".repeat(20)) as `0x${string}`;
+    store.profileUpsert(t3, null, null);
+    const until = Date.now() + 3_600_000;
+    const sm = `frehold-session:v1:${sf.address.toLowerCase()}:${until}`;
+    const ss = await sf.signMessage({ message: sm });
+    const r = await req("POST", "/api/follows/" + sf.address, {
+      sessionSig: ss, sessionMsg: sm, action: "follow", follow: t3, name: "Session Creator" });
+    expect(r.status).toBe(200);
+    const g = await req("GET", "/api/follows/" + sf.address);
+    expect((g.json as any).follows[t3]).toBe("Session Creator");
+  });
+
+  it("read/blessed stores a verified ownership signature and check returns it", async () => {
+    const bc = privateKeyToAccount(("0x" + "ab".repeat(32)) as `0x${string}`);
+    const challenge = ("0x" + "cd".repeat(32)) as `0x${string}`;
+    // Wrong signer is rejected before caching.
+    const intruder = privateKeyToAccount(("0x" + "e1".repeat(32)) as `0x${string}`);
+    const wrong = await intruder.signMessage({ message: { raw: challenge } });
+    const bad = await req("POST", "/api/read/blessed", {
+      challenge, buyerSignature: wrong, ownerAddress: bc.address });
+    expect(bad.status).toBe(401);
+    // Correct signer is cached.
+    const sig = await bc.signMessage({ message: { raw: challenge } });
+    const ok = await req("POST", "/api/read/blessed", {
+      challenge, buyerSignature: sig, ownerAddress: bc.address });
+    expect(ok.status).toBe(200);
+    // Check hands the signature back for silent local verification.
+    const chk = await req("POST", "/api/read/check", {
+      challenge, ownerAddress: bc.address });
+    expect((chk.json as any).ok).toBe(true);
+    expect((chk.json as any).sig).toBe(sig);
+  });
+
+  it("creator earnings accept the 12h session proof", async () => {
+    const ec = privateKeyToAccount(("0x" + "bc".repeat(32)) as `0x${string}`);
+    const until = Date.now() + 3_600_000;
+    const sm = `frehold-session:v1:${ec.address.toLowerCase()}:${until}`;
+    const ss = await ec.signMessage({ message: sm });
+    const r = await req("POST", "/api/creator/earnings", {
+      wallet: ec.address, sessionSig: ss, sessionMsg: sm });
+    expect(r.status).toBe(200);
+    expect((r.json as any).sales).toBe(0); // no paid intents seeded for this wallet
+  });
 });

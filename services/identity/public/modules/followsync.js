@@ -2,7 +2,7 @@
 // Invisible wallets derive the same address on every device (email+PIN), so
 // following on your phone shows up on your laptop. Wallet users sync by
 // their connected address. Writes are signed (recovered server-side).
-import { state } from "./state.js?v={{BUILD_STAMP}}";
+import { state, ensureIdentitySession } from "./state.js?v={{BUILD_STAMP}}";
 import { getFollows, saveFollowsCache, api} from "./helpers.js?v={{BUILD_STAMP}}";
 import { msg } from "./helpers.js?v={{BUILD_STAMP}}";
 
@@ -42,12 +42,21 @@ export async function toggleFollowSync(creatorAddr, name) {
   const hr = Math.floor(Date.now() / 3_600_000);
   const message = "frehold-follows:v1:" + action + ":" + creator + ":" + hr;
   try {
-    const sig = await provider.request({
-      method: "personal_sign", params: [message, addr],
-    });
+    // Ride the 12h identity session when it's alive — no wallet popup for a
+    // follow. Per-action signature only when there's no session (or declined).
+    const sess = await acquireSession(addr);
+    let sig = "", payloadMsg = message;
+    if (sess) { sig = sess.sig; payloadMsg = sess.msg; }
+    else {
+      sig = await provider.request({
+        method: "personal_sign", params: [message, addr],
+      });
+    }
     const r = await fetch(api("/api/follows/" + addr), {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ sig, message, action, follow: creator, name }),
+      body: JSON.stringify(sess
+        ? { sessionSig: sess.sig, sessionMsg: sess.msg, action, follow: creator, name }
+        : { sig, message: payloadMsg, action, follow: creator, name }),
     });
     if (!r.ok) throw new Error(await r.text());
     const { follows } = await r.json();
@@ -68,12 +77,13 @@ export async function loadEarnings() {
   if (!addr || !provider) { alert("Sign in to view earnings."); return; }
   const day = new Date().toISOString().slice(0, 10);
   const message = "frehold-earnings:v1:" + addr.toLowerCase() + ":" + day;
-  const sig = await provider.request({
-    method: "personal_sign", params: [message, addr],
-  });
+  // 12h identity session first; legacy day-signature only as fallback.
+  const sess = await acquireSession(addr);
   const r = await fetch(api("/api/creator/earnings"), {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ wallet: addr, sig, message }),
+    body: JSON.stringify(sess
+      ? { wallet: addr, sessionSig: sess.sig, sessionMsg: sess.msg }
+      : { wallet: addr, sig: await provider.request({ method: "personal_sign", params: [message, addr] }), message }),
   });
   if (!r.ok) throw new Error(await r.text());
   const j = await r.json();
@@ -153,35 +163,30 @@ function loadSessionProofCache(addr) {
   } catch {}
   return null;
 }
+// Thin shim over the UNIFIED identity session (state.js): one signature per
+// 12h now covers buyer + creator actions. Returned shape keeps the legacy
+// {addr, until, sig, msg} fields so existing callers keep working.
 export async function acquireSession(addr) {
-  const provider = state.provider;
-  if (!provider) return null;
-  const cached = loadSessionProofCache(addr);
-  if (cached) return cached;
-  // freshness headroom: demand a new proof when <10 min remains, so an upload
-  // doesn't die mid-session.
-  const msg = "frehold-session:v1:" + addr.toLowerCase() + ":" + (Date.now() + SESSION_MS);
-  try {
-    const sig = await provider.request({ method: "personal_sign", params: [msg, addr] });
-    const proof = { addr: addr.toLowerCase(), until: Date.now() + SESSION_MS, sig, msg };
-    localStorage.setItem("frehold.creatorSession", JSON.stringify(proof));
-    return proof;
-  } catch { return null; } // user declined -> fall back to per-action signing
+  const proof = await ensureIdentitySession(addr);
+  if (!proof) return null;
+  return { addr: proof.wallet, until: proof.until, sig: proof.sig, msg: proof.msg };
 }
 
 export async function signedCall(path, body) {
   const addr = myAddress();
   const provider = state.provider;
   if (!addr || !provider) { alert("Sign in first."); throw new Error("signed out"); }
-  // Try the session route FIRST (silent), fall back to per-action sign.
+  // Unified 12h identity session first (usually silent); per-action sign only
+  // when no session exists or the user declined it.
   const sess = await acquireSession(addr);
   const message = body.__messagePrefix + addr.toLowerCase() + ":" + body.__win;
-  const sig = sess
-    ? "" // action message unused on session path; server checks proof instead
-    : await provider.request({
-      method: "personal_sign", params: [message, addr] });
-  const payload = { wallet: addr, sig, message, ...body };
+  const payload = { wallet: addr, ...body };
   if (sess) { payload.sessionSig = sess.sig; payload.sessionMsg = sess.msg; }
+  else {
+    payload.sig = await provider.request({
+      method: "personal_sign", params: [message, addr] });
+    payload.message = message;
+  }
   const r = await fetch(api(path), {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),

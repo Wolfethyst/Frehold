@@ -836,23 +836,37 @@ app.get("/api/follows/:addr", async (c) => {
 
 app.post("/api/follows/:addr", async (c) => {
   const addr = c.req.param("addr").toLowerCase();
-  const { sig, message, action, follow, name } = await c.req.json<{
-    sig: `0x${string}`; message: string; action: "follow" | "unfollow";
-    follow: string; name?: string;
-  }>();
-  if (!sig || !message || !action || !follow || !/^0x[0-9a-fA-F]{40}$/.test(follow))
-    return c.json({ error: "sig, message, action, follow required" }, 400);
-  // Replay binding: message must name the action, target, and a recent hour.
-  const hr = Math.floor(Date.now() / 3_600_000);
-  const expected = `frehold-follows:v1:${action}:${follow.toLowerCase()}:${hr}`;
-  const prevHr = `frehold-follows:v1:${action}:${follow.toLowerCase()}:${hr - 1}`;
-  if (message !== expected && message !== prevHr)
-    return c.json({ error: "stale or malformed message" }, 400);
-  let recovered: string;
-  try { recovered = await recoverMessageAddress({ message, signature: sig }); }
-  catch { return c.json({ error: "bad signature" }, 400); }
-  if (recovered.toLowerCase() !== addr)
-    return c.json({ error: "signature does not match account" }, 401);
+  const bodyJson = await c.req.json().catch(() => ({} as any));
+  const { sig, message, action, follow, name } = bodyJson as {
+    sig?: `0x${string}`; message?: string; action: "follow" | "unfollow";
+    follow: string; name?: string; sessionSig?: string; sessionMsg?: string;
+  };
+  if (!action || !follow || !/^0x[0-9a-fA-F]{40}$/.test(follow))
+    return c.json({ error: "action, follow required (+ sig/message or session proof)" }, 400);
+  // Credential: EITHER a per-action signed message (hour-bound, names the
+  // action + target) OR the 12h session proof (sessionSig/sessionMsg in the
+  // body). Friction doctrine: social actions ride the session.
+  const b = bodyJson ?? {};
+  const sessSig = (b as any).sessionSig as string | undefined;
+  const sessMsg = (b as any).sessionMsg as string | undefined;
+  let authed = false;
+  if (sessSig && sessMsg && await verifySessionProof(addr, sessSig, sessMsg)) authed = true;
+  if (!authed && sig && message) {
+    // Replay binding: message must name the action, target, and a recent hour.
+    const hr = Math.floor(Date.now() / 3_600_000);
+    const expected = `frehold-follows:v1:${action}:${follow.toLowerCase()}:${hr}`;
+    const prevHr = `frehold-follows:v1:${action}:${follow.toLowerCase()}:${hr - 1}`;
+    if (message !== expected && message !== prevHr)
+      return c.json({ error: "stale or malformed message" }, 400);
+    let recovered: string;
+    try { recovered = await recoverMessageAddress({ message, signature: sig }); }
+    catch { return c.json({ error: "bad signature" }, 400); }
+    if (recovered.toLowerCase() !== addr)
+      return c.json({ error: "signature does not match account" }, 401);
+    authed = true;
+  }
+  if (!authed)
+    return c.json({ error: "signature or session proof required" }, 401);
 
   // Store: toggle semantics. The route still declares "follow"/"unfollow", but
   // a repeated follow is idempotent (no-op) and unfollow deletes — matched to
@@ -871,20 +885,29 @@ app.post("/api/follows/:addr", async (c) => {
 // Aggregates payments.json intents paid to this creator's payout address.
 // Signature-gated: financial data, not public. 1-day replay window.
 app.post("/api/creator/earnings", async (c) => {
-  const { wallet, sig, message } = await c.req.json<{
-    wallet: `0x${string}`; sig: `0x${string}`; message: string;
-  }>();
-  if (!wallet || !sig || !message) return c.json({ error: "wallet, sig, message required" }, 400);
-  const day = new Date().toISOString().slice(0, 10);
-  const yest = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  const exp = `frehold-earnings:v1:${wallet.toLowerCase()}:`;
-  if (!message.startsWith(exp) || ![day, yest].includes(message.slice(exp.length)))
-    return c.json({ error: "stale or malformed message" }, 400);
-  let recovered: string;
-  try { recovered = await recoverMessageAddress({ message, signature: sig }); }
-  catch { return c.json({ error: "bad signature" }, 400); }
-  if (recovered.toLowerCase() !== wallet.toLowerCase())
-    return c.json({ error: "signature does not match wallet" }, 401);
+  const bodyE = await c.req.json().catch(() => ({} as any));
+  const { wallet, sig, message, sessionSig, sessionMsg } = bodyE as {
+    wallet?: `0x${string}`; sig?: `0x${string}`; message?: string;
+    sessionSig?: string; sessionMsg?: string;
+  };
+  if (!wallet) return c.json({ error: "wallet required" }, 400);
+  // Credential: 12h session proof OR the legacy per-day signed message.
+  let authedE = false;
+  if (sessionSig && sessionMsg && await verifySessionProof(wallet, sessionSig, sessionMsg)) authedE = true;
+  if (!authedE && sig && message) {
+    const day = new Date().toISOString().slice(0, 10);
+    const yest = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    const exp = `frehold-earnings:v1:${wallet.toLowerCase()}:`;
+    if (!message.startsWith(exp) || ![day, yest].includes(message.slice(exp.length)))
+      return c.json({ error: "stale or malformed message" }, 400);
+    let recovered: string;
+    try { recovered = await recoverMessageAddress({ message, signature: sig }); }
+    catch { return c.json({ error: "bad signature" }, 400); }
+    if (recovered.toLowerCase() !== wallet.toLowerCase())
+      return c.json({ error: "signature does not match wallet" }, 401);
+    authedE = true;
+  }
+  if (!authedE) return c.json({ error: "signature or session proof required" }, 401);
 
   const p = await paymentsLedger();
   const mine = p.intents.filter((i: any) =>
@@ -959,6 +982,70 @@ async function sigGate(c: any, wallet: string, sig: string, message: string,
   catch { return false; }
   return recovered.toLowerCase() === wallet.toLowerCase();
 }
+
+// ---- Buyer signing-cache: one signature per book, forever -------------------
+// The reader verifies the buyer's signature over a deterministic ownership
+// challenge (keccak(domain|contentHash|chainId|licenseContract|owner)). The
+// challenge NEVER changes for a given receipt, so a signature over it is
+// valid for the lifetime of the receipt — there is no replay risk (signing
+// is not an authorization to spend anything; it proves possession of the
+// buyer key). Cache verified challenges server-side (LRU, per-wallet) so the
+// wallet is prompted ONCE PER BOOK EVER, not once per session. Mirrors the
+// way a one-time DRM activation feels.
+const buyerSigCache = new Map<string, { at: number; sig: string }>(); // "addr|challenge" -> verified sig
+const BUYER_SIG_CACHE_MAX = 4096;
+function buyerSigCacheKey(wallet: string, challenge: string) {
+  return wallet.toLowerCase() + "|" + challenge.toLowerCase();
+}
+function buyerSigCacheRemember(wallet: string, challenge: string, sig: string) {
+  const k = buyerSigCacheKey(wallet, challenge);
+  if (buyerSigCache.size >= BUYER_SIG_CACHE_MAX && !buyerSigCache.has(k)) {
+    const oldest = buyerSigCache.keys().next().value;
+    if (oldest) buyerSigCache.delete(oldest);
+  }
+  buyerSigCache.set(k, { at: Date.now(), sig });
+}
+function buyerSigCacheGet(wallet: string, challenge: string) {
+  return buyerSigCache.get(buyerSigCacheKey(wallet, challenge));
+}
+
+// Buyer read blessing: the reader submits the receipt's ownership challenge +
+// buyer signature ONCE; the server verifies it (recovers to the challenge's
+// owner, signature binds contentHash/chainId/licenseContract/owner) and adds
+// it to the cache. Subsequent reads of the same book verify WITHOUT a prompt;
+// fresh books still need their one-time signature (see /api/read/check).
+app.post("/api/read/blessed", async (c) => {
+  const { challenge, buyerSignature, ownerAddress } = await c.req.json<{
+    challenge: string; buyerSignature: string; ownerAddress: string;
+  }>();
+  if (!/^0x[0-9a-f]{40}$/.test((ownerAddress ?? "").toLowerCase()))
+    return c.json({ error: "valid wallet address required" }, 422);
+  if (!/^0x[0-9a-fA-F]{64}$/.test(challenge ?? "") || !buyerSignature)
+    return c.json({ error: "challenge and buyer signature required" }, 422);
+  const prior = buyerSigCacheGet(ownerAddress, challenge);
+  if (prior) return c.json({ ok: true, cached: true });
+  let recovered: string;
+  try { recovered = await recoverMessageAddress({ message: { raw: challenge as `0x${string}` }, signature: buyerSignature }); }
+  catch { return c.json({ error: "bad signature" }, 401); }
+  if (recovered.toLowerCase() !== ownerAddress.toLowerCase())
+    return c.json({ error: "signature does not match owner" }, 401);
+  buyerSigCacheRemember(ownerAddress, challenge, buyerSignature);
+  return c.json({ ok: true });
+});
+
+// Buyer read check: is this receipt's challenge already blessed for this
+// wallet? The reader asks BEFORE prompting; a 200 means open silently.
+app.post("/api/read/check", async (c) => {
+  const { challenge, ownerAddress } = await c.req.json<{
+    challenge: string; ownerAddress: string;
+  }>();
+  if (!/^0x[0-9a-f]{40}$/.test((ownerAddress ?? "").toLowerCase()))
+    return c.json({ error: "valid wallet address required" }, 422);
+  if (!/^0x[0-9a-fA-F]{64}$/.test(challenge ?? ""))
+    return c.json({ error: "challenge required" }, 422);
+  const hit = buyerSigCacheGet(ownerAddress, challenge);
+  return c.json({ ok: !!hit, sig: hit?.sig });
+});
 
 // ---- Creator session proofs (batch-friendly signing) ------------------------
 // One wallet signature buys up to HALF DAY of creator actions (publish, rename,
@@ -1854,27 +1941,35 @@ app.post("/api/creator/edition/:titleId", async (c) => {
 // day-windowed message (mirrors buyGate's shape). No payment involved — this
 // replaces the old edition's bytes with the current one for this buyer.
 app.post("/api/claim/:titleId", async (c) => {
-  const { publicKeyBase64, buyerAddress, sig, msg, license } = await c.req.json<{
-    publicKeyBase64: string; buyerAddress: string; sig: string; msg: string; license: any;
-  }>();
+  const bodyC = await c.req.json().catch(() => ({} as any));
+  const { publicKeyBase64, buyerAddress, sig, msg, license, sessionSig, sessionMsg } = bodyC as {
+    publicKeyBase64: string; buyerAddress: string; sig?: string; msg?: string; license: any;
+    sessionSig?: string; sessionMsg?: string;
+  };
   if (!/^0x[0-9a-f]{40}$/.test((buyerAddress ?? "").toLowerCase()))
     return c.json({ error: "valid wallet address required" }, 422);
-  if (!sig || !msg)
-    return c.json({ error: "signature required — connect your wallet", needSign: true }, 401);
-  try {
-    const recovered = await recoverMessageAddress({ message: msg, signature: sig });
-    if (recovered.toLowerCase() !== buyerAddress.toLowerCase())
-      return c.json({ error: "signature does not match" }, 401);
-    // frehold-claim:v1:<titleId>:<dayWindow> — ties the proof to this work + day
-    const parts = msg.split(":");
-    if (parts.length !== 4 || parts[0] !== "frehold-claim" || parts[1] !== "v1"
-      || parts[2] !== c.req.param("titleId"))
-      return c.json({ error: "bad claim message" }, 422);
-    const dayWin = Math.floor(Date.now() / 86_400_000);
-    const win = Number(parts[3]);
-    if (win !== dayWin && win !== dayWin - 1)
-      return c.json({ error: "stale signature" }, 410);
-  } catch { return c.json({ error: "bad signature" }, 401); }
+  // Credential: 12h session proof OR the per-title day-signature. Friction
+  // doctrine: claiming your update is a read-side action, not a money action.
+  let authedC = false;
+  if (sessionSig && sessionMsg && await verifySessionProof(buyerAddress, sessionSig, sessionMsg)) authedC = true;
+  if (!authedC) {
+    if (!sig || !msg)
+      return c.json({ error: "signature required — connect your wallet", needSign: true }, 401);
+    try {
+      const recovered = await recoverMessageAddress({ message: msg, signature: sig });
+      if (recovered.toLowerCase() !== buyerAddress.toLowerCase())
+        return c.json({ error: "signature does not match" }, 401);
+      // frehold-claim:v1:<titleId>:<dayWindow> — ties the proof to this work + day
+      const parts = msg.split(":");
+      if (parts.length !== 4 || parts[0] !== "frehold-claim" || parts[1] !== "v1"
+        || parts[2] !== c.req.param("titleId"))
+        return c.json({ error: "bad claim message" }, 422);
+      const dayWin = Math.floor(Date.now() / 86_400_000);
+      const win = Number(parts[3]);
+      if (win !== dayWin && win !== dayWin - 1)
+        return c.json({ error: "stale signature" }, 410);
+    } catch { return c.json({ error: "bad signature" }, 401); }
+  }
   const cat = await catalog();
   const title = cat.titles.find((t: any) => t.id === c.req.param("titleId"));
   if (!title || !title.vaultPath) return c.json({ error: "no such title" }, 404);
