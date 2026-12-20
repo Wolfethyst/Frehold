@@ -72,9 +72,14 @@ export async function viewOwn(titleId) {
     if (sess) {
       sig = sess.sig; vmsg = sess.msg;
     } else {
-      msg("One quick confirmation unlocks all your works for today (check the Tangem app if prompted)…", true);
+      // Cold-session fallback: the server requires the TITLE-ID in the message
+      // (frehold-view:v1:<titleId>:<day> — a per-work proof). An earlier draft
+      // signed "all" here and the route 422'd every cold open with "bad view
+      // message", invisible to the user after the 5s toast died. Title-bound
+      // it is; the session-proof path remains the "no re-sign every day" door.
+      msg("One quick confirmation opens this work (check the Tangem app if prompted)…", true);
       const dayWin = Math.floor(Date.now() / 86_400_000);
-      vmsg = `frehold-view:v1:all:${dayWin}`;
+      vmsg = `frehold-view:v1:${titleId}:${dayWin}`;
       sig = await requestWithTimeout(state.provider, "personal_sign", [vmsg, addr], 60000,
         "confirmation");
     }
